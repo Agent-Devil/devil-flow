@@ -1,0 +1,33 @@
+{
+  "id": "BILL-013",
+  "file": "bills/BILL-013.pdf",
+  "format": "pdf_digital",
+  "layout": "modern",
+  "vendor_name": "Capital Cloud Software Pvt Ltd",
+  "vendor_gstin": "07AAICC5519A1Z0",
+  "vendor_state_code": "07",
+  "buyer_name": "Kaveri Spice Works Pvt Ltd",
+  "buyer_gstin": "36AAKCK4821M1Z5",
+  "invoice_number": "CCS/INV/000710",
+  "invoice_date": "2026-11-13",
+  "supply_type": "inter",
+  "line_items": [
+    {
+      "description": "ERP subscription - quarterly (10 users)",
+      "hsn": "997331",
+      "qty": 1,
+      "unit": "QTR",
+      "rate": 33373.0,
+      "gst_rate": 18,
+      "taxable_value": 33373.0
+    }
+  ],
+  "taxable_value": 33373.0,
+  "cgst": 0.0,
+  "sgst": 0.0,
+  "igst": 6007.14,
+  "round_off": 0.0,
+  "total": 39380.14,
+  "expected_flags": [],
+  "note": ""
+}

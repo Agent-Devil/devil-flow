@@ -1,0 +1,42 @@
+{
+  "id": "BILL-020",
+  "file": "bills/BILL-020.jpg",
+  "format": "photo_whatsapp",
+  "layout": "classic",
+  "vendor_name": "Chettinad Chillies Exporters",
+  "vendor_gstin": "33AAKFC4417P1Z7",
+  "vendor_state_code": "33",
+  "buyer_name": "Kaveri Spice Works Pvt Ltd",
+  "buyer_gstin": "36AAKCK4821M1Z5",
+  "invoice_number": "CCE00127",
+  "invoice_date": "2026-05-31",
+  "supply_type": "inter",
+  "line_items": [
+    {
+      "description": "Coriander Seeds Eagle",
+      "hsn": "0909",
+      "qty": 50,
+      "unit": "KG",
+      "rate": 111.0,
+      "gst_rate": 5,
+      "taxable_value": 5550.0
+    },
+    {
+      "description": "Dry Red Chilli Teja Stemless",
+      "hsn": "0904",
+      "qty": 200,
+      "unit": "KG",
+      "rate": 203.0,
+      "gst_rate": 5,
+      "taxable_value": 40600.0
+    }
+  ],
+  "taxable_value": 46150.0,
+  "cgst": 0.0,
+  "sgst": 0.0,
+  "igst": 2307.5,
+  "round_off": 0.5,
+  "total": 48458.0,
+  "expected_flags": [],
+  "note": ""
+}

@@ -1,0 +1,6 @@
+testset
+results
+evals
+*.md
+.git
+__pycache__

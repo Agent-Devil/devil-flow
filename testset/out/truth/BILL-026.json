@@ -1,0 +1,51 @@
+{
+  "id": "BILL-026",
+  "file": "bills/BILL-026.jpg",
+  "format": "photo_whatsapp",
+  "layout": "classic",
+  "vendor_name": "Guntur Mirchi Traders",
+  "vendor_gstin": "37AAPFG8812E1Z6",
+  "vendor_state_code": "37",
+  "buyer_name": "Kaveri Spice Works Pvt Ltd",
+  "buyer_gstin": "36AAKCK4821M1Z5",
+  "invoice_number": "GMT/2026-27/155",
+  "invoice_date": "2026-11-26",
+  "supply_type": "inter",
+  "line_items": [
+    {
+      "description": "Coriander Seeds Eagle",
+      "hsn": "0909",
+      "qty": 25,
+      "unit": "KG",
+      "rate": 128.0,
+      "gst_rate": 5,
+      "taxable_value": 3200.0
+    },
+    {
+      "description": "Turmeric Fingers Salem",
+      "hsn": "0910",
+      "qty": 500,
+      "unit": "KG",
+      "rate": 131.0,
+      "gst_rate": 5,
+      "taxable_value": 65500.0
+    },
+    {
+      "description": "Dry Red Chilli Teja Stemless",
+      "hsn": "0904",
+      "qty": 500,
+      "unit": "KG",
+      "rate": 199.0,
+      "gst_rate": 5,
+      "taxable_value": 99500.0
+    }
+  ],
+  "taxable_value": 168200.0,
+  "cgst": 0.0,
+  "sgst": 0.0,
+  "igst": 8410.0,
+  "round_off": 0.0,
+  "total": 176610.0,
+  "expected_flags": [],
+  "note": ""
+}

@@ -1,0 +1,122 @@
+{
+  "schema_version": "reader.vendor_bill.v1",
+  "bill_id": "BILL-045",
+  "source": {
+    "file": "testset/holdout/bills/BILL-045.pdf",
+    "method": "pdf_text",
+    "ocr_confidence": null,
+    "engine": "rules"
+  },
+  "vendor": {
+    "name": "Golconda Electricals",
+    "gstin": "36AAJFG2290B1ZO",
+    "state_code": "36",
+    "in_master": true
+  },
+  "buyer": {
+    "name": "Kaveri Spice Works Pvt Ltd",
+    "gstin": "36AAKCK4821M1Z5"
+  },
+  "invoice_number": "563",
+  "invoice_date": "2026-10-08",
+  "supply_type": "intra",
+  "line_items": [
+    {
+      "description": "LED Tube Light 20W",
+      "hsn": "8539",
+      "qty": 20.0,
+      "unit": null,
+      "rate": 252.0,
+      "gst_rate": 18.0,
+      "taxable_value": 5040.0
+    },
+    {
+      "description": "MCB 32A Double Pole",
+      "hsn": "8536",
+      "qty": 17.0,
+      "unit": null,
+      "rate": 398.0,
+      "gst_rate": 18.0,
+      "taxable_value": 6766.0
+    },
+    {
+      "description": "Copper Wire 2.5 sqmm",
+      "hsn": "8544",
+      "qty": 250.0,
+      "unit": null,
+      "rate": 31.19,
+      "gst_rate": 18.0,
+      "taxable_value": 7797.5
+    }
+  ],
+  "amounts": {
+    "taxable_value": 19603.5,
+    "cgst": 1764.32,
+    "sgst": 1764.32,
+    "igst": 0.0,
+    "round_off": -0.14,
+    "total": 23132.0
+  },
+  "checks": [
+    {
+      "id": "required_fields",
+      "ok": true,
+      "detail": "all present"
+    },
+    {
+      "id": "vendor_gstin_valid",
+      "ok": true,
+      "detail": "36AAJFG2290B1ZO checksum ok"
+    },
+    {
+      "id": "vendor_in_master",
+      "ok": true,
+      "detail": "found in vendor master"
+    },
+    {
+      "id": "bill_no_usual_shape",
+      "ok": true,
+      "detail": "bill number 563 matches this vendor's usual format"
+    },
+    {
+      "id": "buyer_is_client",
+      "ok": true,
+      "detail": "buyer GSTIN 36AAKCK4821M1Z5 vs client 36AAKCK4821M1Z5"
+    },
+    {
+      "id": "tax_type",
+      "ok": true,
+      "detail": "same state: expect CGST+SGST"
+    },
+    {
+      "id": "cgst_equals_sgst",
+      "ok": true,
+      "detail": "CGST 1764.32 vs SGST 1764.32"
+    },
+    {
+      "id": "total_adds_up",
+      "ok": true,
+      "detail": "taxable + taxes + round off = 23132.00, printed total = 23132.00"
+    },
+    {
+      "id": "lines_add_up",
+      "ok": true,
+      "detail": "lines agree"
+    },
+    {
+      "id": "not_duplicate",
+      "ok": true,
+      "detail": "first time seen"
+    },
+    {
+      "id": "date_sensible",
+      "ok": true,
+      "detail": "bill date 2026-10-08"
+    }
+  ],
+  "flags": [],
+  "needs_human": false,
+  "human_reasons": [],
+  "guesses": [],
+  "seconds": 0.0
+}

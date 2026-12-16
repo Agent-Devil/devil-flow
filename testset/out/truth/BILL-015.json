@@ -1,0 +1,33 @@
+{
+  "id": "BILL-015",
+  "file": "bills/BILL-015.pdf",
+  "format": "pdf_digital",
+  "layout": "modern",
+  "vendor_name": "Sahyadri Chemicals",
+  "vendor_gstin": "27AATFS6623J1ZJ",
+  "vendor_state_code": "27",
+  "buyer_name": "Kaveri Spice Works Pvt Ltd",
+  "buyer_gstin": "36AAKCK4821M1Z5",
+  "invoice_number": "SC-887",
+  "invoice_date": "2026-01-09",
+  "supply_type": "inter",
+  "line_items": [
+    {
+      "description": "Floor Cleaner Concentrate 5L",
+      "hsn": "3402",
+      "qty": 7,
+      "unit": "CAN",
+      "rate": 539.0,
+      "gst_rate": 18,
+      "taxable_value": 3773.0
+    }
+  ],
+  "taxable_value": 3773.0,
+  "cgst": 0.0,
+  "sgst": 0.0,
+  "igst": 679.14,
+  "round_off": 0.0,
+  "total": 4452.14,
+  "expected_flags": [],
+  "note": ""
+}

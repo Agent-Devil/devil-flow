@@ -1,0 +1,35 @@
+{
+  "id": "BILL-044",
+  "file": "bills/BILL-044.jpg",
+  "format": "photo_whatsapp",
+  "layout": "service",
+  "vendor_name": "Nashik Pallet Works",
+  "vendor_gstin": "27AAMFN2264W1Z8",
+  "vendor_state_code": "27",
+  "buyer_name": "Kaveri Spice Works Pvt Ltd",
+  "buyer_gstin": "36AAKCK4821M1Z5",
+  "invoice_number": "NPW-2026-167",
+  "invoice_date": "2026-02-16",
+  "supply_type": "inter",
+  "line_items": [
+    {
+      "description": "Wooden Pallet 1200x1000 Heat Treated",
+      "hsn": "4415",
+      "qty": 16,
+      "unit": "NOS",
+      "rate": 781.0,
+      "gst_rate": 18,
+      "taxable_value": 12496.0
+    }
+  ],
+  "taxable_value": 12496.0,
+  "cgst": 0.0,
+  "sgst": 0.0,
+  "igst": 2249.28,
+  "round_off": -0.28,
+  "total": 14745.0,
+  "expected_flags": [
+    "new_vendor"
+  ],
+  "note": "Vendor is not in the client's vendor master yet"
+}

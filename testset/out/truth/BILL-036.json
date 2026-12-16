@@ -1,0 +1,42 @@
+{
+  "id": "BILL-036",
+  "file": "bills/BILL-036.pdf",
+  "format": "pdf_scanned",
+  "layout": "modern",
+  "vendor_name": "Sahyadri Chemicals",
+  "vendor_gstin": "27AATFS6623J1ZJ",
+  "vendor_state_code": "27",
+  "buyer_name": "Kaveri Spice Works Pvt Ltd",
+  "buyer_gstin": "36AAKCK4821M1Z5",
+  "invoice_number": "SC-909",
+  "invoice_date": "2026-11-27",
+  "supply_type": "inter",
+  "line_items": [
+    {
+      "description": "Food Grade Sanitizer 5L",
+      "hsn": "3808",
+      "qty": 1,
+      "unit": "CAN",
+      "rate": 874.0,
+      "gst_rate": 18,
+      "taxable_value": 874.0
+    },
+    {
+      "description": "Floor Cleaner Concentrate 5L",
+      "hsn": "3402",
+      "qty": 25,
+      "unit": "CAN",
+      "rate": 463.0,
+      "gst_rate": 18,
+      "taxable_value": 11575.0
+    }
+  ],
+  "taxable_value": 12449.0,
+  "cgst": 0.0,
+  "sgst": 0.0,
+  "igst": 2240.82,
+  "round_off": 0.0,
+  "total": 14689.82,
+  "expected_flags": [],
+  "note": ""
+}

@@ -1,0 +1,53 @@
+{
+  "id": "BILL-019",
+  "file": "bills/BILL-019.pdf",
+  "format": "pdf_digital",
+  "layout": "memo",
+  "vendor_name": "Banjara Stationery Mart",
+  "vendor_gstin": "36CNXPB8851L1Z7",
+  "vendor_state_code": "36",
+  "buyer_name": "Kaveri Spice Works Pvt Ltd",
+  "buyer_gstin": "36AAKCK4821M1Z5",
+  "invoice_number": "BSM154",
+  "invoice_date": "2026-10-25",
+  "supply_type": "intra",
+  "line_items": [
+    {
+      "description": "A4 Copier Paper 75 GSM Ream",
+      "hsn": "4802",
+      "qty": 8,
+      "unit": "REAM",
+      "rate": 252.0,
+      "gst_rate": 18,
+      "taxable_value": 2016.0
+    },
+    {
+      "description": "Box File Foolscap",
+      "hsn": "4820",
+      "qty": 500,
+      "unit": "NOS",
+      "rate": 77.0,
+      "gst_rate": 18,
+      "taxable_value": 38500.0
+    },
+    {
+      "description": "Ball Pen Blue (Box of 10)",
+      "hsn": "9608",
+      "qty": 6,
+      "unit": "BOX",
+      "rate": 63.0,
+      "gst_rate": 18,
+      "taxable_value": 378.0
+    }
+  ],
+  "taxable_value": 40894.0,
+  "cgst": 3680.46,
+  "sgst": 3680.46,
+  "igst": 0.0,
+  "round_off": 0.08,
+  "total": 48255.0,
+  "expected_flags": [
+    "gstin_invalid"
+  ],
+  "note": "Vendor GSTIN printed with a wrong last (check) character"
+}

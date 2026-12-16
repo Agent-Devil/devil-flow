@@ -1,0 +1,60 @@
+{
+  "id": "BILL-048",
+  "file": "bills/BILL-048.pdf",
+  "format": "pdf_scanned",
+  "layout": "classic",
+  "vendor_name": "Krishna Agro Traders",
+  "vendor_gstin": "36AAEFK5512R1ZX",
+  "vendor_state_code": "36",
+  "buyer_name": "Kaveri Spice Works Pvt Ltd",
+  "buyer_gstin": "36AAKCK4821M1Z5",
+  "invoice_number": "KAT/2026-27/158",
+  "invoice_date": "2026-08-09",
+  "supply_type": "intra",
+  "line_items": [
+    {
+      "description": "Turmeric Fingers Salem",
+      "hsn": "0910",
+      "qty": 25,
+      "unit": "KG",
+      "rate": 136.0,
+      "gst_rate": 5,
+      "taxable_value": 3400.0
+    },
+    {
+      "description": "Dry Red Chilli Teja Stemless",
+      "hsn": "0904",
+      "qty": 100,
+      "unit": "KG",
+      "rate": 235.0,
+      "gst_rate": 5,
+      "taxable_value": 23500.0
+    },
+    {
+      "description": "Cumin Seeds Singapore Grade",
+      "hsn": "0909",
+      "qty": 500,
+      "unit": "KG",
+      "rate": 280.0,
+      "gst_rate": 5,
+      "taxable_value": 140000.0
+    },
+    {
+      "description": "Coriander Seeds Eagle",
+      "hsn": "0909",
+      "qty": 500,
+      "unit": "KG",
+      "rate": 100.0,
+      "gst_rate": 5,
+      "taxable_value": 50000.0
+    }
+  ],
+  "taxable_value": 216900.0,
+  "cgst": 5422.5,
+  "sgst": 5422.5,
+  "igst": 0.0,
+  "round_off": 0.0,
+  "total": 227745.0,
+  "expected_flags": [],
+  "note": ""
+}

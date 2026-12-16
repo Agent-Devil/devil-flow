@@ -1,0 +1,108 @@
+{
+  "schema_version": "reader.vendor_bill.v1",
+  "bill_id": "BILL-043",
+  "source": {
+    "file": "testset/final/bills/BILL-043.pdf",
+    "method": "pdf_text",
+    "ocr_confidence": null,
+    "engine": "rules"
+  },
+  "vendor": {
+    "name": "Nandi Polymers Pvt Ltd",
+    "gstin": "29AADCN7741F1ZA",
+    "state_code": "29",
+    "in_master": true
+  },
+  "buyer": {
+    "name": "Kaveri Spice Works Pvt Ltd",
+    "gstin": "36AAKCK4821M1Z5"
+  },
+  "invoice_number": "NP/26-27/470",
+  "invoice_date": "2026-06-04",
+  "supply_type": "inter",
+  "line_items": [
+    {
+      "description": "Laminated Roll 12mic PET",
+      "hsn": "3920",
+      "qty": 500.0,
+      "unit": "KG",
+      "rate": 284.0,
+      "gst_rate": 18.0,
+      "taxable_value": 142000.0
+    },
+    {
+      "description": "LDPE Printed Pouch 500g",
+      "hsn": "3923",
+      "qty": 5000.0,
+      "unit": "NOS",
+      "rate": 1.96,
+      "gst_rate": 18.0,
+      "taxable_value": 9800.0
+    }
+  ],
+  "amounts": {
+    "taxable_value": 151800.0,
+    "cgst": 0.0,
+    "sgst": 0.0,
+    "igst": 27324.0,
+    "round_off": 0.0,
+    "total": 179124.0
+  },
+  "checks": [
+    {
+      "id": "required_fields",
+      "ok": true,
+      "detail": "all present"
+    },
+    {
+      "id": "vendor_gstin_valid",
+      "ok": true,
+      "detail": "29AADCN7741F1ZA checksum ok"
+    },
+    {
+      "id": "vendor_in_master",
+      "ok": true,
+      "detail": "found in vendor master"
+    },
+    {
+      "id": "bill_no_usual_shape",
+      "ok": true,
+      "detail": "bill number NP/26-27/470 matches this vendor's usual format"
+    },
+    {
+      "id": "buyer_is_client",
+      "ok": true,
+      "detail": "buyer GSTIN 36AAKCK4821M1Z5 vs client 36AAKCK4821M1Z5"
+    },
+    {
+      "id": "tax_type",
+      "ok": true,
+      "detail": "other state: expect IGST"
+    },
+    {
+      "id": "total_adds_up",
+      "ok": true,
+      "detail": "taxable + taxes + round off = 179124.00, printed total = 179124.00"
+    },
+    {
+      "id": "lines_add_up",
+      "ok": true,
+      "detail": "lines agree"
+    },
+    {
+      "id": "not_duplicate",
+      "ok": true,
+      "detail": "first time seen"
+    },
+    {
+      "id": "date_sensible",
+      "ok": true,
+      "detail": "bill date 2026-06-04"
+    }
+  ],
+  "flags": [],
+  "needs_human": false,
+  "human_reasons": [],
+  "guesses": [],
+  "seconds": 0.0
+}

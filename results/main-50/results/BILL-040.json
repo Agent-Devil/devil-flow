@@ -1,0 +1,124 @@
+{
+  "schema_version": "reader.vendor_bill.v1",
+  "bill_id": "BILL-040",
+  "source": {
+    "file": "testset/out/bills/BILL-040.jpg",
+    "method": "ocr",
+    "ocr_confidence": 0.88,
+    "engine": "rules"
+  },
+  "vendor": {
+    "name": "Banjara Stationery Mart",
+    "gstin": "36CNXPB8851L1Z5",
+    "state_code": "36",
+    "in_master": true
+  },
+  "buyer": {
+    "name": "Kaveri Spice Works Pvt Ltd",
+    "gstin": "36AAKCK4821M1Z5"
+  },
+  "invoice_number": "BSM157",
+  "invoice_date": "2026-07-30",
+  "supply_type": "intra",
+  "line_items": [
+    {
+      "description": "Box File Foolscap",
+      "hsn": "4820",
+      "qty": 100.0,
+      "unit": null,
+      "rate": 62.0,
+      "gst_rate": 18.0,
+      "taxable_value": 6200.0
+    },
+    {
+      "description": "Ball Pen Blue (Box of 10)",
+      "hsn": "9608",
+      "qty": 17.0,
+      "unit": null,
+      "rate": 83.0,
+      "gst_rate": 18.0,
+      "taxable_value": 1411.0
+    },
+    {
+      "description": "A4 Copier Paper 75 GSM Rea",
+      "hsn": "4802",
+      "qty": 22.0,
+      "unit": null,
+      "rate": 264.0,
+      "gst_rate": 18.0,
+      "taxable_value": 5808.0
+    }
+  ],
+  "amounts": {
+    "taxable_value": 13419.0,
+    "cgst": 1207.71,
+    "sgst": 1207.71,
+    "igst": 0.0,
+    "round_off": -0.42,
+    "total": 15834.0
+  },
+  "checks": [
+    {
+      "id": "required_fields",
+      "ok": true,
+      "detail": "all present"
+    },
+    {
+      "id": "vendor_gstin_valid",
+      "ok": true,
+      "detail": "36CNXPB8851L1Z5 checksum ok"
+    },
+    {
+      "id": "vendor_in_master",
+      "ok": true,
+      "detail": "found in vendor master"
+    },
+    {
+      "id": "bill_no_usual_shape",
+      "ok": true,
+      "detail": "bill number BSM157 matches this vendor's usual format"
+    },
+    {
+      "id": "buyer_is_client",
+      "ok": true,
+      "detail": "buyer GSTIN 36AAKCK4821M1Z5 vs client 36AAKCK4821M1Z5"
+    },
+    {
+      "id": "tax_type",
+      "ok": true,
+      "detail": "same state: expect CGST+SGST"
+    },
+    {
+      "id": "cgst_equals_sgst",
+      "ok": true,
+      "detail": "CGST 1207.71 vs SGST 1207.71"
+    },
+    {
+      "id": "total_adds_up",
+      "ok": true,
+      "detail": "taxable + taxes + round off = 15834.00, printed total = 15834.00"
+    },
+    {
+      "id": "lines_add_up",
+      "ok": true,
+      "detail": "lines agree"
+    },
+    {
+      "id": "not_duplicate",
+      "ok": true,
+      "detail": "first time seen"
+    },
+    {
+      "id": "date_sensible",
+      "ok": true,
+      "detail": "bill date 2026-07-30"
+    }
+  ],
+  "flags": [],
+  "needs_human": false,
+  "human_reasons": [],
+  "guesses": [
+    "total read as 715834.00; the leading '7' was the rupee sign misread, corrected to 15834.00 because it then adds up"
+  ],
+  "seconds": 1.02
+}

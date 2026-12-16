@@ -1,0 +1,42 @@
+{
+  "id": "BILL-041",
+  "file": "bills/BILL-041.pdf",
+  "format": "pdf_scanned",
+  "layout": "classic",
+  "vendor_name": "Chettinad Chillies Exporters",
+  "vendor_gstin": "33AAKFC4417P1Z7",
+  "vendor_state_code": "33",
+  "buyer_name": "Kaveri Spice Works Pvt Ltd",
+  "buyer_gstin": "36AAKCK4821M1Z5",
+  "invoice_number": "CCE00172",
+  "invoice_date": "2026-01-23",
+  "supply_type": "inter",
+  "line_items": [
+    {
+      "description": "Cumin Seeds Singapore Grade",
+      "hsn": "0909",
+      "qty": 150,
+      "unit": "KG",
+      "rate": 323.0,
+      "gst_rate": 5,
+      "taxable_value": 48450.0
+    },
+    {
+      "description": "Turmeric Fingers Salem",
+      "hsn": "0910",
+      "qty": 150,
+      "unit": "KG",
+      "rate": 141.0,
+      "gst_rate": 5,
+      "taxable_value": 21150.0
+    }
+  ],
+  "taxable_value": 69600.0,
+  "cgst": 0.0,
+  "sgst": 0.0,
+  "igst": 3480.0,
+  "round_off": 0.0,
+  "total": 73080.0,
+  "expected_flags": [],
+  "note": ""
+}

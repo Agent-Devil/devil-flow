@@ -1,0 +1,44 @@
+{
+  "id": "BILL-038",
+  "file": "bills/BILL-038.jpg",
+  "format": "photo_whatsapp",
+  "layout": "modern",
+  "vendor_name": "Mysore Label Works",
+  "vendor_gstin": "29ABMFM3306D1ZD",
+  "vendor_state_code": "29",
+  "buyer_name": "Kaveri Foods & Beverages",
+  "buyer_gstin": "36AAGFK7310Q1ZX",
+  "invoice_number": "MLW-2026-0297",
+  "invoice_date": "2026-11-29",
+  "supply_type": "inter",
+  "line_items": [
+    {
+      "description": "Barcode Ribbon 110mm",
+      "hsn": "9612",
+      "qty": 26,
+      "unit": "ROLL",
+      "rate": 320.0,
+      "gst_rate": 18,
+      "taxable_value": 8320.0
+    },
+    {
+      "description": "Printed Labels 50x75mm",
+      "hsn": "4821",
+      "qty": 5000,
+      "unit": "NOS",
+      "rate": 0.54,
+      "gst_rate": 18,
+      "taxable_value": 2700.0
+    }
+  ],
+  "taxable_value": 11020.0,
+  "cgst": 0.0,
+  "sgst": 0.0,
+  "igst": 1983.6,
+  "round_off": 0.0,
+  "total": 13003.6,
+  "expected_flags": [
+    "wrong_buyer"
+  ],
+  "note": "Bill addressed to a different company (GSTIN is not the client's)"
+}

@@ -1,0 +1,53 @@
+{
+  "id": "BILL-031",
+  "file": "bills/BILL-031.pdf",
+  "format": "pdf_digital",
+  "layout": "classic",
+  "vendor_name": "Deccan Packaging Industries",
+  "vendor_gstin": "36AAHFD3127K1ZG",
+  "vendor_state_code": "36",
+  "buyer_name": "Kaveri Spice Works Pvt Ltd",
+  "buyer_gstin": "36AAKCK4821M1Z5",
+  "invoice_number": "DPI/2026-27/0168",
+  "invoice_date": "2026-10-24",
+  "supply_type": "inter",
+  "line_items": [
+    {
+      "description": "Kraft Paper Bag 1kg",
+      "hsn": "4819",
+      "qty": 200,
+      "unit": "NOS",
+      "rate": 4.25,
+      "gst_rate": 18,
+      "taxable_value": 850.0
+    },
+    {
+      "description": "Corrugated Box 5-Ply 18x12x10",
+      "hsn": "4819",
+      "qty": 100,
+      "unit": "NOS",
+      "rate": 45.64,
+      "gst_rate": 18,
+      "taxable_value": 4564.0
+    },
+    {
+      "description": "Carton Sealing Tape 2in",
+      "hsn": "3919",
+      "qty": 250,
+      "unit": "ROLL",
+      "rate": 36.0,
+      "gst_rate": 18,
+      "taxable_value": 9000.0
+    }
+  ],
+  "taxable_value": 14414.0,
+  "cgst": 0.0,
+  "sgst": 0.0,
+  "igst": 2594.52,
+  "round_off": 0.48,
+  "total": 17009.0,
+  "expected_flags": [
+    "tax_type_mismatch"
+  ],
+  "note": "Telangana vendor charged IGST to a Telangana buyer (should be CGST+SGST)"
+}

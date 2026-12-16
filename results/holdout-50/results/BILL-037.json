@@ -1,0 +1,104 @@
+{
+  "schema_version": "reader.vendor_bill.v1",
+  "bill_id": "BILL-037",
+  "source": {
+    "file": "testset/holdout/bills/BILL-037.pdf",
+    "method": "pdf_text",
+    "ocr_confidence": null,
+    "engine": "rules"
+  },
+  "vendor": {
+    "name": "Sai Ram Transport Co.",
+    "gstin": "36BQRPS6614H1Z9",
+    "state_code": "36",
+    "in_master": true
+  },
+  "buyer": {
+    "name": "GSTIN/UIN: 36BQRPS6614H1Z9 | State Code: 36",
+    "gstin": "36AAKCK4821M1Z5"
+  },
+  "invoice_number": "SRT-556",
+  "invoice_date": "2026-10-06",
+  "supply_type": "intra",
+  "line_items": [
+    {
+      "description": "Freight charges Hyderabad to Guntur",
+      "hsn": "996511",
+      "qty": 1.0,
+      "unit": "TRIP",
+      "rate": 8493.0,
+      "gst_rate": 5.0,
+      "taxable_value": 8493.0
+    }
+  ],
+  "amounts": {
+    "taxable_value": 8493.0,
+    "cgst": 212.33,
+    "sgst": 212.33,
+    "igst": 0.0,
+    "round_off": 0.34,
+    "total": 8918.0
+  },
+  "checks": [
+    {
+      "id": "required_fields",
+      "ok": true,
+      "detail": "all present"
+    },
+    {
+      "id": "vendor_gstin_valid",
+      "ok": true,
+      "detail": "36BQRPS6614H1Z9 checksum ok"
+    },
+    {
+      "id": "vendor_in_master",
+      "ok": true,
+      "detail": "found in vendor master"
+    },
+    {
+      "id": "bill_no_usual_shape",
+      "ok": true,
+      "detail": "bill number SRT-556 matches this vendor's usual format"
+    },
+    {
+      "id": "buyer_is_client",
+      "ok": true,
+      "detail": "buyer GSTIN 36AAKCK4821M1Z5 vs client 36AAKCK4821M1Z5"
+    },
+    {
+      "id": "tax_type",
+      "ok": true,
+      "detail": "same state: expect CGST+SGST"
+    },
+    {
+      "id": "cgst_equals_sgst",
+      "ok": true,
+      "detail": "CGST 212.33 vs SGST 212.33"
+    },
+    {
+      "id": "total_adds_up",
+      "ok": true,
+      "detail": "taxable + taxes + round off = 8918.00, printed total = 8918.00"
+    },
+    {
+      "id": "lines_add_up",
+      "ok": true,
+      "detail": "lines agree"
+    },
+    {
+      "id": "not_duplicate",
+      "ok": true,
+      "detail": "first time seen"
+    },
+    {
+      "id": "date_sensible",
+      "ok": true,
+      "detail": "bill date 2026-10-06"
+    }
+  ],
+  "flags": [],
+  "needs_human": false,
+  "human_reasons": [],
+  "guesses": [],
+  "seconds": 0.0
+}

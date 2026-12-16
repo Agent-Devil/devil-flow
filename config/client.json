@@ -1,0 +1,130 @@
+{
+  "_note": "Client profile the Reader uses. 'client' and 'vendor_master' are filled in by testset/generate.py for the demo; for a real client they come from their Tally ledgers. Ledger names below are GUESSES and must be matched to the client's own Tally ledger names.",
+  "tally": {
+    "company_name": "Kaveri Spice Works Pvt Ltd",
+    "voucher_type": "Purchase",
+    "purchase_ledger_by_rate": {
+      "5": "Purchase GST 5%",
+      "18": "Purchase GST 18%",
+      "12": "Purchase GST 12%",
+      "28": "Purchase GST 28%",
+      "40": "Purchase GST 40%",
+      "0": "Purchase Exempt"
+    },
+    "cgst_ledger": "Input CGST",
+    "sgst_ledger": "Input SGST",
+    "igst_ledger": "Input IGST",
+    "round_off_ledger": "Round Off"
+  },
+  "rules": {
+    "amount_tolerance": 1.0,
+    "max_bill_age_days": 400,
+    "total_tolerance": 0.05,
+    "_tolerances": "total must add up to the paisa (round off is printed); line amounts may differ by up to amount_tolerance rupees"
+  },
+  "client": {
+    "name": "Kaveri Spice Works Pvt Ltd",
+    "gstin": "36AAKCK4821M1Z5",
+    "state_code": "36"
+  },
+  "vendor_master": [
+    {
+      "ledger_name": "Deccan Packaging Industries",
+      "gstin": "36AAHFD3127K1ZG",
+      "state_code": "36",
+      "bill_no_prefix": "DPI/",
+      "bill_no_pattern": "DPI/\\d{4}-\\d{2}/\\d{4}"
+    },
+    {
+      "ledger_name": "Sai Ram Transport Co.",
+      "gstin": "36BQRPS6614H1Z9",
+      "state_code": "36",
+      "bill_no_prefix": "SRT-",
+      "bill_no_pattern": "SRT\\-\\d+"
+    },
+    {
+      "ledger_name": "Golconda Electricals",
+      "gstin": "36AAJFG2290B1ZO",
+      "state_code": "36",
+      "bill_no_prefix": null,
+      "bill_no_pattern": "\\d+"
+    },
+    {
+      "ledger_name": "Banjara Stationery Mart",
+      "gstin": "36CNXPB8851L1Z5",
+      "state_code": "36",
+      "bill_no_prefix": "BSM",
+      "bill_no_pattern": "BSM\\d+"
+    },
+    {
+      "ledger_name": "Krishna Agro Traders",
+      "gstin": "36AAEFK5512R1ZX",
+      "state_code": "36",
+      "bill_no_prefix": "KAT/",
+      "bill_no_pattern": "KAT/\\d{4}-\\d{2}/\\d+"
+    },
+    {
+      "ledger_name": "Nandi Polymers Pvt Ltd",
+      "gstin": "29AADCN7741F1ZA",
+      "state_code": "29",
+      "bill_no_prefix": "NP/",
+      "bill_no_pattern": "NP/\\d{2}-\\d{2}/\\d+"
+    },
+    {
+      "ledger_name": "Mysore Label Works",
+      "gstin": "29ABMFM3306D1ZD",
+      "state_code": "29",
+      "bill_no_prefix": "MLW-",
+      "bill_no_pattern": "MLW\\-\\d{4}\\-\\d{4}"
+    },
+    {
+      "ledger_name": "Coimbatore Machine Tools",
+      "gstin": "33AACFC9902N1ZB",
+      "state_code": "33",
+      "bill_no_prefix": "CMT/",
+      "bill_no_pattern": "CMT/\\d+/\\d{2}-\\d{2}"
+    },
+    {
+      "ledger_name": "Chettinad Chillies Exporters",
+      "gstin": "33AAKFC4417P1Z7",
+      "state_code": "33",
+      "bill_no_prefix": "CCE",
+      "bill_no_pattern": "CCE\\d{5}"
+    },
+    {
+      "ledger_name": "Western Ghats Logistics LLP",
+      "gstin": "27AAGFW1180C1ZD",
+      "state_code": "27",
+      "bill_no_prefix": "WGL/",
+      "bill_no_pattern": "WGL/\\d{4}-\\d{2}/\\d{5}"
+    },
+    {
+      "ledger_name": "Sahyadri Chemicals",
+      "gstin": "27AATFS6623J1ZJ",
+      "state_code": "27",
+      "bill_no_prefix": "SC-",
+      "bill_no_pattern": "SC\\-\\d+"
+    },
+    {
+      "ledger_name": "Unjha Seeds & Spices Co.",
+      "gstin": "24AAEFU2205G1ZN",
+      "state_code": "24",
+      "bill_no_prefix": "U",
+      "bill_no_pattern": "U\\d+"
+    },
+    {
+      "ledger_name": "Guntur Mirchi Traders",
+      "gstin": "37AAPFG8812E1Z6",
+      "state_code": "37",
+      "bill_no_prefix": "GMT/",
+      "bill_no_pattern": "GMT/\\d{4}-\\d{2}/\\d+"
+    },
+    {
+      "ledger_name": "Capital Cloud Software Pvt Ltd",
+      "gstin": "07AAICC5519A1Z0",
+      "state_code": "07",
+      "bill_no_prefix": "CCS/INV/",
+      "bill_no_pattern": "CCS/INV/\\d{6}"
+    }
+  ]
+}

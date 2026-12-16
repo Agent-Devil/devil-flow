@@ -1,0 +1,51 @@
+id,file,format,layout,vendor,invoice_number,date,total,expected_flags,note
+BILL-001,bills/BILL-001.pdf,pdf_digital,modern,Nandi Polymers Pvt Ltd,NP/25-26/323,2026-03-04,16048.0,,
+BILL-002,bills/BILL-002.jpg,photo_whatsapp,modern,Sahyadri Chemicals,SC-881,2026-11-22,19281.2,,
+BILL-003,bills/BILL-003.pdf,pdf_digital,memo,Golconda Electricals,417,2026-06-09,14634.0,,
+BILL-004,bills/BILL-004.jpg,photo_whatsapp,service,Coimbatore Machine Tools,CMT/767/25-26,2026-03-18,182121.0,,
+BILL-005,bills/BILL-005.pdf,pdf_digital,classic,Guntur Mirchi Traders,GMT/2026-27/121,2026-07-10,243758.0,,
+BILL-006,bills/BILL-006.jpg,photo_whatsapp,classic,Krishna Agro Traders,KAT/2026-27/107,2026-11-18,51660.0,,
+BILL-007,bills/BILL-007.pdf,pdf_digital,service,Western Ghats Logistics LLP,WGL/2026-27/00378,2026-05-26,2363.0,total_mismatch,Grand total printed Rs.100 higher than its own sum (vendor typo)
+BILL-008,bills/BILL-008.jpg,photo_whatsapp,classic,Deccan Packaging Industries,DPI/2026-27/0144,2026-08-15,11140.0,,
+BILL-009,bills/BILL-009.pdf,pdf_scanned,modern,Mysore Label Works,MLW-2026-0241,2026-04-24,2714.0,,
+BILL-010,bills/BILL-010.jpg,photo_whatsapp,memo,Unjha Seeds & Spices Co.,U642,2026-10-07,244991.0,,
+BILL-011,bills/BILL-011.pdf,pdf_digital,memo,Golconda Electricals,442,2026-03-15,26444.0,,
+BILL-012,bills/BILL-012.jpg,photo_whatsapp,memo,Charminar Hardware Stores,CHS629,2026-10-31,2060.0,new_vendor,Vendor is not in the client's vendor master yet
+BILL-013,bills/BILL-013.pdf,pdf_digital,modern,Capital Cloud Software Pvt Ltd,CCS/INV/000710,2026-11-13,39380.14,,
+BILL-014,bills/BILL-014.jpg,photo_whatsapp,classic,Krishna Agro Traders,KAT/2026-27/136,2026-05-20,101640.0,,
+BILL-015,bills/BILL-015.pdf,pdf_digital,modern,Sahyadri Chemicals,SC-887,2026-01-09,4452.14,,
+BILL-016,bills/BILL-016.jpg,photo_whatsapp,service,Sai Ram Transport Co.,SRT-360,2026-05-26,1913.0,,
+BILL-017,bills/BILL-017.pdf,pdf_digital,modern,Mysore Label Works,MLW-2026-0251,2026-08-08,1316.88,,
+BILL-018,bills/BILL-018.pdf,pdf_scanned,classic,Guntur Mirchi Traders,GMT/2026-27/142,2026-05-13,19320.0,,
+BILL-019,bills/BILL-019.pdf,pdf_digital,memo,Banjara Stationery Mart,BSM154,2026-10-25,48255.0,gstin_invalid,Vendor GSTIN printed with a wrong last (check) character
+BILL-020,bills/BILL-020.jpg,photo_whatsapp,classic,Chettinad Chillies Exporters,CCE00127,2026-05-31,48458.0,,
+BILL-021,bills/BILL-021.pdf,pdf_digital,classic,Deccan Packaging Industries,DPI/2026-27/0152,2026-09-08,9231.0,,
+BILL-022,bills/BILL-022.jpg,photo_whatsapp,modern,Nandi Polymers Pvt Ltd,NP/26-27/329,2026-10-20,16496.4,,
+BILL-023,bills/BILL-023.jpg,photo_whatsapp,service,Coimbatore Machine Tools,CMT/767/25-26,2026-03-18,182121.0,duplicate,"Same bill as BILL-004, sent again as a WhatsApp photo"
+BILL-024,bills/BILL-024.jpg,photo_whatsapp,memo,Golconda Electricals,468,2026-01-17,11702.0,,
+BILL-025,bills/BILL-025.pdf,pdf_digital,service,Coimbatore Machine Tools,CMT/799/26-27,2026-09-26,199643.0,,
+BILL-026,bills/BILL-026.jpg,photo_whatsapp,classic,Guntur Mirchi Traders,GMT/2026-27/155,2026-11-26,176610.0,,
+BILL-027,bills/BILL-027.pdf,pdf_digital,classic,Hubli Jute Bags,HJB/91,2026-02-13,5565.0,new_vendor,Vendor is not in the client's vendor master yet
+BILL-028,bills/BILL-028.jpg,photo_whatsapp,service,Western Ghats Logistics LLP,WGL/2025-26/00404,2026-03-02,1697.0,,
+BILL-029,bills/BILL-029.pdf,pdf_scanned,classic,Deccan Packaging Industries,DPI/2026-27/0164,2026-07-07,3118.0,,
+BILL-030,bills/BILL-030.jpg,photo_whatsapp,modern,Mysore Label Works,MLW-2026-0258,2026-08-31,8167.96,,
+BILL-031,bills/BILL-031.pdf,pdf_digital,classic,Deccan Packaging Industries,DPI/2026-27/0168,2026-10-24,17009.0,tax_type_mismatch,Telangana vendor charged IGST to a Telangana buyer (should be CGST+SGST)
+BILL-032,bills/BILL-032.jpg,photo_whatsapp,memo,Golconda Electricals,508,2026-08-05,14684.0,,
+BILL-033,bills/BILL-033.pdf,pdf_digital,classic,Chettinad Chillies Exporters,CCE00142,2026-09-30,51844.0,,
+BILL-034,bills/BILL-034.jpg,photo_whatsapp,modern,Capital Cloud Software Pvt Ltd,CCS/INV/000715,2026-08-10,29672.28,,
+BILL-035,bills/BILL-035.pdf,pdf_digital,classic,Krishna Agro Traders,KAT/2026-27/139,2026-04-28,51660.0,,
+BILL-036,bills/BILL-036.pdf,pdf_scanned,modern,Sahyadri Chemicals,SC-909,2026-11-27,14689.82,,
+BILL-037,bills/BILL-037.pdf,pdf_digital,service,Sai Ram Transport Co.,SRT-365,2026-11-23,1192.0,,
+BILL-038,bills/BILL-038.jpg,photo_whatsapp,modern,Mysore Label Works,MLW-2026-0297,2026-11-29,13003.6,wrong_buyer,Bill addressed to a different company (GSTIN is not the client's)
+BILL-039,bills/BILL-039.pdf,pdf_digital,classic,Guntur Mirchi Traders,GMT/2025-26/171,2026-02-28,92873.0,,
+BILL-040,bills/BILL-040.jpg,photo_whatsapp,memo,Banjara Stationery Mart,BSM157,2026-07-30,15834.0,,
+BILL-041,bills/BILL-041.pdf,pdf_scanned,classic,Chettinad Chillies Exporters,CCE00172,2026-01-23,73080.0,,
+BILL-042,bills/BILL-042.jpg,photo_whatsapp,classic,Deccan Packaging Industries,DPI/2025-26/0184,2026-01-13,16840.0,,
+BILL-043,bills/BILL-043.pdf,pdf_digital,modern,Nandi Polymers Pvt Ltd,NP/26-27/366,2026-07-09,13452.0,,
+BILL-044,bills/BILL-044.jpg,photo_whatsapp,service,Nashik Pallet Works,NPW-2026-167,2026-02-16,14745.0,new_vendor,Vendor is not in the client's vendor master yet
+BILL-045,bills/BILL-045.pdf,pdf_digital,memo,Golconda Electricals,531,2026-03-30,3823.0,,
+BILL-046,bills/BILL-046.jpg,photo_whatsapp,service,Coimbatore Machine Tools,CMT/838/26-27,2026-09-03,113462.0,lines_mismatch,One line's amount does not equal qty x rate; taxable value uses the printed lines
+BILL-047,bills/BILL-047.pdf,pdf_digital,classic,Guntur Mirchi Traders,GMT/2026-27/193,2026-06-27,182805.0,,
+BILL-048,bills/BILL-048.pdf,pdf_scanned,classic,Krishna Agro Traders,KAT/2026-27/158,2026-08-09,227745.0,,
+BILL-049,bills/BILL-049.pdf,pdf_digital,service,Western Ghats Logistics LLP,WGL/2026-27/00414,2026-10-15,2473.0,,
+BILL-050,bills/BILL-050.jpg,photo_whatsapp,classic,Deccan Packaging Industries,DPI/2026-27/0196,2026-09-30,36126.0,,

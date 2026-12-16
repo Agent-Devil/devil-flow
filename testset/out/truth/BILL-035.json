@@ -1,0 +1,42 @@
+{
+  "id": "BILL-035",
+  "file": "bills/BILL-035.pdf",
+  "format": "pdf_digital",
+  "layout": "classic",
+  "vendor_name": "Krishna Agro Traders",
+  "vendor_gstin": "36AAEFK5512R1ZX",
+  "vendor_state_code": "36",
+  "buyer_name": "Kaveri Spice Works Pvt Ltd",
+  "buyer_gstin": "36AAKCK4821M1Z5",
+  "invoice_number": "KAT/2026-27/139",
+  "invoice_date": "2026-04-28",
+  "supply_type": "intra",
+  "line_items": [
+    {
+      "description": "Dry Red Chilli Teja Stemless",
+      "hsn": "0904",
+      "qty": 200,
+      "unit": "KG",
+      "rate": 186.0,
+      "gst_rate": 5,
+      "taxable_value": 37200.0
+    },
+    {
+      "description": "Turmeric Fingers Salem",
+      "hsn": "0910",
+      "qty": 100,
+      "unit": "KG",
+      "rate": 120.0,
+      "gst_rate": 5,
+      "taxable_value": 12000.0
+    }
+  ],
+  "taxable_value": 49200.0,
+  "cgst": 1230.0,
+  "sgst": 1230.0,
+  "igst": 0.0,
+  "round_off": 0.0,
+  "total": 51660.0,
+  "expected_flags": [],
+  "note": ""
+}

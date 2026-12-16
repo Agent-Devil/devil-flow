@@ -1,0 +1,42 @@
+{
+  "id": "BILL-030",
+  "file": "bills/BILL-030.jpg",
+  "format": "photo_whatsapp",
+  "layout": "modern",
+  "vendor_name": "Mysore Label Works",
+  "vendor_gstin": "29ABMFM3306D1ZD",
+  "vendor_state_code": "29",
+  "buyer_name": "Kaveri Spice Works Pvt Ltd",
+  "buyer_gstin": "36AAKCK4821M1Z5",
+  "invoice_number": "MLW-2026-0258",
+  "invoice_date": "2026-08-31",
+  "supply_type": "inter",
+  "line_items": [
+    {
+      "description": "Barcode Ribbon 110mm",
+      "hsn": "9612",
+      "qty": 13,
+      "unit": "ROLL",
+      "rate": 319.0,
+      "gst_rate": 18,
+      "taxable_value": 4147.0
+    },
+    {
+      "description": "Printed Labels 50x75mm",
+      "hsn": "4821",
+      "qty": 2500,
+      "unit": "NOS",
+      "rate": 1.11,
+      "gst_rate": 18,
+      "taxable_value": 2775.0
+    }
+  ],
+  "taxable_value": 6922.0,
+  "cgst": 0.0,
+  "sgst": 0.0,
+  "igst": 1245.96,
+  "round_off": 0.0,
+  "total": 8167.96,
+  "expected_flags": [],
+  "note": ""
+}
