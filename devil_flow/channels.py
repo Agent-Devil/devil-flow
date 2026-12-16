@@ -1,0 +1,195 @@
+"""Delivering outbox messages, and reading replies.
+
+Channels
+  console      prints the message (and, for approvals, the command that approves or rejects)
+  file         appends one JSON line per message to a file (config: DEVIL_FLOW_OUTBOX_FILE)
+  whatsapp     WhatsApp Business Platform (Cloud API). Approval requests carry two buttons whose payloads
+               hold the approval id, the decision and its signature. The tenant's access token is a secret
+               named "whatsapp_token"; config.whatsapp has phone_number_id and, for messages sent outside the
+               24-hour customer-service window, an approved template name (approval_template).
+  tally_bridge left in the outbox; the Tally bridge agent on the client's PC collects it over the API
+
+The WhatsApp payload shapes follow Meta's public Cloud API docs as I understand them; they have not been
+tested against a live WhatsApp Business account yet.
+"""
+from __future__ import annotations
+
+import hashlib
+import hmac
+import json
+import os
+import re
+import urllib.error
+import urllib.request
+
+from .store import dumps, loads
+
+GRAPH = os.environ.get("DEVIL_FLOW_GRAPH_URL", "https://graph.facebook.com/v21.0")
+
+
+def approval_payload(approval_id: str, decision: str, sig: str) -> str:
+    return f"a|{approval_id}|{decision[0]}|{sig}"
+
+
+def parse_approval_payload(payload: str) -> tuple[str, str, str] | None:
+    m = re.fullmatch(r"a\|(apr_[0-9a-f]+)\|([ar])\|([0-9a-f]+)", payload or "")
+    if not m:
+        return None
+    return m.group(1), {"a": "approve", "r": "reject"}[m.group(2)], m.group(3)
+
+
+def digits(phone: str) -> str:
+    return re.sub(r"\D", "", phone or "")
+
+
+class WhatsAppCloud:
+    def __init__(self, token: str, phone_number_id: str, approval_template: str | None = None, language: str = "en"):
+        self.token = token
+        self.phone_number_id = phone_number_id
+        self.approval_template = approval_template
+        self.language = language
+
+    def build(self, to: str, body: dict) -> dict:
+        msg = {"messaging_product": "whatsapp", "to": digits(to)}
+        text = body.get("text") or ""
+        if body.get("kind") == "approval_request":
+            yes = approval_payload(body["approval_id"], "approve", body["approve"]["sig"])
+            no = approval_payload(body["approval_id"], "reject", body["reject"]["sig"])
+            if self.approval_template:
+                msg.update({"type": "template", "template": {
+                    "name": self.approval_template, "language": {"code": self.language},
+                    "components": [
+                        {"type": "body", "parameters": [{"type": "text", "text": text[:1000]}]},
+                        {"type": "button", "sub_type": "quick_reply", "index": "0", "parameters": [{"type": "payload", "payload": yes}]},
+                        {"type": "button", "sub_type": "quick_reply", "index": "1", "parameters": [{"type": "payload", "payload": no}]},
+                    ]}})
+            else:
+                msg.update({"type": "interactive", "interactive": {
+                    "type": "button", "body": {"text": text[:1024]},
+                    "action": {"buttons": [{"type": "reply", "reply": {"id": yes, "title": "Approve"}},
+                                           {"type": "reply", "reply": {"id": no, "title": "Reject"}}]}}})
+        elif body.get("template"):
+            msg.update({"type": "template", "template": {"name": body["template"], "language": {"code": self.language},
+                        "components": [{"type": "body", "parameters": [{"type": "text", "text": text[:1000]}]}]}})
+        else:
+            msg.update({"type": "text", "text": {"body": text[:4096]}})
+        return msg
+
+    def send(self, to: str, body: dict) -> dict:
+        data = json.dumps(self.build(to, body)).encode()
+        req = urllib.request.Request(f"{GRAPH}/{self.phone_number_id}/messages", data=data, method="POST",
+                                     headers={"Authorization": f"Bearer {self.token}", "Content-Type": "application/json"})
+        try:
+            with urllib.request.urlopen(req, timeout=30) as resp:
+                return json.loads(resp.read().decode())
+        except urllib.error.HTTPError as e:
+            raise RuntimeError(f"WhatsApp API {e.code}: {e.read().decode('utf-8', 'replace')[:300]}")
+
+
+def verify_meta_signature(app_secret: str, raw_body: bytes, header: str | None) -> bool:
+    if not header or not header.startswith("sha256="):
+        return False
+    want = hmac.new(app_secret.encode(), raw_body, hashlib.sha256).hexdigest()
+    return hmac.compare_digest(want, header[7:])
+
+
+def replies_from_webhook(payload: dict) -> list[dict]:
+    """Pull button replies out of a WhatsApp webhook body: [{"from": "9198...", "payload": "..."}]."""
+    out = []
+    for entry in payload.get("entry") or []:
+        for change in entry.get("changes") or []:
+            for m in (change.get("value") or {}).get("messages") or []:
+                p = None
+                if m.get("type") == "interactive":
+                    p = ((m.get("interactive") or {}).get("button_reply") or {}).get("id")
+                elif m.get("type") == "button":
+                    p = (m.get("button") or {}).get("payload")
+                if p:
+                    out.append({"from": m.get("from"), "payload": p, "message_id": m.get("id")})
+    return out
+
+
+def handle_whatsapp_replies(engine, payload: dict) -> list[dict]:
+    """Turn button replies into decisions. The reply must come from the phone the request was sent to."""
+    from .errors import ApprovalError
+
+    results = []
+    for r in replies_from_webhook(payload):
+        parsed = parse_approval_payload(r["payload"])
+        if not parsed:
+            results.append({"from": r["from"], "ignored": "not an approval reply"})
+            continue
+        aid, decision, sig = parsed
+        row = engine.store.one("SELECT approver, request FROM approvals WHERE approval_id = ?", (aid,))
+        if row is None:
+            results.append({"approval_id": aid, "error": "unknown approval"})
+            continue
+        addr = (loads(row["request"]).get("approver") or {}).get("address", "")
+        if digits(addr) != digits(r["from"]):
+            results.append({"approval_id": aid, "error": "reply came from a different phone number"})
+            continue
+        try:
+            res = engine.decide(aid, row["approver"], decision, sig, note=f"WhatsApp reply {r.get('message_id')}")
+            results.append({"approval_id": aid, "decision": decision, "result": res})
+        except ApprovalError as e:
+            results.append({"approval_id": aid, "error": str(e)})
+    return results
+
+
+class Dispatcher:
+    """Sends pending outbox messages. Run it in the worker loop or as its own process."""
+
+    def __init__(self, engine, printer=print):
+        self.engine = engine
+        self.printer = printer
+
+    def _whatsapp(self, case_id):
+        tenant = "default"
+        cfg = {}
+        if case_id:
+            c = self.engine.store.one("SELECT tenant, config FROM cases WHERE case_id = ?", (case_id,))
+            tenant, cfg = c["tenant"], loads(c["config"]) or {}
+        wa = cfg.get("whatsapp") or {}
+        token = self.engine.secrets.get(tenant, "whatsapp_token")
+        if not token or not wa.get("phone_number_id"):
+            raise RuntimeError(f"WhatsApp is not set up for tenant {tenant} (secret whatsapp_token, config.whatsapp.phone_number_id)")
+        return WhatsAppCloud(token, wa["phone_number_id"], wa.get("approval_template"), wa.get("language", "en"))
+
+    def deliver(self, limit: int = 100) -> dict:
+        sent = failed = 0
+        for m in self.engine.outbox("pending")[:limit]:
+            ch = m["channel"]
+            if ch == "tally_bridge":
+                continue
+            try:
+                if ch == "console":
+                    self.printer(self.render_console(m))
+                elif ch == "file":
+                    path = os.environ.get("DEVIL_FLOW_OUTBOX_FILE", "outbox.jsonl")
+                    with open(path, "a", encoding="utf-8") as fh:
+                        fh.write(dumps({"msg_id": m["msg_id"], "to": m["recipient"], **m["body"]}) + "\n")
+                elif ch == "whatsapp":
+                    self._whatsapp(m["case_id"]).send(m["recipient"], m["body"])
+                else:
+                    raise RuntimeError(f"unknown channel {ch}")
+                status, err = "sent", None
+                sent += 1
+            except Exception as e:  # noqa: BLE001
+                status, err = "failed", str(e)[:500]
+                failed += 1
+            with self.engine.store.tx():
+                self.engine.store.run("UPDATE outbox SET status = ?, sent_at = ?, error = ? WHERE msg_id = ?",
+                                      (status, self.engine.clock.now(), err, m["msg_id"]))
+        return {"sent": sent, "failed": failed}
+
+    @staticmethod
+    def render_console(m: dict) -> str:
+        b = m["body"]
+        lines = [f"[{m['channel']} -> {m['recipient']}] {b.get('text', '')}"]
+        if b.get("kind") == "approval_request":
+            for k, v in (b.get("facts") or {}).items():
+                lines.append(f"    {k}: {v}")
+            aid = b["approval_id"]
+            lines.append(f"    approve: python -m devil_flow decide {aid} approve {b['approve']['sig']}")
+            lines.append(f"    reject:  python -m devil_flow decide {aid} reject {b['reject']['sig']}")
+        return "\n".join(lines)

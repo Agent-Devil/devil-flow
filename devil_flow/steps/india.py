@@ -299,6 +299,11 @@ class TallyVoucherStep(StepType):
         raise Suspend("waiting for the Tally bridge")
 
     def reconcile(self, ctx, idem_key, effect):
+        if effect == "queue_voucher":
+            for r in ctx.engine.store.all("SELECT msg_id, body FROM outbox WHERE case_id = ? AND channel = 'tally_bridge'", (ctx.case_id,)):
+                if json.loads(r["body"]).get("remote_id") == idem_key:
+                    return {"queued": True, "msg_id": r["msg_id"], "remote_id": idem_key, "reconciled": True}
+            return None
         if effect == "post_voucher":
             path = os.path.join(ctx.config.get("tally_dir") or "tally_out", f"{idem_key}.xml")
             if os.path.exists(path):

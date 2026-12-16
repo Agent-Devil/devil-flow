@@ -1,0 +1,231 @@
+"""HTTP API (standard library only). Run with: python -m devil_flow serve
+
+Admin routes need "Authorization: Bearer $DEVIL_FLOW_API_TOKEN".
+
+  POST /flows                              publish a flow document            -> {flow, version}
+  POST /flows/dry-run                      {flow: {...}, triggers: [...], config} -> results
+  POST /cases                              {flow, trigger, tenant?, config?}  -> {case_id, created}
+  GET  /cases?status=                      list cases
+  GET  /cases/{id}                         case, tasks and step outputs
+  GET  /cases/{id}/journal                 every event
+  GET  /cases/{id}/audit                   Markdown audit report
+  POST /cases/{id}/steps/{step}/resolve    {action, actor, note, output?}
+  POST /cases/{id}/cancel                  {actor, reason}
+  GET  /approvals?status=pending           approvals
+  POST /approvals/{id}/decide              {approver, decision, sig, note?}
+
+Public routes, each with its own check:
+  GET  /approve?id=&d=&sig=                a confirm page for a link sent to an approver (signature checked)
+  POST /approve                            the confirm page's form
+  GET  /webhooks/whatsapp                  Meta's subscription check (hub.verify_token)
+  POST /webhooks/whatsapp                  button replies (X-Hub-Signature-256 checked with the app secret)
+  GET  /bridge/jobs                        Tally bridge: jobs for its tenant (Bearer = tenant secret bridge_token)
+  POST /bridge/jobs/{msg_id}               Tally bridge: report what Tally said
+  GET  /health
+"""
+from __future__ import annotations
+
+import hmac
+import html
+import json
+import os
+import re
+import urllib.parse
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+from . import audit
+from .channels import handle_whatsapp_replies, verify_meta_signature
+from .errors import ApprovalError, FlowInvalid
+from .security import verify
+from .store import loads
+
+
+def bridge_jobs(engine, tenant: str) -> list[dict]:
+    rows = engine.store.all("SELECT msg_id, case_id, body FROM outbox WHERE channel = 'tally_bridge' AND recipient = ? "
+                            "AND status = 'pending' ORDER BY created_at", (tenant,))
+    return [{"msg_id": r["msg_id"], "case_id": r["case_id"], **{k: v for k, v in loads(r["body"]).items() if k in ("remote_id", "xml", "step")}}
+            for r in rows]
+
+
+def bridge_report(engine, tenant: str, msg_id: str, result: dict) -> dict:
+    """The bridge says what Tally answered. Success resumes the waiting tally step; errors go to a person."""
+    with engine.store.tx():
+        row = engine.store.one("SELECT * FROM outbox WHERE msg_id = ? AND channel = 'tally_bridge' AND recipient = ?",
+                               (msg_id, tenant))
+        if row is None:
+            raise KeyError("no such job for this tenant")
+        if row["status"] != "pending":
+            return {"already": row["status"]}
+        body = loads(row["body"])
+        engine.store.run("UPDATE outbox SET status = 'sent', sent_at = ?, error = ? WHERE msg_id = ?",
+                         (engine.clock.now(), None if result.get("ok") else json.dumps(result)[:500], msg_id))
+        engine._append(row["case_id"], "bridge_report", body["step"], {"result": result})
+        bad = (not result.get("ok")) or result.get("errors") or result.get("exceptions")
+        if bad:
+            engine.store.run("UPDATE tasks SET status = 'needs_human' WHERE case_id = ? AND step_id = ?", (row["case_id"], body["step"]))
+            engine._append(row["case_id"], "step_failed", body["step"],
+                           {"kind": "data", "error": "Tally refused the voucher: " + "; ".join(result.get("line_errors") or [str(result.get("error", ""))])})
+            engine._refresh_case(row["case_id"])
+            return {"resumed": False}
+        engine._resume(row["case_id"], body["step"], {"mode": "bridge", "remote_id": body["remote_id"], **result}, actor=f"bridge:{tenant}")
+        return {"resumed": True}
+
+
+class Api:
+    def __init__(self, engine, token: str | None, insecure: bool = False):
+        self.engine = engine
+        self.token = token
+        self.insecure = insecure
+        if not token and not insecure:
+            raise RuntimeError("set DEVIL_FLOW_API_TOKEN (or pass --insecure-dev for local testing)")
+
+    def handler(self):
+        api = self
+
+        class H(BaseHTTPRequestHandler):
+            server_version = "DevilFlow/0.1"
+
+            def log_message(self, fmt, *args):  # quieter logs, no bodies
+                print("%s %s" % (self.address_string(), fmt % args))
+
+            def _send(self, code, obj=None, ctype="application/json", raw: bytes | None = None):
+                data = raw if raw is not None else (json.dumps(obj, default=str, ensure_ascii=False).encode() if ctype == "application/json" else str(obj).encode())
+                self.send_response(code)
+                self.send_header("Content-Type", ctype + ("; charset=utf-8" if "json" in ctype or "text" in ctype else ""))
+                self.send_header("Content-Length", str(len(data)))
+                self.end_headers()
+                self.wfile.write(data)
+
+            def _body(self) -> bytes:
+                n = int(self.headers.get("Content-Length") or 0)
+                if n > 5_000_000:
+                    raise ValueError("body too large")
+                return self.rfile.read(n) if n else b""
+
+            def _json(self, raw: bytes):
+                return json.loads(raw or b"{}")
+
+            def _admin(self) -> bool:
+                if api.insecure:
+                    return True
+                got = (self.headers.get("Authorization") or "").removeprefix("Bearer ").strip()
+                return bool(api.token) and hmac.compare_digest(got, api.token)
+
+            def _bridge_tenant(self) -> str | None:
+                tenant = self.headers.get("X-Bridge-Tenant") or ""
+                got = (self.headers.get("Authorization") or "").removeprefix("Bearer ").strip()
+                want = api.engine.secrets.get(tenant, "bridge_token") if tenant else None
+                return tenant if want and hmac.compare_digest(got, want) else None
+
+            def do_GET(self):
+                self._route("GET")
+
+            def do_POST(self):
+                self._route("POST")
+
+            def _route(self, method):
+                u = urllib.parse.urlparse(self.path)
+                q = {k: v[0] for k, v in urllib.parse.parse_qs(u.query).items()}
+                path = u.path.rstrip("/") or "/"
+                eng = api.engine
+                try:
+                    raw = self._body() if method == "POST" else b""
+                    if path == "/health":
+                        return self._send(200, {"ok": True})
+                    # ---------------- public routes with their own checks
+                    if path == "/approve":
+                        return self._approve_page(method, q, raw)
+                    if path == "/webhooks/whatsapp":
+                        if method == "GET":
+                            if q.get("hub.mode") == "subscribe" and q.get("hub.verify_token") == os.environ.get("DEVIL_FLOW_WA_VERIFY_TOKEN"):
+                                return self._send(200, q.get("hub.challenge", ""), "text/plain")
+                            return self._send(403, {"error": "bad verify token"})
+                        secret = os.environ.get("DEVIL_FLOW_WA_APP_SECRET", "")
+                        if not secret or not verify_meta_signature(secret, raw, self.headers.get("X-Hub-Signature-256")):
+                            return self._send(401, {"error": "bad signature"})
+                        return self._send(200, {"results": handle_whatsapp_replies(eng, self._json(raw))})
+                    if path.startswith("/bridge/"):
+                        tenant = self._bridge_tenant()
+                        if not tenant:
+                            return self._send(401, {"error": "bad bridge credentials"})
+                        if path == "/bridge/jobs" and method == "GET":
+                            return self._send(200, {"jobs": bridge_jobs(eng, tenant)})
+                        m = re.fullmatch(r"/bridge/jobs/(msg_[0-9a-f]+)", path)
+                        if m and method == "POST":
+                            return self._send(200, bridge_report(eng, tenant, m.group(1), self._json(raw)))
+                        return self._send(404, {"error": "not found"})
+                    # ---------------- admin routes
+                    if not self._admin():
+                        return self._send(401, {"error": "missing or wrong API token"})
+                    body = self._json(raw) if method == "POST" else {}
+                    if path == "/flows" and method == "POST":
+                        fid, ver = eng.publish(body, by=body.get("_published_by"))
+                        return self._send(201, {"flow": fid, "version": ver})
+                    if path == "/flows/dry-run" and method == "POST":
+                        return self._send(200, {"results": eng.dry_run(body["flow"], body.get("triggers") or [], config=body.get("config"))})
+                    if path == "/cases" and method == "POST":
+                        cid, created = eng.start_case(body["flow"], body.get("trigger") or {}, tenant=body.get("tenant", "default"),
+                                                      config=body.get("config"), actor=body.get("actor"))
+                        return self._send(201 if created else 200, {"case_id": cid, "created": created})
+                    if path == "/cases" and method == "GET":
+                        return self._send(200, {"cases": eng.cases(q.get("status"), q.get("flow"))})
+                    if path == "/approvals" and method == "GET":
+                        return self._send(200, {"approvals": eng.approvals(q.get("case"), q.get("status"))})
+                    m = re.fullmatch(r"/approvals/(apr_[0-9a-f]+)/decide", path)
+                    if m and method == "POST":
+                        return self._send(200, eng.decide(m.group(1), body["approver"], body["decision"], body["sig"], body.get("note")))
+                    m = re.fullmatch(r"/cases/(case_[0-9a-f]+)(/[a-z_/]+)?", path)
+                    if m:
+                        cid, rest = m.group(1), m.group(2) or ""
+                        if rest == "" and method == "GET":
+                            return self._send(200, {"case": eng.case(cid), "tasks": eng.tasks(cid), "outputs": eng.state(cid).outputs})
+                        if rest == "/journal":
+                            return self._send(200, {"events": eng.journal(cid)})
+                        if rest == "/audit":
+                            return self._send(200, audit.report(eng, cid), "text/markdown")
+                        if rest == "/cancel" and method == "POST":
+                            eng.cancel(cid, body["actor"], body["reason"])
+                            return self._send(200, {"ok": True})
+                        m2 = re.fullmatch(r"/steps/([a-z][a-z0-9_]*)/resolve", rest)
+                        if m2 and method == "POST":
+                            eng.resolve(cid, m2.group(1), body["action"], body["actor"], body.get("output"), body.get("note"))
+                            return self._send(200, {"ok": True})
+                    return self._send(404, {"error": "not found"})
+                except FlowInvalid as e:
+                    return self._send(422, {"error": "flow is not valid", "problems": e.problems})
+                except ApprovalError as e:
+                    return self._send(409, {"error": str(e)})
+                except (KeyError, ValueError) as e:
+                    return self._send(400, {"error": str(e)})
+
+            def _approve_page(self, method, q, raw):
+                if method == "POST":
+                    q = {k: v[0] for k, v in urllib.parse.parse_qs(raw.decode()).items()}
+                aid, d, sig = q.get("id", ""), q.get("d", ""), q.get("sig", "")
+                if d not in ("approve", "reject") or not verify(sig, aid, d):
+                    return self._send(403, "<p>This link is not valid.</p>", "text/html")
+                row = api.engine.store.one("SELECT * FROM approvals WHERE approval_id = ?", (aid,))
+                if row is None:
+                    return self._send(404, "<p>Unknown request.</p>", "text/html")
+                req = loads(row["request"])
+                if method == "GET":
+                    facts = "".join(f"<tr><th>{html.escape(str(k))}</th><td>{html.escape(str(v))}</td></tr>" for k, v in (req.get("facts") or {}).items())
+                    page = (f"<!doctype html><meta name=viewport content='width=device-width'><title>Approval</title>"
+                            f"<h2>{html.escape(req.get('message', ''))}</h2><table>{facts}</table>"
+                            f"<form method=post><input type=hidden name=id value='{html.escape(aid)}'>"
+                            f"<input type=hidden name=d value='{d}'><input type=hidden name=sig value='{html.escape(sig)}'>"
+                            f"<label>Note <input name=note></label> <button>Confirm: {d}</button></form>")
+                    return self._send(200, page, "text/html")
+                note = {k: v[0] for k, v in urllib.parse.parse_qs(raw.decode()).items()}.get("note")
+                try:
+                    res = api.engine.decide(aid, row["approver"], d, sig, note)
+                except ApprovalError as e:
+                    return self._send(409, f"<p>{html.escape(str(e))}</p>", "text/html")
+                return self._send(200, f"<p>Recorded: {d}. {'' if res.get('pending') else 'The request is settled.'}</p>", "text/html")
+
+        return H
+
+    def serve(self, host: str = "127.0.0.1", port: int = 8080):  # pragma: no cover
+        srv = ThreadingHTTPServer((host, port), self.handler())
+        print(f"Devil Flow API on http://{host}:{port}")
+        srv.serve_forever()
