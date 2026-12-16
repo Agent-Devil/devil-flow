@@ -1,0 +1,881 @@
+"""The Devil Flow engine.
+
+How a case runs
+---------------
+1. ``start_case`` checks the case key (the same bill never starts two cases), writes ``case_started``
+   and queues every root step.
+2. A worker ``claim``s the next ready step (a row lock in Postgres, a write lock in SQLite) and holds a
+   lease on it. If the worker dies, the lease runs out and another worker takes the step again.
+3. The step runs outside any transaction. Side effects go through ``ctx.effect`` so they happen once.
+4. The result is written to the journal in one transaction with the queue update. Outgoing edges are
+   evaluated, and each target is scheduled or skipped by its join rule (all / any / n_of).
+5. A failure is classed: transient -> retry later with backoff; data -> wait for a person;
+   permanent -> block the case and alert. Money steps never retry on their own.
+6. Gates (approval, human task) suspend the step. ``decide`` / ``complete_human`` resume it.
+
+The journal is the record: every event carries the SHA-256 of the event before it in the same case,
+so any edit to history breaks the chain (``verify_chain``). The step outputs that later steps read are
+rebuilt from the journal, not from a separate cache.
+"""
+from __future__ import annotations
+
+import datetime as dt
+import hashlib
+import json
+import random
+import socket
+import time
+import uuid
+from dataclasses import dataclass, field
+from typing import Any, Callable
+
+from . import expr
+from .errors import (ApprovalError, DataError, FlowInvalid, PermanentError, StepError, Suspend,
+                     TransientError)
+from .flow import Flow, canonical, parse_flow, validate
+from .security import SecretStore, mask, sign, verify
+from .store import Store, dumps, loads
+
+GENESIS = "0" * 64
+ACTIVE = ("ready", "running")
+PAUSED = ("waiting", "needs_human", "blocked")
+DONE = ("done", "skipped", "cancelled")
+
+
+class Clock:
+    def now(self) -> float:
+        return time.time()
+
+
+class FakeClock(Clock):
+    def __init__(self, t: float = 1_767_225_600.0):  # 2026-01-01T00:00:00Z
+        self.t = t
+
+    def now(self) -> float:
+        return self.t
+
+    def advance(self, seconds: float) -> None:
+        self.t += seconds
+
+
+class LeaseLost(Exception):
+    """Another worker took this step after our lease ran out. Our result is thrown away."""
+
+
+@dataclass
+class CaseState:
+    outputs: dict[str, Any] = field(default_factory=dict)
+    status: dict[str, str] = field(default_factory=dict)
+    edges: dict[tuple[str, str], bool] = field(default_factory=dict)
+
+
+def new_id(prefix: str) -> str:
+    return f"{prefix}_{uuid.uuid4().hex[:20]}"
+
+
+def event_hash(prev: str, case_id: str, n: int, ts: float, kind: str, step_id: str | None,
+               actor: str | None, data_json: str) -> str:
+    body = canonical({"case": case_id, "n": n, "ts": round(ts, 6), "kind": kind, "step": step_id,
+                      "actor": actor, "data": json.loads(data_json)})
+    return hashlib.sha256((prev + body).encode()).hexdigest()
+
+
+class Ctx:
+    """What a step sees while it runs."""
+
+    def __init__(self, engine: "Engine", case: dict, flow: Flow, step_id: str, attempt: int, env: dict):
+        self.engine = engine
+        self.case = case
+        self.case_id = case["case_id"]
+        self.case_key = case["case_key"]
+        self.tenant = case["tenant"]
+        self.flow = flow
+        self.step_id = step_id
+        self.step = flow.steps[step_id]
+        self.attempt = attempt
+        self.env = env
+        self.config = env.get("config") or {}
+        self.trigger = env.get("trigger") or {}
+        self.dry_run = bool(case.get("dry_run"))
+        self.now = dt.datetime.fromtimestamp(engine.clock.now(), dt.timezone.utc)
+
+    def output(self, step_id: str):
+        return self.env.get(step_id)
+
+    def effect(self, name: str, fn: Callable[[str], dict]) -> dict:
+        return self.engine._effect(self, name, fn)
+
+    def secret(self, name: str) -> str:
+        value = self.engine.secrets.get(self.tenant, name)
+        if value is None:
+            raise PermanentError(f"secret '{name}' is not set for tenant '{self.tenant}'")
+        return value
+
+    def send(self, channel: str, recipient: str, body: dict) -> str:
+        return self.engine.enqueue_message(self.case_id, channel, recipient, body)
+
+    def note(self, message: str, **data) -> None:
+        with self.engine.store.tx():
+            self.engine._append(self.case_id, "note", self.step_id, {"message": message, **data})
+
+    def open_approval(self, **kw) -> None:
+        self.engine._open_approval(self, **kw)
+
+
+class Engine:
+    def __init__(self, store: Store, registry=None, clock: Clock | None = None, worker_id: str | None = None,
+                 lease_s: float = 300, breaker_threshold: int = 5, breaker_window_s: float = 60,
+                 breaker_open_s: float = 120, seed: int | None = None):
+        from .steps import default_registry
+
+        self.store = store
+        self.registry = registry or default_registry()
+        self.clock = clock or Clock()
+        self.worker_id = worker_id or f"{socket.gethostname()}:{uuid.uuid4().hex[:6]}"
+        self.lease_s = lease_s
+        self.breaker_threshold = breaker_threshold
+        self.breaker_window_s = breaker_window_s
+        self.breaker_open_s = breaker_open_s
+        self.secrets = SecretStore(store, self.clock)
+        self._flows: dict[tuple[str, int], Flow] = {}
+        self._seed = seed
+
+    # ------------------------------------------------------------------ flows
+
+    def publish(self, doc: dict, by: str | None = None) -> tuple[str, int]:
+        """Validate and store a new immutable version. Publishing an unchanged flow returns the latest version."""
+        body = {k: v for k, v in doc.items() if k != "version"}
+        validate({**body, "version": 1}, self.registry)
+        h = hashlib.sha256(canonical(body).encode()).hexdigest()
+        with self.store.tx():
+            latest = self.store.one(
+                "SELECT version, doc_hash FROM flows WHERE flow_id = ? ORDER BY version DESC LIMIT 1", (doc["flow"],))
+            if latest and latest["doc_hash"] == h:
+                return doc["flow"], latest["version"]
+            version = (latest["version"] if latest else 0) + 1
+            stored = {**body, "version": version}
+            self.store.run(
+                "INSERT INTO flows (flow_id, version, doc, doc_hash, published_at, published_by) VALUES (?, ?, ?, ?, ?, ?)",
+                (doc["flow"], version, dumps(stored), h, self.clock.now(), by))
+        return doc["flow"], version
+
+    def flow(self, flow_id: str, version: int | None = None) -> Flow:
+        if version is None:
+            row = self.store.one("SELECT MAX(version) AS v FROM flows WHERE flow_id = ?", (flow_id,))
+            if not row or row["v"] is None:
+                raise KeyError(f"no published flow '{flow_id}'")
+            version = row["v"]
+        key = (flow_id, int(version))
+        if key not in self._flows:
+            row = self.store.one("SELECT doc FROM flows WHERE flow_id = ? AND version = ?", key)
+            if row is None:
+                raise KeyError(f"no flow '{flow_id}' version {version}")
+            self._flows[key] = parse_flow(loads(row["doc"]))
+        return self._flows[key]
+
+    # ------------------------------------------------------------------ journal
+
+    def _append(self, case_id: str, kind: str, step_id: str | None = None, data: Any = None,
+                actor: str | None = None) -> int:
+        """Append one event. Must be called inside a transaction."""
+        tip = self.store.one(self.store.lock_case_sql(), (case_id,))
+        if tip is None:
+            raise KeyError(f"no case {case_id}")
+        n = tip["last_n"] + 1
+        ts = self.clock.now()
+        data_json = dumps(mask(data if data is not None else {}))
+        h = event_hash(tip["last_hash"], case_id, n, ts, kind, step_id, actor, data_json)
+        self.store.run(
+            "INSERT INTO journal (case_id, n, ts, kind, step_id, actor, data, prev_hash, hash) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (case_id, n, ts, kind, step_id, actor, data_json, tip["last_hash"], h))
+        self.store.run("UPDATE cases SET last_n = ?, last_hash = ?, updated_at = ? WHERE case_id = ?",
+                       (n, h, ts, case_id))
+        return n
+
+    def journal(self, case_id: str) -> list[dict]:
+        rows = self.store.all("SELECT * FROM journal WHERE case_id = ? ORDER BY n", (case_id,))
+        for r in rows:
+            r["data"] = loads(r["data"])
+        return rows
+
+    def verify_chain(self, case_id: str) -> tuple[bool, list[str]]:
+        """Recompute every hash. Any edited, inserted or deleted event shows up as a problem."""
+        problems = []
+        case = self.store.one("SELECT last_n, last_hash FROM cases WHERE case_id = ?", (case_id,))
+        if case is None:
+            return False, [f"no case {case_id}"]
+        prev = GENESIS
+        rows = self.store.all("SELECT * FROM journal WHERE case_id = ? ORDER BY n", (case_id,))
+        for i, r in enumerate(rows, start=1):
+            if r["n"] != i:
+                problems.append(f"event {i} is missing (next is {r['n']})")
+            if r["prev_hash"] != prev:
+                problems.append(f"event {r['n']}: link to the event before is broken")
+            h = event_hash(r["prev_hash"], case_id, r["n"], r["ts"], r["kind"], r["step_id"], r["actor"], r["data"])
+            if h != r["hash"]:
+                problems.append(f"event {r['n']} ({r['kind']}): content does not match its hash")
+            prev = r["hash"]
+        if rows and (case["last_n"] != rows[-1]["n"] or case["last_hash"] != rows[-1]["hash"]):
+            problems.append("the case's recorded tip does not match the last event (events were removed)")
+        return not problems, problems
+
+    # ------------------------------------------------------------------ cases
+
+    def start_case(self, flow_id: str, trigger: dict, tenant: str = "default", config: dict | None = None,
+                   version: int | None = None, dry_run: bool = False, actor: str | None = None) -> tuple[str, bool]:
+        """Start a case. Returns (case_id, created). A trigger with a known case key returns the existing case."""
+        flow = self.flow(flow_id, version)
+        cfg = {**flow.config, **(config or {})}
+        now_dt = dt.datetime.fromtimestamp(self.clock.now(), dt.timezone.utc)
+        env = {"trigger": trigger, "config": cfg, "case": {"tenant": tenant, "flow": flow_id}}
+        if flow.case_key:
+            key = expr.render(flow.case_key, env, now_dt)
+            if key in (None, ""):
+                raise ValueError("case_key evaluated to nothing for this trigger")
+            key = str(key)
+        else:
+            key = new_id("k")
+        if dry_run:
+            key = f"dry:{key}:{uuid.uuid4().hex[:8]}"
+        with self.store.tx():
+            existing = self.store.one(
+                "SELECT case_id FROM cases WHERE tenant = ? AND flow_id = ? AND case_key = ?", (tenant, flow_id, key))
+            if existing:
+                self._append(existing["case_id"], "trigger_deduped", None, {"trigger": trigger}, actor)
+                return existing["case_id"], False
+            case_id = new_id("case")
+            now = self.clock.now()
+            self.store.run(
+                "INSERT INTO cases (case_id, flow_id, version, tenant, case_key, status, trigger, config, dry_run, "
+                "created_at, updated_at, last_n, last_hash) VALUES (?, ?, ?, ?, ?, 'running', ?, ?, ?, ?, ?, 0, ?)",
+                (case_id, flow_id, flow.version, tenant, key, dumps(trigger), dumps(cfg), int(dry_run), now, now, GENESIS))
+            self._append(case_id, "case_started", None,
+                         {"flow": flow_id, "version": flow.version, "case_key": key, "trigger": trigger,
+                          "dry_run": dry_run, "flow_hash": flow.doc_hash()}, actor)
+            for sid in flow.roots():
+                self._schedule(case_id, flow, sid, now)
+        return case_id, True
+
+    def case(self, case_id: str) -> dict:
+        row = self.store.one("SELECT * FROM cases WHERE case_id = ?", (case_id,))
+        if row is None:
+            raise KeyError(f"no case {case_id}")
+        row["trigger"] = loads(row["trigger"])
+        row["config"] = loads(row["config"])
+        return row
+
+    def cases(self, status: str | None = None, flow_id: str | None = None, limit: int = 100) -> list[dict]:
+        sql = "SELECT case_id, flow_id, version, tenant, case_key, status, created_at, updated_at FROM cases WHERE 1=1"
+        params: list = []
+        if status:
+            sql += " AND status = ?"
+            params.append(status)
+        if flow_id:
+            sql += " AND flow_id = ?"
+            params.append(flow_id)
+        sql += " ORDER BY created_at DESC LIMIT ?"
+        params.append(limit)
+        return self.store.all(sql, tuple(params))
+
+    def tasks(self, case_id: str) -> list[dict]:
+        return self.store.all("SELECT * FROM tasks WHERE case_id = ? ORDER BY available_at, step_id", (case_id,))
+
+    def state(self, case_id: str) -> CaseState:
+        """Rebuild step outputs, statuses and edge results from the journal."""
+        st = CaseState()
+        for ev in self.journal(case_id):
+            s, d = ev["step_id"], ev["data"]
+            k = ev["kind"]
+            if k == "step_succeeded":
+                st.outputs[s] = d.get("output")
+                st.status[s] = "done"
+                for dst, taken in (d.get("edges") or {}).items():
+                    st.edges[(s, dst)] = bool(taken)
+            elif k == "step_skipped":
+                st.outputs[s] = None
+                st.status[s] = "skipped"
+                for dst in d.get("edges") or {}:
+                    st.edges[(s, dst)] = False
+        return st
+
+    def cancel(self, case_id: str, actor: str, reason: str) -> None:
+        with self.store.tx():
+            self._append(case_id, "case_cancelled", None, {"reason": reason}, actor)
+            self.store.run("UPDATE tasks SET status = 'cancelled', lease_owner = NULL WHERE case_id = ? "
+                           "AND status NOT IN ('done', 'skipped')", (case_id,))
+            self.store.run("UPDATE approvals SET status = 'closed' WHERE case_id = ? AND status = 'pending'", (case_id,))
+            self.store.run("UPDATE cases SET status = 'cancelled' WHERE case_id = ?", (case_id,))
+
+    # ------------------------------------------------------------------ scheduling
+
+    def _schedule(self, case_id: str, flow: Flow, step_id: str, when: float) -> bool:
+        if self.store.one("SELECT 1 AS x FROM tasks WHERE case_id = ? AND step_id = ?", (case_id, step_id)):
+            return False
+        st = self.registry.get(flow.steps[step_id].type)
+        self.store.run(
+            "INSERT INTO tasks (case_id, step_id, status, attempt, available_at, connector) VALUES (?, ?, 'ready', 0, ?, ?)",
+            (case_id, step_id, when, st.connector if st else None))
+        self._append(case_id, "step_scheduled", step_id, {"type": flow.steps[step_id].type})
+        return True
+
+    def _join_decision(self, flow: Flow, state: CaseState, step_id: str) -> str:
+        """'run', 'skip' or 'wait' for a step, from the results of its incoming edges."""
+        incoming = flow.incoming(step_id)
+        results = [state.edges.get((e.src, e.dst)) for e in incoming]
+        taken = sum(1 for r in results if r is True)
+        dead = sum(1 for r in results if r is False)
+        pending = len(results) - taken - dead
+        join = flow.steps[step_id].join
+        if join == "all":
+            if dead:
+                return "skip"
+            return "run" if pending == 0 else "wait"
+        need = 1 if join == "any" else int(join["n_of"])
+        if taken >= need:
+            return "run"
+        if taken + pending < need:
+            return "skip"
+        return "wait"
+
+    def _advance(self, case_id: str, flow: Flow, src: str) -> None:
+        """After src finished or was skipped, schedule or skip what comes next. Inside a transaction."""
+        state = self.state(case_id)
+        for e in flow.outgoing(src):
+            dst = e.dst
+            if self.store.one("SELECT 1 AS x FROM tasks WHERE case_id = ? AND step_id = ?", (case_id, dst)):
+                continue
+            decision = self._join_decision(flow, state, dst)
+            if decision == "run":
+                self._schedule(case_id, flow, dst, self.clock.now())
+            elif decision == "skip":
+                self.store.run(
+                    "INSERT INTO tasks (case_id, step_id, status, attempt, available_at) VALUES (?, ?, 'skipped', 0, ?)",
+                    (case_id, dst, self.clock.now()))
+                self._append(case_id, "step_skipped", dst,
+                             {"reason": "no input path was taken", "edges": {o.dst: False for o in flow.outgoing(dst)}})
+                self._advance(case_id, flow, dst)
+                state = self.state(case_id)
+
+    def _refresh_case(self, case_id: str) -> str:
+        case = self.store.one("SELECT status FROM cases WHERE case_id = ?", (case_id,))
+        if case["status"] == "cancelled":
+            return "cancelled"
+        statuses = {r["status"] for r in self.store.all("SELECT status FROM tasks WHERE case_id = ?", (case_id,))}
+        if statuses & set(ACTIVE):
+            new = "running"
+        elif "blocked" in statuses:
+            new = "blocked"
+        elif "needs_human" in statuses:
+            new = "needs_human"
+        elif "waiting" in statuses:
+            new = "waiting"
+        else:
+            new = "completed"
+        if new != case["status"]:
+            self.store.run("UPDATE cases SET status = ? WHERE case_id = ?", (new, case_id))
+            self._append(case_id, "case_completed" if new == "completed" else "case_status", None, {"status": new})
+        return new
+
+    # ------------------------------------------------------------------ workers
+
+    def claim(self) -> dict | None:
+        """Take the next ready step and hold a lease on it. Steps of a connector whose breaker is open wait."""
+        for _ in range(50):
+            with self.store.tx():
+                now = self.clock.now()
+                row = self.store.one(self.store.claim_sql(), (now, now))
+                if row is None:
+                    return None
+                task = self.store.one("SELECT * FROM tasks WHERE case_id = ? AND step_id = ?",
+                                      (row["case_id"], row["step_id"]))
+                if task["connector"]:
+                    br = self.store.one("SELECT open_until FROM breakers WHERE connector = ?", (task["connector"],))
+                    if br and br["open_until"] > now:
+                        self.store.run("UPDATE tasks SET status = 'ready', available_at = ?, lease_owner = NULL "
+                                       "WHERE case_id = ? AND step_id = ?",
+                                       (br["open_until"], task["case_id"], task["step_id"]))
+                        continue
+                flow = self._case_flow(task["case_id"])
+                lease = flow.steps[task["step_id"]].lease_s or self.lease_s
+                if task["status"] == "running":
+                    self._append(task["case_id"], "lease_expired", task["step_id"],
+                                 {"previous_worker": task["lease_owner"], "attempt": task["attempt"]})
+                self.store.run(
+                    "UPDATE tasks SET status = 'running', attempt = attempt + 1, lease_owner = ?, lease_until = ? "
+                    "WHERE case_id = ? AND step_id = ?",
+                    (self.worker_id, now + lease, task["case_id"], task["step_id"]))
+                task["attempt"] += 1
+                task["lease_owner"] = self.worker_id
+                return task
+        return None
+
+    def run_once(self) -> bool:
+        task = self.claim()
+        if task is None:
+            return False
+        self._execute(task)
+        return True
+
+    def run_until_idle(self, max_steps: int = 100_000) -> int:
+        n = 0
+        while n < max_steps and self.run_once():
+            n += 1
+        return n
+
+    def work_forever(self, poll_s: float = 1.0, tick_every_s: float = 30.0) -> None:  # pragma: no cover
+        last_tick = 0.0
+        while True:
+            if not self.run_once():
+                time.sleep(poll_s)
+            if time.time() - last_tick > tick_every_s:
+                self.tick()
+                last_tick = time.time()
+
+    def _case_flow(self, case_id: str) -> Flow:
+        c = self.store.one("SELECT flow_id, version FROM cases WHERE case_id = ?", (case_id,))
+        return self.flow(c["flow_id"], c["version"])
+
+    def _env(self, case: dict, state: CaseState) -> dict:
+        env = {
+            "trigger": case["trigger"],
+            "config": case["config"],
+            "case": {"id": case["case_id"], "key": case["case_key"], "tenant": case["tenant"],
+                     "flow": case["flow_id"], "version": case["version"], "dry_run": bool(case["dry_run"])},
+        }
+        env.update(state.outputs)
+        return env
+
+    def _execute(self, task: dict) -> None:
+        case = self.case(task["case_id"])
+        flow = self.flow(case["flow_id"], case["version"])
+        step = flow.steps[task["step_id"]]
+        st = self.registry.get(step.type)
+        state = self.state(case["case_id"])
+        env = self._env(case, state)
+        ctx = Ctx(self, case, flow, step.id, task["attempt"], env)
+        with self.store.tx():
+            self._append(case["case_id"], "step_started", step.id,
+                         {"attempt": task["attempt"], "worker": self.worker_id, "type": step.type,
+                          "type_version": st.version if st else None})
+        try:
+            if st is None:
+                raise PermanentError(f"step type '{step.type}' is not installed on this worker")
+            if st.side_effect == "money":
+                self._check_money_guard(flow, state, step.id)
+            params = expr.render(step.params, env, ctx.now)
+            if ctx.dry_run and st.side_effect in ("write", "money"):
+                out = st.simulate(ctx, params)
+            else:
+                out = st.run(ctx, params)
+            if out is None:
+                out = {}
+            if not isinstance(out, dict):
+                out = {"value": out}
+            edges = self._edge_results(flow, env, step.id, out, ctx.now)
+        except Suspend as s:
+            self._finish(task, "waiting", "step_waiting", {"reason": s.reason, **s.details})
+            return
+        except expr.ExprError as e:
+            self._fail(task, st, DataError(f"expression error: {e}"))
+            return
+        except StepError as e:
+            self._fail(task, st, e)
+            return
+        except LeaseLost:
+            return
+        except Exception as e:  # noqa: BLE001
+            kind = PermanentError if (st is None or st.side_effect == "pure") else TransientError
+            self._fail(task, st, kind(f"{type(e).__name__}: {e}"))
+            return
+        if st.connector:
+            self._breaker_success(st.connector)
+        self._succeed(task, flow, out, edges)
+
+    def _edge_results(self, flow: Flow, env: dict, step_id: str, out: dict, now) -> dict[str, bool]:
+        env2 = {**env, step_id: out}
+        return {e.dst: (True if e.when is None else bool(expr.render(e.when, env2, now))) for e in flow.outgoing(step_id)}
+
+    def _check_money_guard(self, flow: Flow, state: CaseState, step_id: str) -> None:
+        """Runtime check, on top of the validator: a money step needs an approved gate before it."""
+        gates = [a for a in flow.ancestors(step_id) if flow.steps[a].type == "approval.gate"]
+        if not any(state.status.get(g) == "done" and (state.outputs.get(g) or {}).get("approved") is True for g in gates):
+            raise PermanentError("money step reached without an approved gate before it; refusing to run")
+
+    def _owned(self, task: dict) -> None:
+        n = self.store.run(
+            "UPDATE tasks SET lease_owner = lease_owner WHERE case_id = ? AND step_id = ? AND lease_owner = ? AND status = 'running'",
+            (task["case_id"], task["step_id"], self.worker_id))
+        if n == 0:
+            raise LeaseLost()
+
+    def _succeed(self, task: dict, flow: Flow, out: dict, edges: dict, actor: str | None = None,
+                 kind: str = "step_succeeded", check_lease: bool = True) -> None:
+        try:
+            with self.store.tx():
+                if check_lease:
+                    self._owned(task)
+                self.store.run("UPDATE tasks SET status = 'done', lease_owner = NULL, lease_until = NULL "
+                               "WHERE case_id = ? AND step_id = ?", (task["case_id"], task["step_id"]))
+                self._append(task["case_id"], kind, task["step_id"],
+                             {"output": out, "edges": edges, "attempt": task.get("attempt")}, actor)
+                self._advance(task["case_id"], flow, task["step_id"])
+                self._refresh_case(task["case_id"])
+        except LeaseLost:
+            pass
+
+    def _finish(self, task: dict, status: str, kind: str, data: dict, available_at: float | None = None) -> None:
+        try:
+            with self.store.tx():
+                self._owned(task)
+                self.store.run(
+                    "UPDATE tasks SET status = ?, lease_owner = NULL, lease_until = NULL, available_at = ? "
+                    "WHERE case_id = ? AND step_id = ?",
+                    (status, available_at if available_at is not None else self.clock.now(), task["case_id"], task["step_id"]))
+                self._append(task["case_id"], kind, task["step_id"], data)
+                new = self._refresh_case(task["case_id"])
+                if status in ("needs_human", "blocked"):
+                    self._alert(task["case_id"], task["step_id"], status, data)
+        except LeaseLost:
+            pass
+
+    def _retry_policy(self, task: dict, st) -> tuple[int, float, float]:
+        step = self._case_flow(task["case_id"]).steps[task["step_id"]]
+        side = st.side_effect if st else "pure"
+        default_attempts = {"pure": 1, "read": 4, "write": 4, "money": 1}[side]
+        r = step.retry or {}
+        attempts = int(r.get("max_attempts", default_attempts))
+        if side == "money":
+            attempts = 1
+        return attempts, float(r.get("backoff_s", 5)), float(r.get("max_backoff_s", 600))
+
+    def _fail(self, task: dict, st, err: StepError) -> None:
+        data = {"error": err.message, "kind": err.kind, "attempt": task["attempt"], **mask(err.details)}
+        if err.kind == "transient":
+            if st and st.connector:
+                self._breaker_failure(st.connector)
+            attempts, base, cap = self._retry_policy(task, st)
+            if task["attempt"] < attempts:
+                rnd = random.Random(self._seed if self._seed is not None else None)
+                if self._seed is not None:
+                    rnd.seed(f"{self._seed}:{task['case_id']}:{task['step_id']}:{task['attempt']}")
+                delay = min(cap, base * (2 ** (task["attempt"] - 1)))
+                delay = delay / 2 + rnd.random() * delay / 2  # "equal jitter": spread retries out
+                self._finish(task, "ready", "step_retry_scheduled", {**data, "delay_s": round(delay, 3)},
+                             available_at=self.clock.now() + delay)
+                return
+            data["reason"] = f"gave up after {task['attempt']} attempt(s)"
+            self._finish(task, "needs_human", "step_failed", data)
+        elif err.kind == "data":
+            self._finish(task, "needs_human", "step_failed", data)
+        else:
+            self._finish(task, "blocked", "step_failed", data)
+
+    # ------------------------------------------------------------------ circuit breaker
+
+    def _breaker_failure(self, connector: str) -> None:
+        with self.store.tx():
+            now = self.clock.now()
+            row = self.store.one("SELECT * FROM breakers WHERE connector = ?", (connector,))
+            if row is None:
+                self.store.run("INSERT INTO breakers (connector, failures, window_start, open_until) VALUES (?, 1, ?, 0)",
+                               (connector, now))
+                return
+            if now - row["window_start"] > self.breaker_window_s:
+                failures, start = 1, now
+            else:
+                failures, start = row["failures"] + 1, row["window_start"]
+            open_until = row["open_until"]
+            if failures >= self.breaker_threshold:
+                open_until = now + self.breaker_open_s
+                failures, start = 0, now
+            self.store.run("UPDATE breakers SET failures = ?, window_start = ?, open_until = ? WHERE connector = ?",
+                           (failures, start, open_until, connector))
+
+    def _breaker_success(self, connector: str) -> None:
+        with self.store.tx():
+            self.store.run("UPDATE breakers SET failures = 0 WHERE connector = ?", (connector,))
+
+    def breakers(self) -> list[dict]:
+        return self.store.all("SELECT * FROM breakers ORDER BY connector")
+
+    # ------------------------------------------------------------------ side effects, exactly once
+
+    def _effect(self, ctx: Ctx, name: str, fn: Callable[[str], dict]) -> dict:
+        key = hashlib.sha256(
+            f"{ctx.tenant}|{ctx.case['flow_id']}|{ctx.case_key}|{ctx.step_id}|{name}".encode()).hexdigest()[:40]
+        row = self.store.one("SELECT * FROM effects WHERE idem_key = ?", (key,))
+        st = self.registry.get(ctx.step.type)
+        if row and row["status"] == "committed":
+            with self.store.tx():
+                self._append(ctx.case_id, "effect_reused", ctx.step_id, {"effect": name, "idem_key": key})
+            return loads(row["result"])
+        if row and row["status"] == "intent":
+            result = st.reconcile(ctx, key, name) if st else None
+            if result is None:
+                raise DataError(
+                    f"an earlier attempt may already have done '{name}' and we cannot tell; "
+                    f"check {st.connector if st else 'the outside system'} and resolve this step by hand",
+                    idem_key=key)
+            self._commit_effect(ctx, key, name, result, reconciled=True)
+            return result
+        with self.store.tx():
+            now = self.clock.now()
+            self.store.run("INSERT INTO effects (idem_key, case_id, step_id, name, status, created_at, updated_at) "
+                           "VALUES (?, ?, ?, ?, 'intent', ?, ?)", (key, ctx.case_id, ctx.step_id, name, now, now))
+            self._append(ctx.case_id, "effect_intent", ctx.step_id, {"effect": name, "idem_key": key})
+        try:
+            result = fn(key)
+        except StepError as e:
+            if e.details.get("not_applied"):
+                with self.store.tx():
+                    self.store.run("DELETE FROM effects WHERE idem_key = ? AND status = 'intent'", (key,))
+                    self._append(ctx.case_id, "effect_abandoned", ctx.step_id,
+                                 {"effect": name, "idem_key": key, "error": e.message})
+            raise
+        self._commit_effect(ctx, key, name, result or {}, reconciled=False)
+        return result or {}
+
+    def _commit_effect(self, ctx: Ctx, key: str, name: str, result: dict, reconciled: bool) -> None:
+        with self.store.tx():
+            self.store.run("UPDATE effects SET status = 'committed', result = ?, updated_at = ? WHERE idem_key = ?",
+                           (dumps(result), self.clock.now(), key))
+            self._append(ctx.case_id, "effect_committed", ctx.step_id,
+                         {"effect": name, "idem_key": key, "result": result, "reconciled": reconciled})
+
+    # ------------------------------------------------------------------ messages
+
+    def enqueue_message(self, case_id: str | None, channel: str, recipient: str, body: dict) -> str:
+        msg_id = new_id("msg")
+        with self.store.tx():
+            self.store.run("INSERT INTO outbox (msg_id, case_id, channel, recipient, body, status, created_at) "
+                           "VALUES (?, ?, ?, ?, ?, 'pending', ?)",
+                           (msg_id, case_id, channel, recipient, dumps(body), self.clock.now()))
+            if case_id:
+                self._append(case_id, "message_queued", None,
+                             {"msg_id": msg_id, "channel": channel, "to": recipient, "kind": body.get("kind")})
+        return msg_id
+
+    def outbox(self, status: str = "pending") -> list[dict]:
+        rows = self.store.all("SELECT * FROM outbox WHERE status = ? ORDER BY created_at", (status,))
+        for r in rows:
+            r["body"] = loads(r["body"])
+        return rows
+
+    def _alert(self, case_id: str, step_id: str, status: str, data: dict) -> None:
+        cfg = loads(self.store.one("SELECT config FROM cases WHERE case_id = ?", (case_id,))["config"]) or {}
+        ops = (cfg.get("contacts") or {}).get("ops")
+        if ops:
+            self.enqueue_message(case_id, (cfg.get("channels") or {}).get("ops", "console"), ops,
+                                 {"kind": "alert", "status": status, "case_id": case_id, "step": step_id,
+                                  "text": f"Case {case_id}: step '{step_id}' {status.replace('_', ' ')}: {data.get('error', '')}"})
+
+    # ------------------------------------------------------------------ approvals
+
+    def _open_approval(self, ctx: Ctx, approvers: list[dict], quorum: int, timeout_s: float, message: str,
+                       facts: dict, maker: str | None = None, escalate_to: list[dict] | None = None,
+                       channel: str = "console", round_: int = 1) -> None:
+        eligible = [a for a in approvers if a["id"] != maker]
+        if maker and len(eligible) < len(approvers):
+            ctx.note("maker removed from approvers (maker-checker)", maker=maker)
+        if len(eligible) < quorum:
+            raise DataError(f"only {len(eligible)} eligible approver(s) for a quorum of {quorum}", maker=maker)
+        deadline = self.clock.now() + timeout_s
+        request = {"quorum": quorum, "timeout_s": timeout_s, "message": message, "facts": facts, "maker": maker,
+                   "escalate_to": escalate_to or [], "channel": channel}
+        with self.store.tx():
+            for a in eligible:
+                aid = new_id("apr")
+                self.store.run(
+                    "INSERT INTO approvals (approval_id, case_id, step_id, approver, round, status, request, deadline) "
+                    "VALUES (?, ?, ?, ?, ?, 'pending', ?, ?)",
+                    (aid, ctx.case_id, ctx.step_id, a["id"], round_, dumps({**request, "approver": a}), deadline))
+                body = {"kind": "approval_request", "approval_id": aid, "text": message, "facts": facts,
+                        "approve": {"decision": "approve", "sig": sign(aid, "approve")},
+                        "reject": {"decision": "reject", "sig": sign(aid, "reject")}}
+                self.enqueue_message(ctx.case_id, a.get("channel", channel), a.get("address", a["id"]), body)
+            self._append(ctx.case_id, "approval_requested", ctx.step_id,
+                         {"approvers": [a["id"] for a in eligible], "quorum": quorum, "round": round_,
+                          "deadline": deadline, "facts": facts})
+
+    def approvals(self, case_id: str | None = None, status: str | None = None) -> list[dict]:
+        sql, params = "SELECT * FROM approvals WHERE 1=1", []
+        if case_id:
+            sql += " AND case_id = ?"
+            params.append(case_id)
+        if status:
+            sql += " AND status = ?"
+            params.append(status)
+        rows = self.store.all(sql + " ORDER BY deadline", tuple(params))
+        for r in rows:
+            r["request"] = loads(r["request"])
+        return rows
+
+    def decide(self, approval_id: str, approver: str, decision: str, signature: str, note: str | None = None) -> dict:
+        """Record a signed decision. Returns the gate's result once the gate is settled, else {'pending': True}."""
+        if decision not in ("approve", "reject"):
+            raise ApprovalError("decision must be approve or reject")
+        if not verify(signature, approval_id, decision):
+            raise ApprovalError("signature does not match this approval and decision")
+        with self.store.tx():
+            row = self.store.one("SELECT * FROM approvals WHERE approval_id = ?", (approval_id,))
+            if row is None:
+                raise ApprovalError("no such approval")
+            if row["approver"] != approver:
+                raise ApprovalError("this approval was sent to someone else")
+            req = loads(row["request"])
+            if req.get("maker") and req["maker"] == approver:
+                raise ApprovalError("the person who made this request cannot approve it")
+            if row["status"] != "pending":
+                raise ApprovalError(f"this approval is already {row['status']}")
+            if self.clock.now() > row["deadline"]:
+                raise ApprovalError("this approval has expired")
+            self.store.run("UPDATE approvals SET status = ?, decision = ?, decided_at = ?, note = ? WHERE approval_id = ?",
+                           ("approved" if decision == "approve" else "rejected", decision, self.clock.now(), note, approval_id))
+            self._append(row["case_id"], "approval_given", row["step_id"],
+                         {"approval_id": approval_id, "decision": decision, "note": note, "round": row["round"]},
+                         actor=approver)
+            rows = self.store.all("SELECT * FROM approvals WHERE case_id = ? AND step_id = ? AND round = ?",
+                                  (row["case_id"], row["step_id"], row["round"]))
+            approved = [r["approver"] for r in rows if r["status"] == "approved"]
+            rejected = [r for r in rows if r["status"] == "rejected"]
+            result = None
+            if rejected:
+                r0 = rejected[0]
+                result = {"approved": False, "rejected_by": r0["approver"], "note": r0["note"], "approvers": approved}
+            elif len(approved) >= req["quorum"]:
+                result = {"approved": True, "approvers": approved, "facts": req.get("facts")}
+            if result is None:
+                return {"pending": True, "approved_so_far": approved, "quorum": req["quorum"]}
+            self.store.run("UPDATE approvals SET status = 'closed' WHERE case_id = ? AND step_id = ? AND status = 'pending'",
+                           (row["case_id"], row["step_id"]))
+            result["decided_at"] = dt.datetime.fromtimestamp(self.clock.now(), dt.timezone.utc).isoformat()
+            self._resume(row["case_id"], row["step_id"], result, actor=approver)
+            return result
+
+    def _resume(self, case_id: str, step_id: str, output: dict, actor: str | None) -> None:
+        task = self.store.one("SELECT * FROM tasks WHERE case_id = ? AND step_id = ?", (case_id, step_id))
+        if task is None or task["status"] not in ("waiting", "needs_human", "blocked"):
+            raise ApprovalError(f"step '{step_id}' is not waiting (it is {task['status'] if task else 'missing'})")
+        flow = self._case_flow(case_id)
+        case = self.case(case_id)
+        env = self._env(case, self.state(case_id))
+        now_dt = dt.datetime.fromtimestamp(self.clock.now(), dt.timezone.utc)
+        edges = self._edge_results(flow, env, step_id, output, now_dt)
+        self._succeed(task, flow, output, edges, actor=actor, check_lease=False)
+
+    def tick(self) -> list[dict]:
+        """Handle approvals past their deadline: escalate once if the gate says so, else hand to a person."""
+        happened = []
+        now = self.clock.now()
+        overdue = self.store.all("SELECT * FROM approvals WHERE status = 'pending' AND deadline < ?", (now,))
+        groups: dict[tuple, list] = {}
+        for r in overdue:
+            groups.setdefault((r["case_id"], r["step_id"], r["round"]), []).append(r)
+        for (case_id, step_id, round_), rows in groups.items():
+            req = loads(rows[0]["request"])
+            with self.store.tx():
+                self.store.run("UPDATE approvals SET status = 'expired' WHERE case_id = ? AND step_id = ? AND round = ? "
+                               "AND status = 'pending'", (case_id, step_id, round_))
+                self._append(case_id, "approval_timed_out", step_id, {"round": round_})
+            if req.get("escalate_to") and round_ == 1:
+                case = self.case(case_id)
+                flow = self._case_flow(case_id)
+                ctx = Ctx(self, case, flow, step_id, 0, self._env(case, self.state(case_id)))
+                try:
+                    self._open_approval(ctx, req["escalate_to"], min(req["quorum"], len(req["escalate_to"])),
+                                        req["timeout_s"], "[Escalated] " + req["message"], req["facts"],
+                                        maker=req.get("maker"), channel=req.get("channel", "console"), round_=2)
+                    happened.append({"case_id": case_id, "step": step_id, "action": "escalated"})
+                    continue
+                except DataError:
+                    pass
+            with self.store.tx():
+                self.store.run("UPDATE tasks SET status = 'needs_human' WHERE case_id = ? AND step_id = ?", (case_id, step_id))
+                self._append(case_id, "step_failed", step_id,
+                             {"kind": "data", "error": "approval timed out with no decision"})
+                self._refresh_case(case_id)
+                self._alert(case_id, step_id, "needs_human", {"error": "approval timed out"})
+            happened.append({"case_id": case_id, "step": step_id, "action": "needs_human"})
+        return happened
+
+    # ------------------------------------------------------------------ people resolving stuck steps
+
+    def complete_human(self, case_id: str, step_id: str, output: dict, actor: str) -> None:
+        """Finish a waiting human.task step with the data the person entered."""
+        with self.store.tx():
+            self._resume(case_id, step_id, output, actor)
+
+    def resolve(self, case_id: str, step_id: str, action: str, actor: str, output: dict | None = None,
+                note: str | None = None) -> None:
+        """A person unsticks a step that needs a human or is blocked.
+
+        retry           run the step again now (e.g. after fixing the vendor master or a credential)
+        skip            treat the step as not taken; its outgoing edges are dead
+        output          give the step's result by hand (e.g. corrected bill fields); later steps use it
+        confirm_effect  a person checked the outside system and the side effect DID happen; output = its result
+        clear_effect    a person checked and the side effect did NOT happen; the step runs again
+        """
+        if not note:
+            raise ValueError("a note explaining the decision is required for the audit trail")
+        with self.store.tx():
+            task = self.store.one("SELECT * FROM tasks WHERE case_id = ? AND step_id = ?", (case_id, step_id))
+            if task is None or task["status"] not in ("needs_human", "blocked", "waiting"):
+                raise ValueError(f"step '{step_id}' is not waiting for a person")
+            flow = self._case_flow(case_id)
+            st = self.registry.get(flow.steps[step_id].type)
+            self._append(case_id, "step_resolved", step_id, {"action": action, "note": note}, actor)
+            if action == "retry":
+                self.store.run("UPDATE tasks SET status = 'ready', available_at = ? WHERE case_id = ? AND step_id = ?",
+                               (self.clock.now(), case_id, step_id))
+                self._refresh_case(case_id)
+            elif action == "skip":
+                self.store.run("UPDATE tasks SET status = 'skipped' WHERE case_id = ? AND step_id = ?", (case_id, step_id))
+                self._append(case_id, "step_skipped", step_id,
+                             {"reason": f"skipped by {actor}", "edges": {e.dst: False for e in flow.outgoing(step_id)}}, actor)
+                self._advance(case_id, flow, step_id)
+                self._refresh_case(case_id)
+            elif action == "confirm_effect":
+                self.store.run("UPDATE effects SET status = 'committed', result = ?, updated_at = ? "
+                               "WHERE case_id = ? AND step_id = ? AND status = 'intent'",
+                               (dumps({**(output or {}), "confirmed_by": actor}), self.clock.now(), case_id, step_id))
+                self._resume(case_id, step_id, output or {}, actor)
+            elif action == "clear_effect":
+                self.store.run("DELETE FROM effects WHERE case_id = ? AND step_id = ? AND status = 'intent'",
+                               (case_id, step_id))
+                self.store.run("UPDATE tasks SET status = 'ready', available_at = ? WHERE case_id = ? AND step_id = ?",
+                               (self.clock.now(), case_id, step_id))
+                self._refresh_case(case_id)
+            elif action == "output":
+                if st and st.side_effect == "money":
+                    raise ValueError("a money step's result cannot be typed in by hand")
+                self._resume(case_id, step_id, output or {}, actor)
+            else:
+                raise ValueError("action must be retry, skip, output, confirm_effect or clear_effect")
+
+    # ------------------------------------------------------------------ dry run
+
+    def dry_run(self, doc: dict, triggers: list[dict], tenant: str = "dry", config: dict | None = None,
+                auto_approve: bool = True) -> list[dict]:
+        """Validate a flow and run it on sample triggers in a throwaway database. Write and money steps are
+        simulated; approval gates are approved automatically (marked as simulated) unless auto_approve is False."""
+        from .store import SQLiteStore
+
+        sandbox = Engine(SQLiteStore(":memory:"), self.registry, self.clock, worker_id="dry-run", seed=0)
+        flow_id, _ = sandbox.publish(doc, by="dry-run")
+        results = []
+        for trig in triggers:
+            case_id, _ = sandbox.start_case(flow_id, trig, tenant=tenant, config=config, dry_run=True)
+            for _ in range(100):
+                sandbox.run_until_idle()
+                pending = sandbox.approvals(case_id, "pending") if auto_approve else []
+                if not pending:
+                    break
+                for a in pending:
+                    sandbox.decide(a["approval_id"], a["approver"], "approve", sign(a["approval_id"], "approve"),
+                                   note="simulated approval (dry run)")
+            st = sandbox.state(case_id)
+            results.append({"trigger": trig, "case_id": case_id, "status": sandbox.case(case_id)["status"],
+                            "steps": {s: t["status"] for s, t in ((t["step_id"], t) for t in sandbox.tasks(case_id))},
+                            "outputs": st.outputs,
+                            "problems": [e["data"] for e in sandbox.journal(case_id) if e["kind"] == "step_failed"]})
+        return results

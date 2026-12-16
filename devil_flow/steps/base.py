@@ -1,0 +1,98 @@
+"""Step types: the plugin interface every step implements, and the registry."""
+from __future__ import annotations
+
+from typing import Any, Callable
+
+
+class StepType:
+    """One kind of step. Subclass it and register an instance.
+
+    name         unique type name, e.g. "tally.voucher"
+    version      bumped when behaviour changes; old flows keep the version they were published with
+    side_effect  pure (no outside effect), read (reads outside systems), write (changes them), money (moves money)
+    connector    name used for the circuit breaker, e.g. "tally"; None for pure steps
+    params       {name: {"type": string|number|bool|object|list|any, "required": bool, "choices": [...]}}
+    open_params  True to allow params not listed above
+    """
+
+    name = ""
+    version = 1
+    side_effect = "pure"
+    connector: str | None = None
+    params: dict[str, dict] = {}
+    open_params = False
+    description = ""
+
+    def run(self, ctx, p: dict) -> dict:
+        """Do the work. Return a dict (the step's data). Raise errors from devil_flow.errors."""
+        raise NotImplementedError
+
+    def simulate(self, ctx, p: dict) -> dict:
+        """Dry runs call this instead of run() for write and money steps."""
+        return {"simulated": True, "would_do": self.name, "params": p}
+
+    def reconcile(self, ctx, idem_key: str, effect: str) -> dict | None:
+        """After a crash between 'intent' and 'committed', ask the outside system whether the effect happened.
+        Return its result if it did, None if unknown (a person then checks)."""
+        return None
+
+    def check(self, step, flow) -> list[str]:
+        """Extra validation for this step type. Return problems as strings."""
+        return []
+
+    # Gates (approval, human task) override these.
+    def on_decision(self, ctx, decision: dict) -> dict | None:
+        return None
+
+    def on_timeout(self, ctx, approvals: list[dict]) -> dict | None:
+        return None
+
+
+class Registry:
+    def __init__(self):
+        self._types: dict[str, StepType] = {}
+
+    def add(self, st: StepType) -> StepType:
+        if not st.name:
+            raise ValueError("step type needs a name")
+        if st.side_effect not in ("pure", "read", "write", "money"):
+            raise ValueError(f"{st.name}: bad side_effect {st.side_effect}")
+        self._types[st.name] = st
+        return st
+
+    def get(self, name: str) -> StepType | None:
+        return self._types.get(name)
+
+    def names(self) -> list[str]:
+        return sorted(self._types)
+
+    def describe(self) -> list[dict]:
+        return [
+            {"type": t.name, "version": t.version, "side_effect": t.side_effect, "connector": t.connector,
+             "params": t.params, "description": t.description}
+            for t in sorted(self._types.values(), key=lambda t: t.name)
+        ]
+
+
+class FunctionStep(StepType):
+    """Wrap a plain function as a step type (handy for tests and one-off client logic)."""
+
+    def __init__(self, name: str, fn: Callable[[Any, dict], dict], side_effect: str = "pure",
+                 connector: str | None = None, params: dict | None = None, reconcile=None, simulate=None):
+        self.name = name
+        self.fn = fn
+        self.side_effect = side_effect
+        self.connector = connector
+        self.params = params or {}
+        self.open_params = params is None
+        self._reconcile = reconcile
+        self._simulate = simulate
+
+    def run(self, ctx, p):
+        return self.fn(ctx, p)
+
+    def reconcile(self, ctx, idem_key, effect):
+        return self._reconcile(ctx, idem_key, effect) if self._reconcile else None
+
+    def simulate(self, ctx, p):
+        return self._simulate(ctx, p) if self._simulate else super().simulate(ctx, p)

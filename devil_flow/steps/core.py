@@ -1,0 +1,212 @@
+"""General step types: set values, stop with a reason, claim business keys, human tasks, approval gates, HTTP."""
+from __future__ import annotations
+
+import json
+import urllib.error
+import urllib.request
+
+from ..errors import DataError, PermanentError, Suspend, TransientError
+from .base import StepType
+
+
+class SetStep(StepType):
+    name = "core.set"
+    side_effect = "pure"
+    open_params = True
+    description = "Output its params as they are, after expressions are filled in. Use it to reshape data."
+
+    def run(self, ctx, p):
+        return dict(p)
+
+
+class FailStep(StepType):
+    name = "core.fail"
+    side_effect = "pure"
+    params = {"message": {"type": "string", "required": True}, "details": {"type": "any"}}
+    description = "Stop here and hand the case to a person with a message (a data error)."
+
+    def run(self, ctx, p):
+        raise DataError(p["message"], **({"details": p["details"]} if p.get("details") is not None else {}))
+
+
+class ClaimKeyStep(StepType):
+    """Catches duplicates across cases: a bill re-sent as a photo after the PDF has a different file hash
+    (so a different case key) but the same vendor GSTIN + bill number, or vendor + date + total."""
+
+    name = "core.claim_keys"
+    side_effect = "pure"
+    params = {"namespace": {"type": "string", "required": True}, "keys": {"type": "list", "required": True}}
+    description = "Claim business keys for this case; stop for a person if another case already holds one."
+
+    def run(self, ctx, p):
+        store = ctx.engine.store
+        keys = [str(k) for k in p["keys"] if k not in (None, "", [])]
+        with store.tx():
+            for k in keys:
+                row = store.one("SELECT case_id FROM business_keys WHERE tenant = ? AND namespace = ? AND bkey = ?",
+                                (ctx.tenant, p["namespace"], k))
+                if row and row["case_id"] != ctx.case_id:
+                    raise DataError(f"looks like a duplicate of case {row['case_id']} (same {p['namespace']} key {k})",
+                                    duplicate_of=row["case_id"], key=k)
+            for k in keys:
+                if not store.one("SELECT 1 AS x FROM business_keys WHERE tenant = ? AND namespace = ? AND bkey = ?",
+                                 (ctx.tenant, p["namespace"], k)):
+                    store.run("INSERT INTO business_keys (tenant, namespace, bkey, case_id, step_id, created_at) "
+                              "VALUES (?, ?, ?, ?, ?, ?)",
+                              (ctx.tenant, p["namespace"], k, ctx.case_id, ctx.step_id, ctx.engine.clock.now()))
+        return {"claimed": keys}
+
+
+class HumanTaskStep(StepType):
+    name = "human.task"
+    side_effect = "pure"
+    params = {
+        "assignee": {"type": "string", "required": True},
+        "title": {"type": "string", "required": True},
+        "instructions": {"type": "string"},
+        "data": {"type": "any"},
+        "channel": {"type": "string"},
+    }
+    description = "Pause and ask a person to do something and enter the result (complete it with resolve/complete)."
+
+    def run(self, ctx, p):
+        people = ctx.config.get("people") or {}
+        person = people.get(p["assignee"], {"address": p["assignee"]})
+        ctx.send(p.get("channel") or person.get("channel", "console"), person.get("address", p["assignee"]),
+                 {"kind": "human_task", "case_id": ctx.case_id, "step": ctx.step_id, "title": p["title"],
+                  "text": p.get("instructions") or p["title"], "data": p.get("data")})
+        raise Suspend("waiting for a person", assignee=p["assignee"], title=p["title"])
+
+
+class ApprovalGateStep(StepType):
+    """Pauses the case until the right people approve.
+
+    params
+      amount        number the policy bands are chosen by (e.g. the bill total)
+      message       what the approver reads
+      facts         the evidence shown with the request (vendor, bill no., amount, checks)
+      maker         who created the request; they can never approve it (maker-checker)
+      policy        {"bands": [{"up_to": 50000, "approvers": ["owner"], "quorum": 1},
+                               {"up_to": null,  "approvers": ["owner", "partner"], "quorum": 2}]}
+      timeout_hours how long before the request expires (default 24)
+      escalate_to   people asked once if the first round expires
+      channel       default channel when a person has none (console, whatsapp)
+
+    Approver ids are looked up in config.people: {"owner": {"address": "+9198...", "channel": "whatsapp"}}.
+    Output: {"approved": true|false, "approvers": [...], "rejected_by": ..., "note": ..., "decided_at": ...}
+    One rejection rejects. Route on it with an edge ``when: "=gate.approved"``.
+    """
+
+    name = "approval.gate"
+    side_effect = "pure"
+    params = {
+        "amount": {"type": "number"},
+        "message": {"type": "string", "required": True},
+        "facts": {"type": "object"},
+        "maker": {"type": "string"},
+        "policy": {"type": "object", "required": True},
+        "timeout_hours": {"type": "number"},
+        "escalate_to": {"type": "list"},
+        "channel": {"type": "string"},
+    }
+    description = "Pause until approvers chosen by amount band approve (signed replies, maker-checker, quorum, escalation)."
+
+    def check(self, step, flow):
+        bands = (step.params.get("policy") or {}).get("bands")
+        if not isinstance(bands, list) or not bands:
+            return ["policy.bands must be a non-empty list"]
+        problems = []
+        last = None
+        for i, b in enumerate(bands):
+            if not b.get("approvers"):
+                problems.append(f"policy band {i + 1} has no approvers")
+            if int(b.get("quorum", 1)) > len(b.get("approvers") or []):
+                problems.append(f"policy band {i + 1}: quorum is larger than its approver list")
+            up = b.get("up_to")
+            if last is not None and up is not None and up <= last:
+                problems.append("policy bands must be in increasing order of up_to")
+            last = up if up is not None else last
+        if bands[-1].get("up_to") is not None:
+            problems.append("the last policy band must have up_to: null (covers any amount)")
+        return problems
+
+    def run(self, ctx, p):
+        amount = float(p.get("amount") or 0)
+        band = next(b for b in p["policy"]["bands"] if b.get("up_to") is None or amount <= float(b["up_to"]))
+        people = ctx.config.get("people") or {}
+
+        def person(pid):
+            info = people.get(pid)
+            if info is None:
+                raise DataError(f"approver '{pid}' is not in config.people")
+            return {"id": pid, **info}
+
+        approvers = [person(a) for a in band["approvers"]]
+        escalate = [person(a) for a in (p.get("escalate_to") or [])]
+        ctx.open_approval(approvers=approvers, quorum=int(band.get("quorum", 1)),
+                          timeout_s=float(p.get("timeout_hours") or 24) * 3600, message=p["message"],
+                          facts={**(p.get("facts") or {}), "amount": amount}, maker=p.get("maker"),
+                          escalate_to=escalate, channel=p.get("channel") or "console")
+        raise Suspend("waiting for approval", band=band)
+
+
+class _Http(StepType):
+    params = {
+        "url": {"type": "string", "required": True},
+        "headers": {"type": "object"},
+        "json": {"type": "any"},
+        "auth_secret": {"type": "string"},
+        "timeout_s": {"type": "number"},
+    }
+    connector = "http"
+    method = "GET"
+
+    def _call(self, ctx, p, idem_key=None):
+        headers = {"Accept": "application/json", **(p.get("headers") or {})}
+        if p.get("auth_secret"):
+            headers["Authorization"] = "Bearer " + ctx.secret(p["auth_secret"])
+        data = None
+        if p.get("json") is not None:
+            data = json.dumps(p["json"]).encode()
+            headers["Content-Type"] = "application/json"
+        if idem_key:
+            headers["Idempotency-Key"] = idem_key
+        req = urllib.request.Request(p["url"], data=data, headers=headers, method=self.method)
+        try:
+            with urllib.request.urlopen(req, timeout=float(p.get("timeout_s") or 30)) as resp:
+                body = resp.read().decode("utf-8", "replace")
+                status = resp.status
+        except urllib.error.HTTPError as e:
+            body = e.read().decode("utf-8", "replace")[:500]
+            if e.code in (401, 403):
+                raise PermanentError(f"HTTP {e.code}: not allowed (check the credential)", body=body)
+            if e.code == 429 or e.code >= 500:
+                raise TransientError(f"HTTP {e.code}", body=body)
+            raise DataError(f"HTTP {e.code}", body=body)
+        except (urllib.error.URLError, TimeoutError, ConnectionError) as e:
+            raise TransientError(f"could not reach {p['url']}: {e}", not_applied=isinstance(e, ConnectionRefusedError))
+        try:
+            parsed = json.loads(body) if body else None
+        except ValueError:
+            parsed = None
+        return {"status": status, "json": parsed, "text": None if parsed is not None else body[:2000]}
+
+
+class HttpGetStep(_Http):
+    name = "http.get"
+    side_effect = "read"
+    method = "GET"
+    description = "Read from an HTTP API."
+
+    def run(self, ctx, p):
+        return self._call(ctx, p)
+
+
+class HttpPostStep(_Http):
+    name = "http.post"
+    side_effect = "write"
+    method = "POST"
+    description = "Write to an HTTP API, once (sends an Idempotency-Key header)."
+
+    def run(self, ctx, p):
+        return ctx.effect("post", lambda key: self._call(ctx, p, idem_key=key))
