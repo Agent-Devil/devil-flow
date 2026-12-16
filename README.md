@@ -1,0 +1,196 @@
+# Devil Flow
+
+Devil Flow is Devil.ai's workflow engine for the back offices of Indian small businesses. It takes a
+business process, such as "vendor bill arrives → read it → check GST → book it in Tally → owner approves →
+pay the vendor", and runs it reliably for every bill, with a record that an auditor can trust.
+
+It is our own code, written from our design doc. No code is copied from n8n or any other engine.
+
+**Status: v0.1, works end to end on test data.** It has not been used with a real client, a real
+Tally, a real WhatsApp account or real money. See [What is not done yet](#what-is-not-done-yet).
+
+## The idea in one minute
+
+- **A flow** is a JSON file that lists **steps** and the **edges** between them
+  ([flows/vendor_bills.json](flows/vendor_bills.json)).
+- **A case** is one run of a flow for one business object (one bill). If the same bill arrives twice,
+  no second case starts.
+- **The journal** is an append-only list of everything that happened in a case. Each entry contains
+  the fingerprint (SHA-256 hash) of the entry before it. If anyone edits history, the chain breaks
+  and `verify` reports it.
+- **Workers** pick the next ready step from the database, run it, and write the result to the journal.
+  If a worker crashes, another one takes over the step without doing anything twice.
+- **Gates** pause a case until a person acts. An approval gate asks the right people, chosen by
+  amount, on WhatsApp. A person who created a request can never approve it.
+
+```
+ trigger ──► read ──► (unsure?) ──► accountant reviews ──┐
+                 └──► (sure) ─────────────────────────────┴─► dedupe ─► GST checks ─► book in Tally
+                                                                                        │
+           notify owner ◄── pay vendor ◄── (approved) ◄── approval gate ◄── payment plan ◄┘
+                                     └──── (rejected) ──► tell accountant
+```
+
+## What's in the box
+
+| File | What it does |
+| --- | --- |
+| [devil_flow/engine.py](devil_flow/engine.py) | The engine: cases, the journal and hash chain, the scheduler, joins, retries, circuit breaker, exactly-once side effects, approvals, people fixing stuck steps, dry runs |
+| [devil_flow/flow.py](devil_flow/flow.py) | The flow format and the validator that runs before anything is published |
+| [devil_flow/expr.py](devil_flow/expr.py) | A small, safe expression language for moving data between steps (no general code) |
+| [devil_flow/store.py](devil_flow/store.py) | Storage: SQLite for a laptop, Postgres for production. The same database is the queue and the record |
+| [devil_flow/steps/](devil_flow/steps) | Step types: Reader, GST checks, payment plan (TDS, MSME days), Tally voucher, payout, messages, approval gate, human task, HTTP |
+| [devil_flow/channels.py](devil_flow/channels.py) | Sending messages (console, file, WhatsApp Cloud API) and reading WhatsApp button replies |
+| [devil_flow/api.py](devil_flow/api.py) | HTTP API, approval links, WhatsApp webhook, Tally bridge endpoints |
+| [devil_flow/bridge.py](devil_flow/bridge.py) | Tally bridge agent that runs on the client's PC next to Tally and connects out to us |
+| [devil_flow/audit.py](devil_flow/audit.py) | A readable audit record of one case (Markdown, for a CA) |
+| [devil_flow/security.py](devil_flow/security.py) | Encrypted secrets per client, signed approvals, masking secrets in the journal |
+| [devil_flow/cli.py](devil_flow/cli.py) | Command line |
+
+## How the engine works
+
+### 1. Starting a case
+`start_case` works out the case key (for bills: the file's SHA-256). If a case with that key already exists,
+it records "same trigger again" and stops. Otherwise it writes `case_started` and queues the first steps.
+
+### 2. Claiming a step
+A worker runs one query to take the oldest ready step. In Postgres the query uses `FOR UPDATE SKIP LOCKED`,
+so many workers can run side by side and never take the same step (a test runs 6 workers on 100 steps
+to check this). The worker gets a **lease** (default 5 minutes). If it dies, the lease runs out and another
+worker takes the step over.
+
+### 3. Running it
+The step's params are filled in from earlier steps' results with expressions like `=read.amounts.total`
+or `"Pay {{ format_inr(plan.net_payable) }}?"`. The step runs **outside** any database transaction,
+because it may take seconds (OCR, Tally).
+
+### 4. Doing things exactly once
+Anything that changes the outside world (posting to Tally, paying, sending a message) goes through
+`ctx.effect(name, fn)`:
+1. write "intent" with an idempotency key built from the case and step,
+2. do the thing, passing the key along,
+3. write "committed" with the result.
+
+On a re-run, a committed effect is reused, not repeated. If there is an intent with no commit (we crashed
+in the middle), the step asks the outside system whether it happened (`reconcile`). If that can't be known,
+a person checks and tells the engine (`confirm_effect` or `clear_effect`).
+
+### 5. Recording the result and moving on
+In one transaction: the step is marked done, its result goes into the journal, and each outgoing edge's
+condition is evaluated. A target step then runs, waits or is skipped, by its **join rule**:
+
+| join | runs when | skipped when |
+| --- | --- | --- |
+| `all` (default) | every incoming edge was taken | any incoming edge was not taken |
+| `any` | the first incoming edge is taken | none can be taken any more |
+| `{"n_of": k}` | k incoming edges were taken | fewer than k can still be taken |
+
+Skips flow downstream, so a join never waits forever.
+
+### 6. When something goes wrong
+Every failure is put in a class, and the class decides what happens:
+
+| Class | Example | What happens |
+| --- | --- | --- |
+| transient | Tally not answering, rate limit | retry later: wait doubles each time, with random jitter, up to `max_attempts`; then a person |
+| data | GSTIN invalid, totals don't add up, duplicate bill | stop and wait for a person |
+| permanent | bad credentials, money step without approval | block the case and alert ops |
+
+A **circuit breaker** per connector (e.g. `tally`): after 5 transient failures in 60 seconds, steps for
+that connector wait 2 minutes instead of hammering it. **Money steps never retry on their own.**
+
+### 7. Approvals
+`approval.gate` picks approvers by amount band (e.g. up to ₹50,000 the owner; above, owner and partner),
+removes the maker (maker-checker), sends each approver a request with signed Approve and Reject buttons,
+and pauses. A decision is accepted only if its signature matches, it comes from the person it was sent to
+(for WhatsApp, the same phone number), and it is before the deadline. One rejection rejects. If nobody
+answers, it escalates once, then hands the case to a person.
+
+The validator refuses to publish a flow where any path reaches a money step without passing an approval
+gate, and the engine checks again just before paying.
+
+### 8. People fixing stuck steps
+`resolve` with `retry`, `skip`, `output` (type in the correct result), `confirm_effect` or `clear_effect`.
+A note is required, and the person's name goes into the journal.
+
+### 9. Audit
+`verify` recomputes every hash in a case. `audit` writes a readable record: integrity result, approvals,
+everything done in other systems, and the full timeline.
+
+## Try it
+
+Python 3.11+.
+
+```bash
+pip install -e ".[postgres,reader,dev]"          # or: pip install cryptography pytest
+export DEVIL_FLOW_MASTER_KEY=$(python -m devil_flow keygen)   # keep this; it encrypts secrets and signs approvals
+python -m pytest                                  # 63 tests (one needs Postgres); the 50-bill test needs the Reader and tesseract
+bash examples/demo.sh                             # 5 test bills end to end, approve one, print its audit record
+```
+
+Commands (`python -m devil_flow --help` lists all):
+
+```bash
+python -m devil_flow validate flows/vendor_bills.json
+python -m devil_flow publish  flows/vendor_bills.json
+python -m devil_flow dryrun   flows/vendor_bills.json --config examples/kaveri_config.json --files "bills/*.pdf"
+python -m devil_flow start vendor_bills --tenant kaveri --config examples/kaveri_config.json --files "bills/*"
+python -m devil_flow work                         # run steps, check approval deadlines, send messages
+python -m devil_flow approvals                    # who has to decide what
+python -m devil_flow decide <approval_id> approve <signature> --note "ok"
+python -m devil_flow resolve <case> review output --actor ravi --note "fixed GSTIN" --output '{"bill": {...}}'
+python -m devil_flow audit <case> --out audit.md
+python -m devil_flow serve                        # HTTP API (needs DEVIL_FLOW_API_TOKEN)
+```
+
+Postgres: `export DEVIL_FLOW_DB=postgresql://user:pass@host/db`. Tests run on both when
+`DEVIL_FLOW_TEST_PG` is set.
+
+## Results on the 50 test bills
+
+The 50 synthetic bills from the Reader demo, run through `flows/vendor_bills.json` with every payment approved:
+
+- 40 bills went all the way: read, checked, booked in Tally (as XML files), approved, paid (sandbox), owner told.
+- 10 bills stopped for the accountant before Tally: the 9 with planted problems and 1 blurry photo.
+- 0 bills were booked with a wrong vendor GSTIN, bill number, date or total.
+- 0 bills were booked or paid twice, and every case's hash chain verifies.
+- Running the same files again started no new cases.
+
+These are the same numbers the Reader gets alone on this set, which is expected. The engine adds the
+ordering, approvals, exactly-once posting and the record around it. Synthetic bills are easier than real
+ones.
+
+## Writing a step type
+
+```python
+from devil_flow import StepType, TransientError, DataError
+
+class GstinLookup(StepType):
+    name = "gst.lookup"
+    side_effect = "read"            # pure | read | write | money
+    connector = "gst_portal"        # circuit breaker group
+    params = {"gstin": {"type": "string", "required": True}}
+
+    def run(self, ctx, p):
+        ...                         # raise TransientError / DataError / PermanentError
+        return {"status": "Active"}
+
+engine.registry.add(GstinLookup())
+```
+
+For anything that changes another system, wrap the call: `ctx.effect("name", lambda key: call_api(..., idempotency_key=key))`.
+
+## What is not done yet
+
+- **Real systems never tested:** Tally (XML format and REMOTEID behaviour follow public docs, not a live
+  Tally), WhatsApp Cloud API (payload shapes from Meta's docs, no live account), payouts (sandbox only:
+  real payouts need a licensed provider, a lawyer's review and the client's consent).
+- **Rates are placeholders:** TDS rates, thresholds and MSME days in `examples/kaveri_config.json` must
+  be set by the client's CA.
+- **No visual editor** and no web dashboard yet; flows are JSON files and cases are seen through the CLI,
+  API and audit report.
+- **No loops** inside a flow: start one case per item instead.
+- **AI planner** (process map → flow JSON) is not built yet. The validator and `dryrun` it will rely on are.
+- **Leases are fixed**: a step that runs longer than its lease (`lease_s`) may be taken over; set
+  `lease_s` on slow steps. There is no heartbeat yet.
+- Expressions are checked for syntax and for which steps they read, not yet for types.
