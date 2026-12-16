@@ -1,0 +1,107 @@
+{
+  "flow": "vendor_bills",
+  "name": "Vendor bills: read, check, book in Tally, approve, pay",
+  "description": "One case per bill file. Bills the Reader is unsure about go to the accountant first. Every bill is booked in Tally once; payment needs the owner's approval (two approvers above Rs 50,000) and runs once.",
+  "case_key": "=trigger.file_sha256",
+  "steps": {
+    "read": {
+      "type": "reader.extract",
+      "params": {"path": "=trigger.path", "bill_id": "=trigger.file_name"}
+    },
+    "review": {
+      "type": "human.task",
+      "params": {
+        "assignee": "accountant",
+        "title": "Check bill {{ trigger.file_name }}",
+        "instructions": "=join(read.human_reasons, '; ')",
+        "data": "=read"
+      }
+    },
+    "bill": {
+      "type": "core.set",
+      "join": "any",
+      "params": {"bill": "=coalesce(review.bill, read)", "checked_by": "=if(review, 'accountant', 'reader')"}
+    },
+    "dedupe": {
+      "type": "core.claim_keys",
+      "params": {
+        "namespace": "vendor_bill",
+        "keys": [
+          "=bill.bill.vendor.gstin + '|' + upper(bill.bill.invoice_number)",
+          "=bill.bill.vendor.gstin + '|' + bill.bill.invoice_date + '|' + str(bill.bill.amounts.total)"
+        ]
+      }
+    },
+    "gst": {
+      "type": "gst.checks",
+      "params": {"bill": "=bill.bill", "client_gstin": "=config.client_gstin"}
+    },
+    "book": {
+      "type": "tally.voucher",
+      "retry": {"max_attempts": 6, "backoff_s": 30, "max_backoff_s": 1800},
+      "params": {"bill": "=bill.bill", "mode": "=config.tally_mode"}
+    },
+    "plan": {
+      "type": "payables.plan",
+      "params": {"bill": "=bill.bill", "vendor": "=get(config.vendors, bill.bill.vendor.gstin)"}
+    },
+    "gate": {
+      "type": "approval.gate",
+      "params": {
+        "amount": "=plan.net_payable",
+        "message": "Pay {{ bill.bill.vendor.name }} {{ format_inr(plan.net_payable) }} for bill {{ bill.bill.invoice_number }}? Due {{ plan.due_date }}.",
+        "facts": {
+          "vendor": "=bill.bill.vendor.name",
+          "gstin": "=bill.bill.vendor.gstin",
+          "bill_no": "=bill.bill.invoice_number",
+          "bill_date": "=bill.bill.invoice_date",
+          "bill_total": "=format_inr(bill.bill.amounts.total)",
+          "tds": "=format_inr(plan.tds)",
+          "due": "=plan.due_date",
+          "booked_in_tally": "=book.remote_id",
+          "checked_by": "=bill.checked_by"
+        },
+        "maker": "=coalesce(trigger.uploaded_by, 'accountant')",
+        "timeout_hours": 48,
+        "escalate_to": ["partner"],
+        "policy": {
+          "bands": [
+            {"up_to": 50000, "approvers": ["owner"], "quorum": 1},
+            {"up_to": null, "approvers": ["owner", "partner"], "quorum": 2}
+          ]
+        }
+      }
+    },
+    "pay": {
+      "type": "payout.transfer",
+      "params": {
+        "payee": "=get(config.vendors, bill.bill.vendor.gstin)",
+        "amount": "=plan.net_payable",
+        "purpose": "Bill {{ bill.bill.invoice_number }} from {{ bill.bill.vendor.name }}",
+        "provider": "sandbox",
+        "max_amount": 500000
+      }
+    },
+    "tell_paid": {
+      "type": "notify.message",
+      "params": {"to": "owner", "text": "Paid {{ format_inr(pay.amount) }} to {{ bill.bill.vendor.name }} (ref {{ pay.payout_id }})."}
+    },
+    "tell_rejected": {
+      "type": "notify.message",
+      "params": {"to": "accountant", "text": "Payment for bill {{ bill.bill.invoice_number }} was rejected by {{ gate.rejected_by }}: {{ gate.note }}"}
+    }
+  },
+  "edges": [
+    {"from": "read", "to": "review", "when": "=read.needs_human"},
+    {"from": "read", "to": "bill", "when": "=not read.needs_human"},
+    {"from": "review", "to": "bill"},
+    {"from": "bill", "to": "dedupe"},
+    {"from": "dedupe", "to": "gst"},
+    {"from": "gst", "to": "book"},
+    {"from": "book", "to": "plan"},
+    {"from": "plan", "to": "gate"},
+    {"from": "gate", "to": "pay", "when": "=gate.approved"},
+    {"from": "gate", "to": "tell_rejected", "when": "=not gate.approved"},
+    {"from": "pay", "to": "tell_paid"}
+  ]
+}

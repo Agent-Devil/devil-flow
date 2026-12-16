@@ -1,0 +1,25 @@
+[project]
+name = "devil-flow"
+version = "0.1.0"
+description = "Workflow engine for Indian SME back offices: journal-first, approval gates, exactly-once side effects"
+requires-python = ">=3.11"
+dependencies = ["cryptography>=42"]
+
+[project.optional-dependencies]
+postgres = ["psycopg[binary]>=3.1"]
+reader = ["pymupdf>=1.24", "pytesseract>=0.3", "pillow>=10", "numpy>=1.26"]
+dev = ["pytest>=8"]
+
+[project.scripts]
+devil-flow = "devil_flow.cli:main"
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+include = ["devil_flow*"]
+
+[tool.pytest.ini_options]
+markers = ["slow: runs the 50-bill end-to-end test (needs the Reader and tesseract)"]
+testpaths = ["tests"]

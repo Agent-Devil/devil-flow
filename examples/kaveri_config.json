@@ -1,0 +1,160 @@
+{
+  "_note": "Example tenant config for the fictional test client. Vendor UPI ids are fake (@sandbox). TDS rates and thresholds below are PLACEHOLDERS: the client's CA must set them. Tally ledger names are guesses copied from the Reader demo.",
+  "client_gstin": "36AAKCK4821M1Z5",
+  "reader_dir": "/mnt/project-files/reader-demo",
+  "reader_config": "/mnt/project-files/reader-demo/config/client.json",
+  "tally_mode": "file",
+  "tally_dir": "tally_out",
+  "tally": {
+    "company_name": "Kaveri Spice Works Pvt Ltd",
+    "voucher_type": "Purchase",
+    "purchase_ledger_by_rate": {
+      "5": "Purchase GST 5%",
+      "18": "Purchase GST 18%",
+      "12": "Purchase GST 12%",
+      "28": "Purchase GST 28%",
+      "40": "Purchase GST 40%",
+      "0": "Purchase Exempt"
+    },
+    "cgst_ledger": "Input CGST",
+    "sgst_ledger": "Input SGST",
+    "igst_ledger": "Input IGST",
+    "round_off_ledger": "Round Off"
+  },
+  "people": {
+    "owner": {
+      "name": "Owner",
+      "address": "+910000000001",
+      "channel": "console"
+    },
+    "partner": {
+      "name": "Partner",
+      "address": "+910000000002",
+      "channel": "console"
+    },
+    "accountant": {
+      "name": "Accountant",
+      "address": "+910000000003",
+      "channel": "console"
+    }
+  },
+  "contacts": {
+    "ops": "+910000000003"
+  },
+  "channels": {
+    "ops": "console"
+  },
+  "payables": {
+    "default_terms_days": 30,
+    "msme_max_days": 45,
+    "tds_rates": {
+      "194C": 2.0,
+      "194J": 10.0
+    },
+    "tds_thresholds": {
+      "194C": 30000,
+      "194J": 30000
+    },
+    "_note": "placeholder rates; confirm with the client's CA"
+  },
+  "vendors": {
+    "36AAHFD3127K1ZG": {
+      "name": "Deccan Packaging Industries",
+      "vpa": "deccanpackagin@sandbox",
+      "terms_days": 60,
+      "msme": true,
+      "tds_section": null
+    },
+    "36BQRPS6614H1Z9": {
+      "name": "Sai Ram Transport Co.",
+      "vpa": "sairamtranspor@sandbox",
+      "terms_days": 30,
+      "msme": false,
+      "tds_section": "194C"
+    },
+    "36AAJFG2290B1ZO": {
+      "name": "Golconda Electricals",
+      "vpa": "golcondaelectr@sandbox",
+      "terms_days": 60,
+      "msme": false,
+      "tds_section": null
+    },
+    "36CNXPB8851L1Z5": {
+      "name": "Banjara Stationery Mart",
+      "vpa": "banjarastation@sandbox",
+      "terms_days": 30,
+      "msme": true,
+      "tds_section": null
+    },
+    "36AAEFK5512R1ZX": {
+      "name": "Krishna Agro Traders",
+      "vpa": "krishnaagrotra@sandbox",
+      "terms_days": 60,
+      "msme": false,
+      "tds_section": null
+    },
+    "29AADCN7741F1ZA": {
+      "name": "Nandi Polymers Pvt Ltd",
+      "vpa": "nandipolymersp@sandbox",
+      "terms_days": 30,
+      "msme": false,
+      "tds_section": null
+    },
+    "29ABMFM3306D1ZD": {
+      "name": "Mysore Label Works",
+      "vpa": "mysorelabelwor@sandbox",
+      "terms_days": 60,
+      "msme": true,
+      "tds_section": null
+    },
+    "33AACFC9902N1ZB": {
+      "name": "Coimbatore Machine Tools",
+      "vpa": "coimbatoremach@sandbox",
+      "terms_days": 30,
+      "msme": false,
+      "tds_section": null
+    },
+    "33AAKFC4417P1Z7": {
+      "name": "Chettinad Chillies Exporters",
+      "vpa": "chettinadchill@sandbox",
+      "terms_days": 60,
+      "msme": false,
+      "tds_section": null
+    },
+    "27AAGFW1180C1ZD": {
+      "name": "Western Ghats Logistics LLP",
+      "vpa": "westernghatslo@sandbox",
+      "terms_days": 30,
+      "msme": true,
+      "tds_section": null
+    },
+    "27AATFS6623J1ZJ": {
+      "name": "Sahyadri Chemicals",
+      "vpa": "sahyadrichemic@sandbox",
+      "terms_days": 60,
+      "msme": false,
+      "tds_section": null
+    },
+    "24AAEFU2205G1ZN": {
+      "name": "Unjha Seeds & Spices Co.",
+      "vpa": "unjhaseedsspic@sandbox",
+      "terms_days": 30,
+      "msme": false,
+      "tds_section": null
+    },
+    "37AAPFG8812E1Z6": {
+      "name": "Guntur Mirchi Traders",
+      "vpa": "gunturmirchitr@sandbox",
+      "terms_days": 60,
+      "msme": true,
+      "tds_section": null
+    },
+    "07AAICC5519A1Z0": {
+      "name": "Capital Cloud Software Pvt Ltd",
+      "vpa": "capitalcloudso@sandbox",
+      "terms_days": 30,
+      "msme": false,
+      "tds_section": null
+    }
+  }
+}
