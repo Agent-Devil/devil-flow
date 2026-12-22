@@ -1,0 +1,183 @@
+{
+  "name": "Kaveri Home",
+  "about": "Made-up company for tests and demos. Makes lamps and sells them on its own website.",
+  "people": {
+    "meera": {
+      "role": "Brand manager",
+      "address": "+910000000021",
+      "channel": "console"
+    },
+    "asha": {
+      "role": "Content writer",
+      "address": "+910000000022",
+      "channel": "console"
+    },
+    "ravi": {
+      "role": "Salesperson",
+      "address": "+910000000023",
+      "channel": "console"
+    },
+    "neha": {
+      "role": "Support lead",
+      "address": "+910000000024",
+      "channel": "console"
+    },
+    "imran": {
+      "role": "IT and data",
+      "address": "+910000000025",
+      "channel": "console"
+    },
+    "sunita": {
+      "role": "HR manager",
+      "address": "+910000000026",
+      "channel": "console"
+    },
+    "farhan": {
+      "role": "Operations head",
+      "address": "+910000000027",
+      "channel": "console"
+    }
+  },
+  "go_live_approvers": [
+    "farhan"
+  ],
+  "channels": [
+    "console",
+    "whatsapp"
+  ],
+  "config": {
+    "instagram": {
+      "publish_url": "https://instagram.invalid/media"
+    },
+    "crm": {
+      "contacts_url": "https://crm.invalid/contacts"
+    },
+    "helpdesk": {
+      "tickets_url": "https://helpdesk.invalid/tickets"
+    },
+    "shop": {
+      "order_url": "https://shop.invalid/orders"
+    },
+    "servers": {
+      "backups_url": "https://servers.invalid/backups"
+    },
+    "hiring": {
+      "candidates_url": "https://hiring.invalid/candidates"
+    }
+  },
+  "systems": {
+    "instagram": {
+      "label": "Instagram business account",
+      "actions": {
+        "publish_post": {
+          "does": "Publish a post",
+          "step": "http.post",
+          "url": "instagram.publish_url",
+          "secret": "instagram_token",
+          "sends": [
+            "caption",
+            "image_url"
+          ],
+          "returns": {
+            "id": "ig_1"
+          }
+        }
+      }
+    },
+    "crm": {
+      "label": "CRM",
+      "actions": {
+        "add_lead": {
+          "does": "Add a lead",
+          "step": "http.post",
+          "url": "crm.contacts_url",
+          "secret": "crm_token",
+          "needs_approval": false,
+          "sends": [
+            "name",
+            "email",
+            "phone",
+            "source",
+            "note"
+          ],
+          "returns": {
+            "id": "lead_1"
+          }
+        }
+      }
+    },
+    "helpdesk": {
+      "label": "Support desk",
+      "actions": {
+        "open_ticket": {
+          "does": "Open a ticket",
+          "step": "http.post",
+          "url": "helpdesk.tickets_url",
+          "secret": "helpdesk_token",
+          "needs_approval": false,
+          "sends": [
+            "customer",
+            "order_id",
+            "problem"
+          ],
+          "returns": {
+            "ticket": "T-1"
+          }
+        }
+      }
+    },
+    "shop": {
+      "label": "Website shop",
+      "actions": {
+        "read_order": {
+          "does": "Look up an order",
+          "step": "http.get",
+          "url": "shop.order_url",
+          "secret": "shop_token",
+          "returns": {
+            "status": "shipped",
+            "expected_on": "2026-12-26"
+          }
+        }
+      }
+    },
+    "servers": {
+      "label": "AWS servers",
+      "actions": {
+        "read_backups": {
+          "does": "Read last night's backup result",
+          "step": "http.get",
+          "url": "servers.backups_url",
+          "secret": "servers_token",
+          "returns": {
+            "finished": true,
+            "size_gb": 42,
+            "age_hours": 5
+          }
+        }
+      }
+    },
+    "hiring": {
+      "label": "Candidate list",
+      "actions": {
+        "add_candidate": {
+          "does": "Add a candidate",
+          "step": "http.post",
+          "url": "hiring.candidates_url",
+          "secret": "hiring_token",
+          "needs_approval": false,
+          "sends": [
+            "name",
+            "email",
+            "role",
+            "years",
+            "cv_link"
+          ],
+          "returns": {
+            "id": "cand_1"
+          }
+        }
+      }
+    }
+  }
+}

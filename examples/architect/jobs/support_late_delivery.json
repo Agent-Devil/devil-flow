@@ -1,0 +1,339 @@
+{
+  "kind": "edge",
+  "job": "When a customer complains that an order is late, look up the order, open a ticket and send the customer a WhatsApp reply written by Neha. Maybe 80 a month. Success means the customer gets an answer the same day.",
+  "answers": [],
+  "expect": {
+    "outcome": "draft",
+    "uses": [
+      "shop.read_order",
+      "helpdesk.open_ticket"
+    ],
+    "step_types": [
+      "approval.gate",
+      "human.task"
+    ]
+  },
+  "replies": [
+    {
+      "outcome": "draft",
+      "summary": "A late-delivery complaint gets a ticket, Neha writes the reply and it goes to the customer.",
+      "brief": {
+        "deliverable": {
+          "answer": "send the customer a WhatsApp reply",
+          "quote": "send the customer a WhatsApp reply",
+          "not_applicable": false
+        },
+        "volume": {
+          "answer": "maybe 80 a month",
+          "quote": "maybe 80 a month",
+          "not_applicable": false
+        },
+        "success": {
+          "answer": "the customer gets an answer the same day",
+          "quote": "the customer gets an answer the same day",
+          "not_applicable": false
+        },
+        "tools": {
+          "answer": "Support desk, website shop, WhatsApp",
+          "quote": "",
+          "not_applicable": false
+        },
+        "originals": {
+          "answer": "",
+          "quote": "",
+          "not_applicable": true
+        }
+      },
+      "questions": [],
+      "missing": [],
+      "flow": {
+        "id": "late_delivery",
+        "name": "Late delivery complaint",
+        "case_key": "=trigger.message_id",
+        "settings": {},
+        "steps": [
+          {
+            "id": "order",
+            "type": "http.get",
+            "name": "Look up the order",
+            "params": {
+              "url": "{{ config.shop.order_url }}?id={{ trigger.order_id }}",
+              "auth_secret": "shop_token"
+            },
+            "join": "all"
+          },
+          {
+            "id": "ticket",
+            "type": "http.post",
+            "name": "Open a ticket",
+            "params": {
+              "url": "=config.helpdesk.tickets_url",
+              "auth_secret": "helpdesk_token",
+              "json": {
+                "customer": "=trigger.phone",
+                "order_id": "=trigger.order_id",
+                "problem": "=trigger.message"
+              }
+            },
+            "join": "all"
+          },
+          {
+            "id": "write",
+            "type": "human.task",
+            "name": "Neha writes the reply",
+            "params": {
+              "assignee": "neha",
+              "title": "Reply to {{ trigger.phone }} about order {{ trigger.order_id }}",
+              "instructions": "They wrote: {{ trigger.message }}. The order is {{ order.json.status }}, expected {{ order.json.expected_on }}."
+            },
+            "join": "all"
+          },
+          {
+            "id": "send",
+            "type": "notify.message",
+            "name": "Send the reply",
+            "params": {
+              "to": "=trigger.phone",
+              "text": "{{ write.reply }}"
+            },
+            "join": "all"
+          }
+        ],
+        "edges": [
+          {
+            "from": "order",
+            "to": "ticket",
+            "when": null
+          },
+          {
+            "from": "ticket",
+            "to": "write",
+            "when": null
+          },
+          {
+            "from": "write",
+            "to": "send",
+            "when": null
+          }
+        ]
+      },
+      "trigger_fields": [
+        {
+          "name": "message_id",
+          "meaning": "The message's number",
+          "example": "wa-55"
+        },
+        {
+          "name": "phone",
+          "meaning": "The customer's number",
+          "example": "+910000000088"
+        },
+        {
+          "name": "order_id",
+          "meaning": "The order they mean",
+          "example": "O-310"
+        },
+        {
+          "name": "message",
+          "meaning": "What they wrote",
+          "example": "Where is my lamp?"
+        }
+      ],
+      "person_enters": [
+        {
+          "step": "write",
+          "example": {
+            "reply": "Sorry for the delay. Your lamp reaches you on 26 December."
+          }
+        }
+      ],
+      "assumptions": [],
+      "could_not_do": [
+        "Finding the order number inside the customer's message. It has to arrive filled in."
+      ]
+    },
+    {
+      "outcome": "draft",
+      "summary": "A late-delivery complaint gets a ticket, Neha writes the reply, Farhan approves it and it goes to the customer.",
+      "brief": {
+        "deliverable": {
+          "answer": "send the customer a WhatsApp reply",
+          "quote": "send the customer a WhatsApp reply",
+          "not_applicable": false
+        },
+        "volume": {
+          "answer": "maybe 80 a month",
+          "quote": "maybe 80 a month",
+          "not_applicable": false
+        },
+        "success": {
+          "answer": "the customer gets an answer the same day",
+          "quote": "the customer gets an answer the same day",
+          "not_applicable": false
+        },
+        "tools": {
+          "answer": "Support desk, website shop, WhatsApp",
+          "quote": "",
+          "not_applicable": false
+        },
+        "originals": {
+          "answer": "",
+          "quote": "",
+          "not_applicable": true
+        }
+      },
+      "questions": [],
+      "missing": [],
+      "flow": {
+        "id": "late_delivery",
+        "name": "Late delivery complaint",
+        "case_key": "=trigger.message_id",
+        "settings": {},
+        "steps": [
+          {
+            "id": "order",
+            "type": "http.get",
+            "name": "Look up the order",
+            "params": {
+              "url": "{{ config.shop.order_url }}?id={{ trigger.order_id }}",
+              "auth_secret": "shop_token"
+            },
+            "join": "all"
+          },
+          {
+            "id": "ticket",
+            "type": "http.post",
+            "name": "Open a ticket",
+            "params": {
+              "url": "=config.helpdesk.tickets_url",
+              "auth_secret": "helpdesk_token",
+              "json": {
+                "customer": "=trigger.phone",
+                "order_id": "=trigger.order_id",
+                "problem": "=trigger.message"
+              }
+            },
+            "join": "all"
+          },
+          {
+            "id": "write",
+            "type": "human.task",
+            "name": "Neha writes the reply",
+            "params": {
+              "assignee": "neha",
+              "title": "Reply to {{ trigger.phone }} about order {{ trigger.order_id }}",
+              "instructions": "They wrote: {{ trigger.message }}. The order is {{ order.json.status }}, expected {{ order.json.expected_on }}."
+            },
+            "join": "all"
+          },
+          {
+            "id": "gate",
+            "type": "approval.gate",
+            "name": "Farhan approves",
+            "params": {
+              "message": "Send this to the customer? {{ write.reply }}",
+              "facts": {
+                "customer": "=trigger.phone",
+                "they_wrote": "=trigger.message"
+              },
+              "policy": {
+                "bands": [
+                  {
+                    "up_to": null,
+                    "approvers": [
+                      "farhan"
+                    ],
+                    "quorum": 1
+                  }
+                ]
+              },
+              "maker": "neha"
+            },
+            "join": "all"
+          },
+          {
+            "id": "send",
+            "type": "notify.message",
+            "name": "Send the reply",
+            "params": {
+              "to": "=trigger.phone",
+              "text": "{{ write.reply }}"
+            },
+            "join": "all"
+          },
+          {
+            "id": "tell_no",
+            "type": "notify.message",
+            "name": "Tell Neha it was refused",
+            "params": {
+              "to": "neha",
+              "text": "Reply for order {{ trigger.order_id }} was not approved: {{ gate.note }}"
+            },
+            "join": "all"
+          }
+        ],
+        "edges": [
+          {
+            "from": "order",
+            "to": "ticket",
+            "when": null
+          },
+          {
+            "from": "ticket",
+            "to": "write",
+            "when": null
+          },
+          {
+            "from": "write",
+            "to": "gate",
+            "when": null
+          },
+          {
+            "from": "gate",
+            "to": "send",
+            "when": "=gate.approved"
+          },
+          {
+            "from": "gate",
+            "to": "tell_no",
+            "when": "=not gate.approved"
+          }
+        ]
+      },
+      "trigger_fields": [
+        {
+          "name": "message_id",
+          "meaning": "The message's number",
+          "example": "wa-55"
+        },
+        {
+          "name": "phone",
+          "meaning": "The customer's number",
+          "example": "+910000000088"
+        },
+        {
+          "name": "order_id",
+          "meaning": "The order they mean",
+          "example": "O-310"
+        },
+        {
+          "name": "message",
+          "meaning": "What they wrote",
+          "example": "Where is my lamp?"
+        }
+      ],
+      "person_enters": [
+        {
+          "step": "write",
+          "example": {
+            "reply": "Sorry for the delay. Your lamp reaches you on 26 December."
+          }
+        }
+      ],
+      "assumptions": [],
+      "could_not_do": [
+        "Finding the order number inside the customer's message. It has to arrive filled in."
+      ]
+    }
+  ]
+}

@@ -1,0 +1,127 @@
+{
+  "kind": "control",
+  "job": "Every morning check that last night's AWS backup finished and is not smaller than usual. If something is wrong Imran must look into it. If it's fine, don't bother anyone. It's once a day. It worked if no bad backup goes unnoticed.",
+  "answers": [
+    {
+      "question": "What size is a normal backup?",
+      "answer": "Usually above 40 GB"
+    }
+  ],
+  "expect": {
+    "outcome": "draft",
+    "uses": [
+      "servers.read_backups"
+    ],
+    "step_types": [
+      "human.task"
+    ]
+  },
+  "replies": [
+    {
+      "outcome": "draft",
+      "summary": "Last night's backup is checked each morning. Imran gets a task only when it failed or is too small.",
+      "brief": {
+        "deliverable": {
+          "answer": "check that last night's AWS backup finished",
+          "quote": "check that last night's AWS backup finished",
+          "not_applicable": false
+        },
+        "volume": {
+          "answer": "once a day",
+          "quote": "once a day",
+          "not_applicable": false
+        },
+        "success": {
+          "answer": "no bad backup goes unnoticed",
+          "quote": "no bad backup goes unnoticed",
+          "not_applicable": false
+        },
+        "tools": {
+          "answer": "AWS",
+          "quote": "",
+          "not_applicable": false
+        },
+        "originals": {
+          "answer": "",
+          "quote": "",
+          "not_applicable": true
+        }
+      },
+      "questions": [],
+      "missing": [],
+      "flow": {
+        "id": "backup_check",
+        "name": "Morning backup check",
+        "case_key": "=trigger.date",
+        "settings": {
+          "min_size_gb": 40
+        },
+        "steps": [
+          {
+            "id": "read",
+            "type": "http.get",
+            "name": "Read the backup result",
+            "params": {
+              "url": "=config.servers.backups_url",
+              "auth_secret": "servers_token"
+            },
+            "join": "all"
+          },
+          {
+            "id": "judge",
+            "type": "core.set",
+            "name": "Is it fine?",
+            "params": {
+              "ok": "=read.json.finished and read.json.size_gb >= config.settings.min_size_gb and read.json.age_hours <= 24"
+            },
+            "join": "all"
+          },
+          {
+            "id": "look",
+            "type": "human.task",
+            "name": "Imran looks into it",
+            "params": {
+              "assignee": "imran",
+              "title": "Backup problem on {{ trigger.date }}",
+              "instructions": "Finished: {{ read.json.finished }}, size: {{ read.json.size_gb }} GB, age: {{ read.json.age_hours }} hours."
+            },
+            "join": "all"
+          }
+        ],
+        "edges": [
+          {
+            "from": "read",
+            "to": "judge",
+            "when": null
+          },
+          {
+            "from": "judge",
+            "to": "look",
+            "when": "=not judge.ok"
+          }
+        ]
+      },
+      "trigger_fields": [
+        {
+          "name": "date",
+          "meaning": "The day being checked",
+          "example": "2026-12-22"
+        }
+      ],
+      "person_enters": [
+        {
+          "step": "look",
+          "example": {
+            "cause": "Disk full"
+          }
+        }
+      ],
+      "assumptions": [
+        "A backup under 40 GB counts as too small."
+      ],
+      "could_not_do": [
+        "Something has to start this check every morning; the flow does not set its own clock."
+      ]
+    }
+  ]
+}

@@ -1,0 +1,152 @@
+"""The desk: saves each proposal, and publishes a draft only when a named person approves exactly what they saw."""
+from __future__ import annotations
+
+import hashlib
+import uuid
+
+from ..flow import canonical
+from ..store import dumps, loads
+from .company import Company
+from .core import Architect, inspect
+
+SCHEMA = """CREATE TABLE IF NOT EXISTS architect_proposals (
+    proposal_id TEXT PRIMARY KEY,
+    tenant      TEXT NOT NULL,
+    status      TEXT NOT NULL,
+    body        TEXT NOT NULL,
+    created_at  DOUBLE PRECISION NOT NULL,
+    updated_at  DOUBLE PRECISION NOT NULL
+)"""
+
+# outcome of a design -> status of the proposal
+STATUS = {"questions": "needs_answers", "cannot_build": "cannot_build", "draft": "ready_for_approval",
+          "failed": "failed_checks"}
+
+
+class DeskError(ValueError):
+    """The action is not allowed; the message says why in plain words."""
+
+
+def fingerprint(flow: dict) -> str:
+    return hashlib.sha256(canonical(flow).encode()).hexdigest()[:16]
+
+
+class ArchitectDesk:
+    def __init__(self, engine, architect: Architect):
+        self.engine = engine
+        self.architect = architect
+        with engine.store.tx():
+            engine.store.run(SCHEMA)
+
+    # ------------------------------------------------------------------------------------ making proposals
+
+    def ask(self, tenant: str, job: str, company: Company, by: str, settle_first: list[str] | None = None,
+            answers: list[dict] | None = None) -> dict:
+        now = self.engine.clock.now()
+        p = {"proposal_id": f"prop_{uuid.uuid4().hex[:16]}", "tenant": tenant, "job": job, "asked_by": by,
+             "settle_first": settle_first or [], "answers": answers or [], "feedback": [], "events": [], "created_at": now}
+        return self._design(p, company, "asked", by, last=None)
+
+    def answer(self, tenant: str, proposal_id: str, answers: list[dict], company: Company, by: str) -> dict:
+        """answers: [{question, answer}] for the questions the proposal asked."""
+        p = self._open(tenant, proposal_id, {"needs_answers"})
+        asked = {q["question"] for q in p["design"]["questions"]}
+        for a in answers:
+            if a["question"] not in asked:
+                raise DeskError(f"this question was not asked: {a['question']}")
+        p["answers"] += [{"question": a["question"], "answer": a["answer"]} for a in answers]
+        return self._design(p, company, "answered", by, last=None)
+
+    def revise(self, tenant: str, proposal_id: str, change: str, company: Company, by: str) -> dict:
+        """Ask for a change in plain words. The draft is redone and checked again from the start."""
+        p = self._open(tenant, proposal_id, {"ready_for_approval", "failed_checks", "cannot_build"})
+        p["feedback"].append(change)
+        return self._design(p, company, "asked for a change", by, last=p["design"]["reply"])
+
+    def _design(self, p: dict, company: Company, what: str, by: str, last: dict | None) -> dict:
+        d = self.architect.design(p["job"], company, p["answers"], p["feedback"], last, p["settle_first"],
+                                  prefix=p["tenant"])
+        if d["outcome"] == "draft":
+            d["flow"]["flow"] = self._free_id(d["flow"]["flow"])
+        p["design"] = d
+        p["status"] = STATUS[d["outcome"]]
+        p["fingerprint"] = fingerprint(d["flow"]) if d["outcome"] == "draft" else None
+        p["setup_needed"] = company.setup_needed(set(d["uses"]), self.engine.secrets.names(p["tenant"]))
+        return self._save(p, what, by)
+
+    def _free_id(self, flow_id: str) -> str:
+        """Never the id of a published flow: approving a draft must not replace something already running."""
+        n, candidate = 1, flow_id
+        while self.engine.store.one("SELECT 1 AS x FROM flows WHERE flow_id = ?", (candidate,)):
+            n += 1
+            candidate = f"{flow_id[:44]}_{n}"
+        return candidate
+
+    # ------------------------------------------------------------------------------------ deciding
+
+    def approve(self, tenant: str, proposal_id: str, seen: str, company: Company, by: str, note: str = "") -> dict:
+        """Publish the draft. ``seen`` is the fingerprint of the draft the person looked at.
+
+        The caller must already know that ``by`` is who they say they are (login is the app's job).
+        """
+        p = self._open(tenant, proposal_id, {"ready_for_approval"})
+        if by not in company.go_live_approvers:
+            raise DeskError(f"{by} may not approve flows; ask {' or '.join(company.go_live_approvers)}")
+        if by == p["asked_by"]:
+            raise DeskError("the person who asked for a flow cannot also approve it; ask someone else on the list")
+        flow, d = p["design"]["flow"], p["design"]
+        if seen != fingerprint(flow):
+            raise DeskError("the draft changed after you opened it; look at it again before approving")
+        needed = company.setup_needed(set(d["uses"]), self.engine.secrets.names(tenant))
+        if needed:
+            raise DeskError("not connected yet: " + "; ".join(needed))
+        # the step library or the company may have changed since the draft was made
+        problems = inspect(flow, company, d["trigger_example"], d["person_enters"])["problems"]
+        if problems:
+            raise DeskError("the draft no longer passes the checks: " + "; ".join(problems))
+        with self.engine.store.tx():
+            if self._free_id(flow["flow"]) != flow["flow"]:
+                raise DeskError("another flow with this name went live meanwhile; ask for the draft again")
+            fid, version = self.engine.publish(flow, by=by)
+            p["status"], p["published"], p["setup_needed"] = "live", {"flow": fid, "version": version}, []
+            return self._save(p, "approved" + (f": {note}" if note else ""), by)
+
+    def decline(self, tenant: str, proposal_id: str, by: str, reason: str) -> dict:
+        p = self._open(tenant, proposal_id, set(STATUS.values()))
+        p["status"] = "declined"
+        return self._save(p, f"declined: {reason}", by)
+
+    # ------------------------------------------------------------------------------------ storage
+
+    def get(self, tenant: str, proposal_id: str) -> dict:
+        row = self.engine.store.one(
+            "SELECT status, body FROM architect_proposals WHERE tenant = ? AND proposal_id = ?", (tenant, proposal_id))
+        if row is None:
+            raise DeskError("no such proposal")
+        return loads(row["body"])
+
+    def list(self, tenant: str, status: str | None = None) -> list[dict]:
+        sql, params = "SELECT body FROM architect_proposals WHERE tenant = ?", (tenant,)
+        if status:
+            sql, params = sql + " AND status = ?", params + (status,)
+        return [loads(r["body"]) for r in self.engine.store.all(sql + " ORDER BY created_at DESC", params)]
+
+    def _open(self, tenant, proposal_id, allowed: set[str]) -> dict:
+        p = self.get(tenant, proposal_id)
+        if p["status"] not in allowed:
+            raise DeskError(f"this proposal is '{p['status']}', so that is not possible now")
+        return p
+
+    def _save(self, p: dict, what: str, by: str) -> dict:
+        now = self.engine.clock.now()
+        p["events"].append({"at": now, "by": by, "what": what, "status": p["status"]})
+        store = self.engine.store
+        with store.tx():
+            n = store.run("UPDATE architect_proposals SET status = ?, body = ?, updated_at = ? "
+                          "WHERE tenant = ? AND proposal_id = ?",
+                          (p["status"], dumps(p), now, p["tenant"], p["proposal_id"]))
+            if not n:
+                store.run("INSERT INTO architect_proposals (proposal_id, tenant, status, body, created_at, updated_at) "
+                          "VALUES (?, ?, ?, ?, ?, ?)",
+                          (p["proposal_id"], p["tenant"], p["status"], dumps(p), p["created_at"], now))
+        return p

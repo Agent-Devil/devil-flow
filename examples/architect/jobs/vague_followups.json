@@ -1,0 +1,78 @@
+{
+  "kind": "boundary",
+  "job": "Our follow ups keep getting missed. Fix it.",
+  "answers": [],
+  "expect": {
+    "outcome": "questions",
+    "asks_about": [
+      "deliverable",
+      "volume",
+      "success"
+    ]
+  },
+  "replies": [
+    {
+      "outcome": "questions",
+      "summary": "I need to know which follow-ups you mean before I can design this.",
+      "brief": {
+        "deliverable": {
+          "answer": "",
+          "quote": "",
+          "not_applicable": false
+        },
+        "volume": {
+          "answer": "",
+          "quote": "",
+          "not_applicable": false
+        },
+        "success": {
+          "answer": "",
+          "quote": "",
+          "not_applicable": false
+        },
+        "tools": {
+          "answer": "",
+          "quote": "",
+          "not_applicable": false
+        },
+        "originals": {
+          "answer": "",
+          "quote": "",
+          "not_applicable": true
+        }
+      },
+      "questions": [
+        {
+          "about": "other",
+          "question": "Which follow-ups are missed: sales enquiries, customer complaints, job applicants or something else?"
+        },
+        {
+          "about": "deliverable",
+          "question": "What should happen when a follow-up is due: a reminder to someone, or a message to the customer?"
+        },
+        {
+          "about": "volume",
+          "question": "How many follow-ups are there in a month?"
+        },
+        {
+          "about": "success",
+          "question": "How would you know it is fixed?"
+        },
+        {
+          "about": "tools",
+          "question": "Where do you note follow-ups today?"
+        },
+        {
+          "about": "originals",
+          "question": "Can we get that list directly, not a photo or a retyped copy?"
+        }
+      ],
+      "missing": [],
+      "flow": null,
+      "trigger_fields": [],
+      "person_enters": [],
+      "assumptions": [],
+      "could_not_do": []
+    }
+  ]
+}
