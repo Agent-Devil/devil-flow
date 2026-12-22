@@ -1,0 +1,49 @@
+# Render Blueprint for the whole repo: Render dashboard > New > Blueprint > pick this repo.
+# It creates three things. Plans below are the free ones; choosing paid plans is Devil's call.
+#   devil-flow     the engine (web API + worker in one process)
+#   devil-flow-db  Postgres for the engine (free Postgres is deleted by Render after 30 days)
+#   devil-reader   the bills Reader service (its own Dockerfile in reader/)
+# Free web services sleep after 15 minutes without traffic and take about a minute to wake up.
+services:
+  - type: web
+    name: devil-flow
+    runtime: docker
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    plan: free
+    healthCheckPath: /health
+    envVars:
+      - key: DEVIL_FLOW_DB
+        fromDatabase:
+          name: devil-flow-db
+          property: connectionString
+      - key: DEVIL_FLOW_API_TOKEN      # admin token for the API; Render makes a random one
+        generateValue: true
+      - key: DEVIL_FLOW_MASTER_KEY     # encrypts secrets and signs approvals: paste one from `python -m devil_flow keygen`
+        sync: false
+
+  - type: web
+    name: devil-reader
+    runtime: docker
+    rootDir: reader
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    plan: free
+    healthCheckPath: /health
+    envVars:
+      - key: READER_TOKEN
+        generateValue: true
+      - key: ANTHROPIC_API_KEY         # paste in the Render dashboard; never commit it
+        sync: false
+      - key: READER_MODEL
+        value: claude-opus-5-5
+      - key: READER_SLOTS
+        value: "1"
+      - key: MAX_UPLOAD_MB
+        value: "20"
+
+databases:
+  - name: devil-flow-db
+    plan: free
+    databaseName: devil_flow
+    user: devil_flow

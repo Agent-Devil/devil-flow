@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # Run the vendor-bills flow on a few test bills, approve one payment, and print its audit record.
-# Needs the Reader demo (DEVIL_READER_DIR) and tesseract. Run from the repository root:  bash examples/demo.sh
+# Uses the Reader in reader/ (or DEVIL_READER_DIR) and needs tesseract. Run from the repository root:  bash examples/demo.sh
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-READER="${DEVIL_READER_DIR:-/mnt/project-files/reader-demo}"
+READER="${DEVIL_READER_DIR:-$ROOT/reader}"
 WORK="$(mktemp -d)"
 cd "$WORK"
 export PYTHONPATH="$ROOT${PYTHONPATH:+:$PYTHONPATH}"

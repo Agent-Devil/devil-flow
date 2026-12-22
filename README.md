@@ -1,34 +1,59 @@
 # Devil Flow
 
-Devil Flow is Devil.ai's workflow engine for the back offices of Indian small businesses. It takes a
-business process, such as "vendor bill arrives → read it → check GST → book it in Tally → owner approves →
-pay the vendor", and runs it reliably for every bill, with a record that an auditor can trust.
+Devil Flow is Devil.ai's workflow engine: the part that connects a company's data to its systems and runs
+its operations step by step, reliably, with a record anyone can check. The same engine runs any kind of
+operation. This repo has four example flows:
+
+| Flow | Team | What it does |
+| --- | --- | --- |
+| [flows/instagram_post.json](flows/instagram_post.json) | Marketing | Checks a draft post, sends bad drafts back to the writer, waits for the brand manager's approval, publishes to Instagram once |
+| [flows/lead_followup.json](flows/lead_followup.json) | Sales | Takes a website enquiry, stops repeat enquiries, adds the lead to the CRM once, asks a salesperson to call |
+| [flows/data_sync.json](flows/data_sync.json) | Data / ops | Every hour, copies new orders from the shop's API to the data warehouse (for example on AWS), each hour sent once |
+| [flows/vendor_bills.json](flows/vendor_bills.json) | Accounts | Reads a bill, checks it, books it, gets approval, pays (sandbox only) |
 
 It is our own code, written from our design doc. No code is copied from n8n or any other engine.
 
-**Status: v0.1, works end to end on test data.** It has not been used with a real client, a real
-Tally, a real WhatsApp account or real money. See [What is not done yet](#what-is-not-done-yet).
+**Status: v0.1, works end to end on test data.** It has not been used with a real client, real accounts
+(Instagram, CRM, WhatsApp, Tally) or real money. See [What is not done yet](#what-is-not-done-yet).
+
+## Run it
+
+**On a laptop** (Python 3.11 or newer):
+
+```
+pip install -e ".[dev]"
+python -m pytest -q                      # the tests
+export DEVIL_FLOW_MASTER_KEY=$(python -m devil_flow keygen)   # keep this key; it unlocks the saved secrets
+export DEVIL_FLOW_API_TOKEN=pick-a-long-random-token
+python -m devil_flow serve --with-worker # API + worker on http://127.0.0.1:8080, data in devil_flow.db
+```
+
+Or with Docker: `docker build -t devil-flow . && docker run -p 8080:8080 -e DEVIL_FLOW_MASTER_KEY=... -e DEVIL_FLOW_API_TOKEN=... devil-flow`.
+
+**Live on the internet** (Render): in the Render dashboard choose New > Blueprint and pick this repo.
+[render.yaml](render.yaml) creates the engine, its Postgres database and the bills Reader, all on free plans.
+Paste `DEVIL_FLOW_MASTER_KEY` when Render asks. Free services sleep after 15 minutes without traffic, and
+Render deletes a free Postgres database after 30 days, so move to paid plans before any real client data.
+
+The bills Reader lives in [reader/](reader) with its own README and deploy notes.
 
 ## The idea in one minute
 
-- **A flow** is a JSON file that lists **steps** and the **edges** between them
-  ([flows/vendor_bills.json](flows/vendor_bills.json)).
-- **A case** is one run of a flow for one business object (one bill). If the same bill arrives twice,
-  no second case starts.
+- **A flow** is a JSON file that lists **steps** and the **edges** between them.
+- **A case** is one run of a flow for one business object (one post, one lead, one hour of orders, one bill).
+  If the same thing arrives twice, no second case starts.
 - **The journal** is an append-only list of everything that happened in a case. Each entry contains
   the fingerprint (SHA-256 hash) of the entry before it. If anyone edits history, the chain breaks
   and `verify` reports it.
 - **Workers** pick the next ready step from the database, run it, and write the result to the journal.
   If a worker crashes, another one takes over the step without doing anything twice.
-- **Gates** pause a case until a person acts. An approval gate asks the right people, chosen by
-  amount, on WhatsApp. A person who created a request can never approve it.
+- **Gates** pause a case until a person acts. An approval gate asks the right people on WhatsApp.
+  A person who created a request can never approve it.
 
 ```
- trigger ──► read ──► (unsure?) ──► accountant reviews ──┐
-                 └──► (sure) ─────────────────────────────┴─► dedupe ─► GST checks ─► book in Tally
-                                                                                        │
-           notify owner ◄── pay vendor ◄── (approved) ◄── approval gate ◄── payment plan ◄┘
-                                     └──── (rejected) ──► tell accountant
+ Marketing post:  check ──► (bad draft) ──► writer fixes ──┐
+                      └──► (fine) ─────────────────────────┴─► brand manager approves ─► publish once ─► tell writer
+                                                                         └── (rejected) ─► tell writer why
 ```
 
 ## What's in the box
@@ -39,7 +64,7 @@ Tally, a real WhatsApp account or real money. See [What is not done yet](#what-i
 | [devil_flow/flow.py](devil_flow/flow.py) | The flow format and the validator that runs before anything is published |
 | [devil_flow/expr.py](devil_flow/expr.py) | A small, safe expression language for moving data between steps (no general code) |
 | [devil_flow/store.py](devil_flow/store.py) | Storage: SQLite for a laptop, Postgres for production. The same database is the queue and the record |
-| [devil_flow/steps/](devil_flow/steps) | Step types: Reader, GST checks, payment plan (TDS, MSME days), Tally voucher, payout, messages, approval gate, human task, HTTP |
+| [devil_flow/steps/](devil_flow/steps) | Step types. General: reshape data, catch duplicates, HTTP read/write (any API: Instagram, CRM, a shop, a warehouse), messages, approval gate, human task. Plug-ins for the bills example: Reader, GST checks, payment plan, Tally voucher, sandbox payout |
 | [devil_flow/channels.py](devil_flow/channels.py) | Sending messages (console, file, WhatsApp Cloud API) and reading WhatsApp button replies |
 | [devil_flow/api.py](devil_flow/api.py) | HTTP API, approval links, WhatsApp webhook, Tally bridge endpoints |
 | [devil_flow/bridge.py](devil_flow/bridge.py) | Tally bridge agent that runs on the client's PC next to Tally and connects out to us |
@@ -50,7 +75,7 @@ Tally, a real WhatsApp account or real money. See [What is not done yet](#what-i
 ## How the engine works
 
 ### 1. Starting a case
-`start_case` works out the case key (for bills: the file's SHA-256). If a case with that key already exists,
+`start_case` works out the case key (a post id, a lead id, an hour window, or a bill file's SHA-256). If a case with that key already exists,
 it records "same trigger again" and stops. Otherwise it writes `case_started` and queues the first steps.
 
 ### 2. Claiming a step
@@ -124,7 +149,7 @@ Python 3.11+.
 ```bash
 pip install -e ".[postgres,reader,dev]"          # or: pip install cryptography pytest
 export DEVIL_FLOW_MASTER_KEY=$(python -m devil_flow keygen)   # keep this; it encrypts secrets and signs approvals
-python -m pytest                                  # 63 tests (one needs Postgres); the 50-bill test needs the Reader and tesseract
+python -m pytest                                  # 67 tests (one needs Postgres); the 50-bill test needs tesseract
 bash examples/demo.sh                             # 5 test bills end to end, approve one, print its audit record
 ```
 
@@ -140,13 +165,19 @@ python -m devil_flow approvals                    # who has to decide what
 python -m devil_flow decide <approval_id> approve <signature> --note "ok"
 python -m devil_flow resolve <case> review output --actor ravi --note "fixed GSTIN" --output '{"bill": {...}}'
 python -m devil_flow audit <case> --out audit.md
-python -m devil_flow serve                        # HTTP API (needs DEVIL_FLOW_API_TOKEN)
+python -m devil_flow serve --with-worker          # HTTP API + worker (needs DEVIL_FLOW_API_TOKEN)
 ```
 
 Postgres: `export DEVIL_FLOW_DB=postgresql://user:pass@host/db`. Tests run on both when
 `DEVIL_FLOW_TEST_PG` is set.
 
-## Results on the 50 test bills
+## Results
+
+The marketing, sales and data-sync flows are tested against a stand-in HTTP server
+([tests/test_generic_flows.py](tests/test_generic_flows.py)): nothing is published before approval,
+repeat enquiries never reach the CRM twice, and an hour of orders is sent to the warehouse once.
+
+### The 50 test bills
 
 The 50 synthetic bills from the Reader demo, run through `flows/vendor_bills.json` with every payment approved:
 
@@ -182,7 +213,7 @@ For anything that changes another system, wrap the call: `ctx.effect("name", lam
 
 ## What is not done yet
 
-- **Real systems never tested:** Tally (XML format and REMOTEID behaviour follow public docs, not a live
+- **Real systems never tested:** Instagram, a real CRM or warehouse (only a stand-in server so far), Tally (XML format and REMOTEID behaviour follow public docs, not a live
   Tally), WhatsApp Cloud API (payload shapes from Meta's docs, no live account), payouts (sandbox only:
   real payouts need a licensed provider, a lawyer's review and the client's consent).
 - **Rates are placeholders:** TDS rates, thresholds and MSME days in `examples/kaveri_config.json` must

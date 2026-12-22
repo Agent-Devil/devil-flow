@@ -1,0 +1,70 @@
+{
+  "flow": "instagram_post",
+  "name": "Marketing post: check, approve, publish to Instagram",
+  "description": "One case per draft post from the content team. Drafts that break the basic rules go back to the writer. Nothing is published until the brand manager approves, and a post is published once even if the step is retried.",
+  "case_key": "=trigger.post_id",
+  "steps": {
+    "check": {
+      "type": "core.set",
+      "params": {
+        "caption_ok": "=len(trigger.caption) > 0 and len(trigger.caption) <= 2200",
+        "image_ok": "=startswith(trigger.image_url, 'https://')",
+        "ok": "=len(trigger.caption) > 0 and len(trigger.caption) <= 2200 and startswith(trigger.image_url, 'https://')"
+      }
+    },
+    "fix": {
+      "type": "human.task",
+      "params": {
+        "assignee": "=trigger.submitted_by",
+        "title": "Fix draft post {{ trigger.post_id }}",
+        "instructions": "The caption must be 1 to 2,200 characters and the image must be an https link.",
+        "data": "=trigger"
+      }
+    },
+    "post": {
+      "type": "core.set",
+      "join": "any",
+      "params": {
+        "caption": "=coalesce(fix.caption, trigger.caption)",
+        "image_url": "=coalesce(fix.image_url, trigger.image_url)"
+      }
+    },
+    "gate": {
+      "type": "approval.gate",
+      "params": {
+        "amount": 0,
+        "message": "Publish this post to Instagram? {{ post.caption }}",
+        "facts": {"post": "=trigger.post_id", "image": "=post.image_url", "written_by": "=trigger.submitted_by"},
+        "maker": "=trigger.submitted_by",
+        "timeout_hours": 24,
+        "escalate_to": ["marketing_head"],
+        "policy": {"bands": [{"up_to": null, "approvers": ["brand_manager"], "quorum": 1}]}
+      }
+    },
+    "publish": {
+      "type": "http.post",
+      "params": {
+        "url": "=config.instagram.publish_url",
+        "auth_secret": "instagram_token",
+        "json": {"caption": "=post.caption", "image_url": "=post.image_url"}
+      }
+    },
+    "tell_done": {
+      "type": "notify.message",
+      "params": {"to": "=trigger.submitted_by", "text": "Your post {{ trigger.post_id }} is live on Instagram."}
+    },
+    "tell_rejected": {
+      "type": "notify.message",
+      "params": {"to": "=trigger.submitted_by", "text": "Post {{ trigger.post_id }} was not approved by {{ gate.rejected_by }}: {{ gate.note }}"}
+    }
+  },
+  "edges": [
+    {"from": "check", "to": "fix", "when": "=not check.ok"},
+    {"from": "check", "to": "post", "when": "=check.ok"},
+    {"from": "fix", "to": "post"},
+    {"from": "post", "to": "gate"},
+    {"from": "gate", "to": "publish", "when": "=gate.approved"},
+    {"from": "gate", "to": "tell_rejected", "when": "=not gate.approved"},
+    {"from": "publish", "to": "tell_done"}
+  ]
+}

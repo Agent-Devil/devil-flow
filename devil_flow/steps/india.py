@@ -53,10 +53,13 @@ class ReaderStep(StepType):
         "bill_id": {"type": "string"},
     }
     description = "Read a vendor bill (PDF or photo) into fixed JSON with checks (the Reader agent)."
-    _readers: dict = {}
+    def __init__(self):
+        # One Reader per tenant and settings. The Reader remembers bills it has seen (to flag duplicates),
+        # so it must never be shared between clients or between engines.
+        self._readers: dict = {}
 
-    def _reader(self, reader_dir: str, config_path: str, engine: str, today: dt.date):
-        key = (reader_dir, config_path, engine, today)
+    def _reader(self, tenant: str, reader_dir: str, config_path: str, engine: str, today: dt.date):
+        key = (tenant, reader_dir, config_path, engine, today)
         r = self._readers.get(key)
         if r is None:
             if reader_dir not in sys.path:
@@ -74,7 +77,7 @@ class ReaderStep(StepType):
         config_path = p.get("reader_config") or ctx.config.get("reader_config") or os.path.join(reader_dir, "config", "client.json")
         if not os.path.exists(p["path"]):
             raise DataError(f"bill file not found: {p['path']}")
-        reader = self._reader(reader_dir, config_path, p.get("engine") or "rules", ctx.now.date())
+        reader = self._reader(ctx.tenant, reader_dir, config_path, p.get("engine") or "rules", ctx.now.date())
         try:
             result = reader.read(p["path"], bill_id=p.get("bill_id"))
         except (OSError, RuntimeError) as e:

@@ -196,9 +196,30 @@ def cmd_secret(args):
         print(f"stored {args.name} for {args.tenant}")
 
 
+def _worker_loop(db: str, poll: float):  # pragma: no cover
+    import time
+    eng = Engine(open_store(db), worker_id="web-worker")
+    disp = Dispatcher(eng)
+    while True:
+        try:
+            n = eng.run_until_idle(500)
+            eng.tick()
+            disp.deliver()
+        except Exception as e:  # keep the web service up; the step's own error handling has already run
+            print(f"worker loop error: {e!r}", flush=True)
+            n = 0
+        if not n:
+            time.sleep(poll)
+
+
 def cmd_serve(args):  # pragma: no cover
     from .api import Api
-    Api(_engine(args), os.environ.get("DEVIL_FLOW_API_TOKEN"), insecure=args.insecure_dev).serve(args.host, args.port)
+    eng = _engine(args)
+    if args.with_worker:
+        import threading
+        threading.Thread(target=_worker_loop, args=(args.db, args.poll), daemon=True, name="worker").start()
+        print("worker running in the same process", flush=True)
+    Api(eng, os.environ.get("DEVIL_FLOW_API_TOKEN"), insecure=args.insecure_dev).serve(args.host, args.port)
 
 
 def cmd_bridge(args):  # pragma: no cover
@@ -279,9 +300,12 @@ def main(argv=None):
     sp.add_argument("name", nargs="?")
     sp.add_argument("value", nargs="?")
     sp = add("serve", cmd_serve, "run the HTTP API")
-    sp.add_argument("--host", default="127.0.0.1")
-    sp.add_argument("--port", type=int, default=8080)
+    sp.add_argument("--host", default=os.environ.get("HOST", "127.0.0.1"))
+    sp.add_argument("--port", type=int, default=int(os.environ.get("PORT", "8080")))
     sp.add_argument("--insecure-dev", action="store_true")
+    sp.add_argument("--with-worker", action="store_true",
+                    help="also run steps, approval timeouts and messages in this process (one small server)")
+    sp.add_argument("--poll", type=float, default=2.0)
     sp = add("bridge", cmd_bridge, "run the Tally bridge agent (on the client's PC)")
     sp.add_argument("--server", required=True)
     sp.add_argument("--tenant", required=True)

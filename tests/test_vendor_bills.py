@@ -1,6 +1,6 @@
 """End to end: the vendor-bills flow on the Reader's 50 synthetic test bills.
 
-Skipped unless the Reader demo is present (set DEVIL_READER_DIR, default /mnt/project-files/reader-demo)
+Skipped unless the Reader demo is present (reader/ in this repo, or DEVIL_READER_DIR)
 and Tesseract is installed.
 """
 import datetime as dt
@@ -16,7 +16,7 @@ from devil_flow.cli import file_trigger
 from devil_flow.security import sign
 
 HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-READER = os.environ.get("DEVIL_READER_DIR", "/mnt/project-files/reader-demo")
+READER = os.environ.get("DEVIL_READER_DIR", os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "reader"))
 BILLS = os.path.join(READER, "testset", "out")
 
 pytestmark = pytest.mark.skipif(

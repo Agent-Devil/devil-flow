@@ -1,13 +1,17 @@
 # On every push: build the same Docker image Render uses, start it, and run the live test against it.
 # The report is attached to the run (Actions > the run > Artifacts > live-report).
-name: build-and-live-test
+name: reader-live-test
 on:
   push:
+    paths: ["reader/**", ".github/workflows/reader-live-test.yml"]
   workflow_dispatch:
 jobs:
   test:
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: reader
     steps:
       - uses: actions/checkout@v4
       - name: Build image
@@ -30,4 +34,4 @@ jobs:
         if: always()
         with:
           name: live-report
-          path: live-results/
+          path: reader/live-results/

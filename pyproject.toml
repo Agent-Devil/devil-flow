@@ -1,7 +1,7 @@
 [project]
 name = "devil-flow"
 version = "0.1.0"
-description = "Workflow engine for Indian SME back offices: journal-first, approval gates, exactly-once side effects"
+description = "Devil.ai workflow engine for any business operation: journal-first, approval gates, exactly-once side effects"
 requires-python = ">=3.11"
 dependencies = ["cryptography>=42"]
 

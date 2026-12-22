@@ -1,0 +1,51 @@
+{
+  "flow": "lead_followup",
+  "name": "Website lead: dedupe, add to CRM, assign a call",
+  "description": "One case per enquiry from the website form. The same person enquiring twice goes to a person instead of creating a second CRM record. New leads are added to the CRM once, and a salesperson is asked to call.",
+  "case_key": "=trigger.lead_id",
+  "steps": {
+    "lead": {
+      "type": "core.set",
+      "params": {
+        "name": "=trim(trigger.name)",
+        "email": "=lower(trim(trigger.email))",
+        "phone": "=trim(coalesce(trigger.phone, ''))",
+        "source": "=coalesce(trigger.source, 'website')",
+        "message": "=coalesce(trigger.message, '')"
+      }
+    },
+    "dedupe": {
+      "type": "core.claim_keys",
+      "params": {"namespace": "lead", "keys": ["=lead.email", "=lead.phone"]}
+    },
+    "crm": {
+      "type": "http.post",
+      "retry": {"max_attempts": 5, "backoff_s": 10, "max_backoff_s": 600},
+      "params": {
+        "url": "=config.crm.contacts_url",
+        "auth_secret": "crm_token",
+        "json": {"name": "=lead.name", "email": "=lead.email", "phone": "=lead.phone",
+                 "source": "=lead.source", "note": "=lead.message"}
+      }
+    },
+    "call": {
+      "type": "human.task",
+      "params": {
+        "assignee": "=config.sales.owner",
+        "title": "Call {{ lead.name }} ({{ lead.phone }}) about: {{ lead.message }}",
+        "instructions": "Call within 2 hours, then enter the outcome.",
+        "data": "=lead"
+      }
+    },
+    "tell_team": {
+      "type": "notify.message",
+      "params": {"to": "=config.sales.channel", "text": "New lead {{ lead.name }} from {{ lead.source }}: {{ call.outcome }}"}
+    }
+  },
+  "edges": [
+    {"from": "lead", "to": "dedupe"},
+    {"from": "dedupe", "to": "crm"},
+    {"from": "crm", "to": "call"},
+    {"from": "call", "to": "tell_team"}
+  ]
+}
