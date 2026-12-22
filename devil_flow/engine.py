@@ -110,8 +110,10 @@ class Ctx:
     def output(self, step_id: str):
         return self.env.get(step_id)
 
-    def effect(self, name: str, fn: Callable[[str], dict]) -> dict:
-        return self.engine._effect(self, name, fn)
+    def effect(self, name: str, fn: Callable[[str], dict], resend_safe: bool = False) -> dict:
+        """Do an outside change once. resend_safe=True means the outside system ignores a repeat that carries
+        the same idempotency key, so after an unclear failure the call may simply be sent again."""
+        return self.engine._effect(self, name, fn, resend_safe)
 
     def secret(self, name: str) -> str:
         value = self.engine.secrets.get(self.tenant, name)
@@ -692,7 +694,7 @@ class Engine:
 
     # ------------------------------------------------------------------ side effects, exactly once
 
-    def _effect(self, ctx: Ctx, name: str, fn: Callable[[str], dict]) -> dict:
+    def _effect(self, ctx: Ctx, name: str, fn: Callable[[str], dict], resend_safe: bool = False) -> dict:
         key = hashlib.sha256(
             f"{ctx.tenant}|{ctx.case['flow_id']}|{ctx.case_key}|{ctx.step_id}|{name}".encode()).hexdigest()[:40]
         row = self.store.one("SELECT * FROM effects WHERE idem_key = ?", (key,))
@@ -701,6 +703,12 @@ class Engine:
             with self.store.tx():
                 self._append(ctx.case_id, "effect_reused", ctx.step_id, {"effect": name, "idem_key": key})
             return loads(row["result"])
+        if row and row["status"] == "intent" and resend_safe:
+            with self.store.tx():
+                self._append(ctx.case_id, "effect_resent", ctx.step_id, {"effect": name, "idem_key": key})
+            result = fn(key)
+            self._commit_effect(ctx, key, name, result or {}, reconciled=False)
+            return result or {}
         if row and row["status"] == "intent":
             result = st.reconcile(ctx, key, name) if st else None
             if result is None:

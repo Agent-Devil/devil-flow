@@ -43,7 +43,9 @@ def digits(phone: str) -> str:
 
 
 class WhatsAppCloud:
-    def __init__(self, token: str, phone_number_id: str, approval_template: str | None = None, language: str = "en"):
+    def __init__(self, token: str, phone_number_id: str, approval_template: str | None = None, language: str = "en",
+                 base_url: str | None = None):
+        self.base_url = (base_url or GRAPH).rstrip("/")  # config.whatsapp.api_base points this at the practice stand-in
         self.token = token
         self.phone_number_id = phone_number_id
         self.approval_template = approval_template
@@ -77,7 +79,7 @@ class WhatsAppCloud:
 
     def send(self, to: str, body: dict) -> dict:
         data = json.dumps(self.build(to, body)).encode()
-        req = urllib.request.Request(f"{GRAPH}/{self.phone_number_id}/messages", data=data, method="POST",
+        req = urllib.request.Request(f"{self.base_url}/{self.phone_number_id}/messages", data=data, method="POST",
                                      headers={"Authorization": f"Bearer {self.token}", "Content-Type": "application/json"})
         try:
             with urllib.request.urlopen(req, timeout=30) as resp:
@@ -150,7 +152,8 @@ class Dispatcher:
         token = engine.secrets.get(tenant, "whatsapp_token")
         if not token or not wa.get("phone_number_id"):
             raise RuntimeError(f"WhatsApp is not set up for tenant {tenant} (secret whatsapp_token, config.whatsapp.phone_number_id)")
-        return WhatsAppCloud(token, wa["phone_number_id"], wa.get("approval_template"), wa.get("language", "en"))
+        return WhatsAppCloud(token, wa["phone_number_id"], wa.get("approval_template"), wa.get("language", "en"),
+                             wa.get("api_base"))
 
     def deliver(self, limit: int = 100) -> dict:
         sent = failed = 0
