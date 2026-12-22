@@ -18,7 +18,8 @@ Everything here ran inside the project. Nothing was sent to any outside service.
 | `devil_reader/` | The Reader: `extract.py` (PDF text / OCR), `parse.py` (fields), `reader.py` (checks, human gate, fixed JSON), `tally.py` (Tally XML + CSV), `llm.py` (Claude engine, not run yet) |
 | `config/client.json` | The client profile: their GSTIN, vendor master (as it would come from Tally), Tally ledger names |
 | `evals/run_eval.py` | Runs the Reader on a test set and scores it (offline) |
-| `app/main.py`, `Dockerfile`, `render.yaml` | The Reader as a web service (upload a bill, get JSON + Tally XML), ready for Render |
+| `app/main.py`, `Dockerfile` | The Reader as a web service (upload a bill, get JSON + Tally XML). Hosting is set in the repo's root `render.yaml` (service `devil-reader`, root directory `reader/`) |
+| `../.github/workflows/reader-live-test.yml` | On every push that touches `reader/`, GitHub builds this Docker image, starts it and runs `evals/live_test.py` against it; the report is on the run page |
 | `evals/live_test.py` | Tests a **deployed** Reader over HTTP: accuracy, speed, cost, many-at-once, bad and oversized files |
 | `DEPLOY.md` | Step-by-step deploy on Render and how to run the live test |
 | `results/main-50/` | Results on the 50 bills: `eval_report.md`, `bills.csv`, `tally_import.xml`, one JSON per bill |
@@ -65,6 +66,7 @@ GSTIN unreadable and filled from the vendor master · photo OCR confidence under
 
 ```
 sudo apt install tesseract-ocr        # Mac: brew install tesseract
+cd reader                              # every command below runs from the reader/ folder
 pip install -r requirements-dev.txt
 python3 testset/generate.py testset/out            # rebuild the 50 bills (same seed = same bills)
 python3 testset/generate.py testset/fresh 4242     # any other number = a new set of 50
