@@ -83,6 +83,7 @@ so whole flows, approvals included, run end to end. The Claude stand-in counts k
 | [devil_flow/access.py](devil_flow/access.py) | People, roles, and sessions limited to one client |
 | [SECURITY.md](SECURITY.md) | What is protected, on which database, and what is not yet |
 | [devil_flow/cli.py](devil_flow/cli.py) | Command line |
+| [devil_flow/architect/](devil_flow/architect) | The Architect: a job in plain words becomes a checked draft flow, questions, or a list of what is missing. A person approves before it goes live ([docs/architect.md](docs/architect.md)) |
 
 ## How the engine works
 
@@ -233,7 +234,8 @@ For anything that changes another system, wrap the call: `ctx.effect("name", lam
 - **No visual editor** and no web dashboard yet; flows are JSON files and cases are seen through the CLI,
   API and audit report.
 - **No loops** inside a flow: start one case per item instead.
-- **AI planner** (process map → flow JSON) is not built yet. The validator and `dryrun` it will rely on are.
+- **The Architect's drafting is untested with real Claude** (no API key yet). The code around it is tested with a
+  stand-in; see [docs/architect.md](docs/architect.md).
 - **Leases are fixed**: a step that runs longer than its lease (`lease_s`) may be taken over; set
   `lease_s` on slow steps. There is no heartbeat yet.
 - Expressions are checked for syntax and for which steps they read, not yet for types.

@@ -63,6 +63,7 @@ CLIENT_TABLES = {
     "secrets": "SELECT, INSERT, UPDATE, DELETE",
     "business_keys": "SELECT, INSERT",
     "sandbox_payouts": "SELECT, INSERT",
+    "architect_proposals": "SELECT, INSERT, UPDATE",
     "users": "SELECT",  # only Users (access.py) changes people, after checking the role
 }
 
@@ -207,6 +208,14 @@ CREATE TABLE IF NOT EXISTS sandbox_payouts (
     payee      TEXT NOT NULL,
     amount     DOUBLE PRECISION NOT NULL,
     created_at DOUBLE PRECISION NOT NULL
+);
+CREATE TABLE IF NOT EXISTS architect_proposals (
+    proposal_id TEXT PRIMARY KEY,
+    tenant      TEXT NOT NULL,
+    status      TEXT NOT NULL,
+    body        TEXT NOT NULL,
+    created_at  DOUBLE PRECISION NOT NULL,
+    updated_at  DOUBLE PRECISION NOT NULL
 );
 """
 

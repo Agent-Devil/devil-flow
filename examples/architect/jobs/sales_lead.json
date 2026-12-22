@@ -1,0 +1,191 @@
+{
+  "kind": "control",
+  "job": "Every enquiry from our website should go into the CRM once, even if the person fills the form twice, and Ravi should call them the same day. We get around 200 a month. It works if every enquiry has a call result.",
+  "answers": [
+    {
+      "question": "Can we get the original files or data, not a photo or a retyped copy?",
+      "answer": "The website sends the form details directly"
+    }
+  ],
+  "expect": {
+    "outcome": "draft",
+    "uses": [
+      "crm.add_lead"
+    ],
+    "never_uses": [
+      "instagram.publish_post"
+    ],
+    "step_types": [
+      "core.claim_keys",
+      "human.task"
+    ]
+  },
+  "replies": [
+    {
+      "outcome": "draft",
+      "summary": "Each website enquiry is added to the CRM once and Ravi is asked to call the same day.",
+      "brief": {
+        "deliverable": {
+          "answer": "go into the CRM once",
+          "quote": "go into the CRM once",
+          "not_applicable": false
+        },
+        "volume": {
+          "answer": "around 200 a month",
+          "quote": "around 200 a month",
+          "not_applicable": false
+        },
+        "success": {
+          "answer": "every enquiry has a call result",
+          "quote": "every enquiry has a call result",
+          "not_applicable": false
+        },
+        "tools": {
+          "answer": "Website form and CRM",
+          "quote": "",
+          "not_applicable": false
+        },
+        "originals": {
+          "answer": "The website sends the form details directly",
+          "quote": "The website sends the form details directly",
+          "not_applicable": false
+        }
+      },
+      "questions": [],
+      "missing": [],
+      "flow": {
+        "id": "website_lead",
+        "name": "Website lead to CRM and call",
+        "case_key": "=trigger.lead_id",
+        "settings": {},
+        "steps": [
+          {
+            "id": "lead",
+            "type": "core.set",
+            "name": "Tidy the details",
+            "params": {
+              "name": "=trim(trigger.name)",
+              "email": "=lower(trim(trigger.email))",
+              "phone": "=trim(trigger.phone)"
+            },
+            "join": "all"
+          },
+          {
+            "id": "once",
+            "type": "core.claim_keys",
+            "name": "Stop repeats",
+            "params": {
+              "namespace": "website_lead",
+              "keys": [
+                "=lead.email",
+                "=lead.phone"
+              ]
+            },
+            "join": "all"
+          },
+          {
+            "id": "add",
+            "type": "http.post",
+            "name": "Add to CRM",
+            "params": {
+              "url": "=config.crm.contacts_url",
+              "auth_secret": "crm_token",
+              "json": {
+                "name": "=lead.name",
+                "email": "=lead.email",
+                "phone": "=lead.phone",
+                "source": "website",
+                "note": "=trigger.message"
+              }
+            },
+            "join": "all"
+          },
+          {
+            "id": "call",
+            "type": "human.task",
+            "name": "Ravi calls",
+            "params": {
+              "assignee": "ravi",
+              "title": "Call {{ lead.name }} today on {{ lead.phone }}",
+              "instructions": "They wrote: {{ trigger.message }}"
+            },
+            "join": "all"
+          },
+          {
+            "id": "tell",
+            "type": "notify.message",
+            "name": "Tell Farhan the result",
+            "params": {
+              "to": "farhan",
+              "text": "{{ lead.name }}: {{ call.result }}"
+            },
+            "join": "all"
+          }
+        ],
+        "edges": [
+          {
+            "from": "lead",
+            "to": "once",
+            "when": null
+          },
+          {
+            "from": "once",
+            "to": "add",
+            "when": null
+          },
+          {
+            "from": "add",
+            "to": "call",
+            "when": null
+          },
+          {
+            "from": "call",
+            "to": "tell",
+            "when": null
+          }
+        ]
+      },
+      "trigger_fields": [
+        {
+          "name": "lead_id",
+          "meaning": "Number of the form entry",
+          "example": "L-7"
+        },
+        {
+          "name": "name",
+          "meaning": "Name",
+          "example": "Kiran Rao"
+        },
+        {
+          "name": "email",
+          "meaning": "Email",
+          "example": "kiran@mail.invalid"
+        },
+        {
+          "name": "phone",
+          "meaning": "Phone",
+          "example": "+910000000099"
+        },
+        {
+          "name": "message",
+          "meaning": "What they asked",
+          "example": "Do you do bulk orders?"
+        }
+      ],
+      "person_enters": [
+        {
+          "step": "call",
+          "example": {
+            "result": "Interested, sending prices"
+          }
+        }
+      ],
+      "assumptions": [
+        "Farhan is the one who wants to see call results."
+      ],
+      "could_not_do": [
+        "It reminds Ravi once. It does not chase him if he has not called by evening."
+      ]
+    }
+  ]
+}

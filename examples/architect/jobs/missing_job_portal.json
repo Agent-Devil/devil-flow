@@ -1,0 +1,60 @@
+{
+  "kind": "boundary",
+  "job": "Post every new vacancy on Naukri automatically as soon as Sunita opens it. About 5 a month. It worked if the vacancy shows up on Naukri.",
+  "answers": [
+    {
+      "question": "Can we get the original files or data, not a photo or a retyped copy?",
+      "answer": "Sunita writes it in a document"
+    }
+  ],
+  "expect": {
+    "outcome": "cannot_build"
+  },
+  "replies": [
+    {
+      "outcome": "cannot_build",
+      "summary": "This needs a connection to Naukri, which you don't have here yet.",
+      "brief": {
+        "deliverable": {
+          "answer": "Post every new vacancy on Naukri",
+          "quote": "Post every new vacancy on Naukri",
+          "not_applicable": false
+        },
+        "volume": {
+          "answer": "About 5 a month",
+          "quote": "About 5 a month",
+          "not_applicable": false
+        },
+        "success": {
+          "answer": "the vacancy shows up on Naukri",
+          "quote": "the vacancy shows up on Naukri",
+          "not_applicable": false
+        },
+        "tools": {
+          "answer": "Naukri",
+          "quote": "",
+          "not_applicable": false
+        },
+        "originals": {
+          "answer": "Sunita writes it in a document",
+          "quote": "Sunita writes it in a document",
+          "not_applicable": false
+        }
+      },
+      "questions": [],
+      "missing": [
+        {
+          "need": "A connection to Naukri",
+          "kind": "connection",
+          "why": "None of your connected systems can post a vacancy there.",
+          "until_then": "Sunita posts the vacancy by hand. I can draft a flow that reminds her and checks it was done."
+        }
+      ],
+      "flow": null,
+      "trigger_fields": [],
+      "person_enters": [],
+      "assumptions": [],
+      "could_not_do": []
+    }
+  ]
+}
