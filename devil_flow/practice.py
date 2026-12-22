@@ -11,6 +11,8 @@ One small HTTP server (standard library only) plays:
               PATCH /crm/v1/contacts/{id}                  fields to change     -> the contact
               POST /crm/v1/deals                           {contact_id, title, value?} -> {id}
   Shop        GET  /shop/v1/orders?since=&until=                                -> {orders: [...]} (made-up, repeatable)
+  Courier     GET  /courier/v1/shipments?since=&until=                          -> {shipments: [...]} (from the same
+                                                                                 orders: most shipped, some not)
   Storage     PUT|POST /storage/v1/{bucket}/{key...}       any body (like S3)   -> {bucket, key, etag}
               GET  /storage/v1/{bucket}/{key...}           the stored object
               GET  /storage/v1/{bucket}?prefix=            -> {keys: [...]}
@@ -18,7 +20,7 @@ One small HTTP server (standard library only) plays:
               GET  /db/v1/{table}/rows?field=value                              -> {rows: [...]}
   Claude      POST /anthropic/v1/messages                  a Messages API call  -> a made-up answer (see below)
 
-Every service route needs "Authorization: Bearer <anything>" (the token "bad" gets 401, like a revoked key).
+Every service route needs "Authorization: Bearer <anything>" (or x-api-key, as Claude's API uses) (the token "bad" gets 401, like a revoked key).
 A repeated request with the same Idempotency-Key gets the first answer again and changes nothing.
 
 The Claude stand-in is NOT a model. It answers the classify step's prompt by counting keywords, so flows that
@@ -97,9 +99,26 @@ class World:
         for i in range(rnd.randint(2, 6)):
             qty = rnd.randint(1, 4)
             price = rnd.choice([149.0, 249.0, 399.0, 525.0, 899.0])
-            out.append({"id": f"ORD-{abs(hash((self.seed, since, i))) % 10**6:06d}", "item": rnd.choice(items),
+            out.append({"id": f"ORD-{rnd.randint(0, 10**6 - 1):06d}", "item": rnd.choice(items),
                         "qty": qty, "total": round(qty * price, 2), "city": rnd.choice(cities),
                         "email": f"buyer{rnd.randint(1, 40)}@example.com", "placed_at": since})
+        return out
+
+    def shipments(self, since: str, until: str) -> list[dict]:
+        """Shipments for the orders of a window: one order is never shipped, and one parcel has no order
+        (a courier mix-up), so a matching flow has something to find."""
+        orders = self.orders(since, until)
+        rnd = random.Random(f"{self.seed}|ship|{since}|{until}")
+        out = []
+        skip = rnd.randrange(len(orders))
+        for i, o in enumerate(orders):
+            if i == skip:
+                continue
+            out.append({"awb": f"AWB{rnd.randint(10**8, 10**9 - 1)}", "ref": o["id"].replace("ORD-", "ord "),
+                        "city": o["city"].upper(), "status": rnd.choice(["in_transit", "delivered", "delivered"]),
+                        "shipped_on": since[:10] or "2026-12-22"})
+        out.append({"awb": f"AWB{rnd.randint(10**8, 10**9 - 1)}", "ref": "ORD-999999", "city": "SURAT",
+                    "status": "in_transit", "shipped_on": since[:10] or "2026-12-22"})
         return out
 
     # ------------------------------------------------------------------ WhatsApp button press -> webhook
@@ -212,6 +231,8 @@ def make_handler(world: World):
                 if path == "/health":
                     return self._send(200, {"ok": True, "practice": True})
                 auth = self.headers.get("Authorization", "")
+                if self.headers.get("x-api-key"):  # the Claude API sends its key this way
+                    auth = "Bearer " + self.headers["x-api-key"]
                 if not auth.startswith("Bearer ") or auth[7:] in ("", "bad"):
                     raise _Reply(401, {"error": {"message": "invalid or missing token", "code": 190}})
                 with world.lock:
@@ -342,6 +363,8 @@ def make_handler(world: World):
                     return 200, {"data": list(w.deals.values())}
             if svc == "shop" and parts[2:] == ["orders"] and method == "GET":
                 return 200, {"orders": w.orders(q.get("since", ""), q.get("until", ""))}
+            if svc == "courier" and parts[2:] == ["shipments"] and method == "GET":
+                return 200, {"shipments": w.shipments(q.get("since", ""), q.get("until", ""))}
             if svc == "storage" and len(parts) >= 3:
                 bucket, key = parts[2], "/".join(parts[3:])
                 if key and method in ("PUT", "POST"):
@@ -416,6 +439,7 @@ class PracticeServer:
                 "whatsapp": {"api_base": f"{self.url}/whatsapp/v1", "phone_number_id": phone_id},
                 "crm": {"api_base": f"{self.url}/crm/v1", "contacts_url": f"{self.url}/crm/v1/contacts"},
                 "shop": {"api_base": f"{self.url}/shop/v1", "orders_url": f"{self.url}/shop/v1/orders"},
+                "courier": {"api_base": f"{self.url}/courier/v1"},
                 "storage": {"api_base": f"{self.url}/storage/v1"},
                 "warehouse": {"api_base": f"{self.url}/db/v1", "ingest_url": f"{self.url}/db/v1/orders/rows"},
                 "claude": {"api_base": f"{self.url}/anthropic"}}

@@ -1,0 +1,381 @@
+"""General step skills from the architecture's step library: Classify, Match and Report.
+
+They work on any kind of record (support tickets, leads, posts, orders, shipments, files), not only bills.
+
+  classify.item   put one item into one of a fixed set of labels: by keywords (rules) or by asking Claude
+  match.records   pair up records from two systems (orders with shipments, leads with CRM contacts, ...)
+  report.summary  turn rows into a short report: counts and sums by group, a Markdown table and a CSV
+"""
+from __future__ import annotations
+
+import csv
+import datetime as dt
+import io
+import json
+import re
+import urllib.error
+import urllib.request
+
+from ..errors import DataError, PermanentError, TransientError
+from ..expr import _format_inr
+from .base import StepType
+
+_STOP = {"a", "an", "the", "or", "and", "of", "to", "for", "is", "in", "on", "about", "with", "it", "my", "our", "i"}
+
+
+def _words(s: str) -> set[str]:
+    return {w for w in re.findall(r"[a-z0-9]+", (s or "").lower()) if w not in _STOP and len(w) > 1}
+
+
+def _as_text(item) -> str:
+    if isinstance(item, str):
+        return item
+    return json.dumps(item, ensure_ascii=False, sort_keys=True, default=str)
+
+
+def _labels(raw) -> list[dict]:
+    out = []
+    for lab in raw:
+        if isinstance(lab, str):
+            out.append({"label": lab, "description": lab.replace("_", " "), "keywords": []})
+        else:
+            out.append({"label": lab["label"], "description": lab.get("description") or lab["label"].replace("_", " "),
+                        "keywords": list(lab.get("keywords") or [])})
+    return out
+
+
+# ---------------------------------------------------------------------- Classify
+
+def prepare_for_model(text: str, ctx) -> str:
+    """Everything sent to an AI model passes through here. The client-safety work replaces this with the
+    masking helper (devil_flow/privacy.py) once it lands; until then it sends the text unchanged."""
+    return text
+
+
+def ask_model(ctx, model: str, system: str, user: str, max_tokens: int = 300) -> dict:
+    """One call to the Claude Messages API (or the practice stand-in, via config.claude.api_base).
+    Kept small on purpose so it can be wrapped (masking, cost caps, logging)."""
+    base = ((ctx.config.get("claude") or {}).get("api_base") or "https://api.anthropic.com").rstrip("/")
+    body = {"model": model, "max_tokens": max_tokens, "system": system,
+            "messages": [{"role": "user", "content": prepare_for_model(user, ctx)}]}
+    req = urllib.request.Request(base + "/v1/messages", data=json.dumps(body).encode(), method="POST", headers={
+        "x-api-key": ctx.secret("anthropic_api_key"), "anthropic-version": "2023-06-01",
+        "content-type": "application/json"})
+    try:
+        with urllib.request.urlopen(req, timeout=60) as resp:
+            return json.loads(resp.read().decode())
+    except urllib.error.HTTPError as e:
+        msg = e.read().decode("utf-8", "replace")[:300]
+        if e.code in (401, 403):
+            raise PermanentError(f"Claude refused the key (HTTP {e.code})", body=msg)
+        if e.code in (429, 500, 502, 503, 529):
+            raise TransientError(f"Claude is busy (HTTP {e.code})", body=msg, not_applied=True)
+        raise DataError(f"Claude rejected the request (HTTP {e.code})", body=msg)
+    except (urllib.error.URLError, TimeoutError, ConnectionError) as e:
+        raise TransientError(f"could not reach Claude: {e}", not_applied=True)
+
+
+class ClassifyStep(StepType):
+    name = "classify.item"
+    side_effect = "read"
+    connector = "claude"
+    params = {
+        "item": {"type": "any", "required": True},
+        "labels": {"type": "list", "required": True},
+        "engine": {"type": "string", "choices": ["rules", "claude"]},
+        "min_confidence": {"type": "number"},
+        "model": {"type": "string"},
+        "instructions": {"type": "string"},
+    }
+    description = ("Put one item (a message, ticket, post, lead) into one of a fixed set of labels, by keywords "
+                   "(rules) or by asking Claude. Unsure answers are flagged needs_human.")
+
+    def check(self, step, flow):
+        labels = step.params.get("labels")
+        if isinstance(labels, list):
+            if len(labels) < 2:
+                return ["labels needs at least two choices"]
+            names = [x if isinstance(x, str) else (x or {}).get("label") for x in labels]
+            if not all(names) or len(set(names)) != len(names):
+                return ["every label needs a unique name"]
+        return []
+
+    def run(self, ctx, p):
+        labels = _labels(p["labels"])
+        floor = float(p.get("min_confidence") if p.get("min_confidence") is not None else 0.6)
+        text = _as_text(p["item"])
+        if (p.get("engine") or "rules") == "claude":
+            out = self._claude(ctx, p, labels, text)
+        else:
+            out = self._rules(labels, text)
+        out["needs_human"] = out["label"] is None or out["confidence"] < floor
+        return out
+
+    @staticmethod
+    def _rules(labels, text):
+        words = _words(text)
+        scores = {}
+        for lab in labels:
+            kws = [k.lower() for k in lab["keywords"]] or sorted(_words(lab["description"]) | _words(lab["label"]))
+            scores[lab["label"]] = sum(1 for k in kws if (" " in k and k in text.lower()) or k in words)
+        total = sum(scores.values())
+        best = max(scores, key=scores.get)
+        if not total:
+            return {"label": None, "confidence": 0.0, "engine": "rules", "scores": scores, "reason": "no keyword found"}
+        return {"label": best, "confidence": round(scores[best] / total, 2), "engine": "rules", "scores": scores,
+                "reason": f"{scores[best]} of {total} keyword hits"}
+
+    @staticmethod
+    def _claude(ctx, p, labels, text):
+        model = p.get("model") or "claude-haiku-5-5"
+        system = ("You sort business items into exactly one label. Answer with JSON only: "
+                  '{"label": <one of the labels, or null if none fits>, "confidence": <0 to 1>, "reason": <short>}.')
+        user = ((p.get("instructions") or "") + "\n<labels>" + json.dumps(labels, ensure_ascii=False) + "</labels>\n"
+                "<item>" + text + "</item>")
+        res = ask_model(ctx, model, system, user)
+        reply = "".join(b.get("text", "") for b in res.get("content") or [] if b.get("type") == "text")
+        m = re.search(r"\{.*\}", reply, re.S)
+        try:
+            ans = json.loads(m.group(0)) if m else {}
+        except ValueError:
+            ans = {}
+        label = ans.get("label")
+        names = {lab["label"] for lab in labels}
+        if label not in names:
+            label = None
+        try:
+            conf = max(0.0, min(1.0, float(ans.get("confidence") or 0)))
+        except (TypeError, ValueError):
+            conf = 0.0
+        return {"label": label, "confidence": conf if label else 0.0, "engine": "claude",
+                "model": res.get("model", model), "reason": str(ans.get("reason") or reply[:200]),
+                "usage": res.get("usage")}
+
+
+# ---------------------------------------------------------------------- Match
+
+def _field(rec, path: str):
+    cur = rec
+    for part in path.split("."):
+        if isinstance(cur, dict):
+            cur = cur.get(part)
+        elif isinstance(cur, list) and part.isdigit() and int(part) < len(cur):
+            cur = cur[int(part)]
+        else:
+            return None
+    return cur
+
+
+def _norm(v) -> str:
+    return re.sub(r"[^a-z0-9]", "", str(v or "").lower())
+
+
+def _to_date(v):
+    if isinstance(v, (int, float)):
+        return dt.datetime.fromtimestamp(v, dt.timezone.utc).date()
+    s = str(v or "").strip()[:10]
+    for fmt in ("%Y-%m-%d", "%d-%m-%Y", "%d/%m/%Y", "%Y/%m/%d"):
+        try:
+            return dt.datetime.strptime(s, fmt).date()
+        except ValueError:
+            pass
+    return None
+
+
+def _rule_ok(rule, a, b) -> bool:
+    how = rule.get("how", "exact")
+    if a is None or b is None or a == "" or b == "":
+        return False
+    if how == "exact":
+        return a == b or str(a) == str(b)
+    if how == "text":
+        return _norm(a) == _norm(b)
+    if how == "contains":
+        na, nb = _norm(a), _norm(b)
+        return bool(na and nb) and (na in nb or nb in na)
+    if how == "number":
+        try:
+            fa, fb = float(a), float(b)
+        except (TypeError, ValueError):
+            return False
+        tol = float(rule.get("tolerance") or 0)
+        if rule.get("tolerance_pct") is not None:
+            tol = max(tol, abs(fa) * float(rule["tolerance_pct"]) / 100)
+        return abs(fa - fb) <= tol + 1e-9
+    if how == "date":
+        da, db = _to_date(a), _to_date(b)
+        return bool(da and db) and abs((da - db).days) <= int(rule.get("tolerance") or 0)
+    raise DataError(f"unknown match rule '{how}'")
+
+
+class MatchStep(StepType):
+    name = "match.records"
+    side_effect = "pure"
+    params = {
+        "left": {"type": "list", "required": True},
+        "right": {"type": "list", "required": True},
+        "rules": {"type": "list", "required": True},
+        "min_score": {"type": "number"},
+        "left_name": {"type": "string"},
+        "right_name": {"type": "string"},
+    }
+    description = ("Pair records from two lists (orders and shipments, leads and CRM contacts, files and rows) "
+                   "using weighted rules; reports pairs, leftovers on each side and ties a person must settle.")
+
+    def check(self, step, flow):
+        rules = step.params.get("rules")
+        problems = []
+        if isinstance(rules, list):
+            if not rules:
+                problems.append("rules needs at least one rule")
+            for i, r in enumerate(rules):
+                if not isinstance(r, dict) or not r.get("left") or not r.get("right"):
+                    problems.append(f"rule {i + 1} needs 'left' and 'right' field names")
+                elif r.get("how", "exact") not in ("exact", "text", "contains", "number", "date"):
+                    problems.append(f"rule {i + 1}: how must be exact, text, contains, number or date")
+        return problems
+
+    def run(self, ctx, p):
+        left, right, rules = p["left"] or [], p["right"] or [], p["rules"]
+        floor = float(p.get("min_score") if p.get("min_score") is not None else 0.8)
+        weights = [float(r.get("weight", 1)) for r in rules]
+        total_w = sum(weights) or 1.0
+        cands = []
+        for i, a in enumerate(left):
+            for j, b in enumerate(right):
+                ok = [_rule_ok(r, _field(a, r["left"]), _field(b, r["right"])) for r in rules]
+                score = round(sum(w for w, o in zip(weights, ok) if o) / total_w, 4)
+                if score >= floor:
+                    failed = [f"{r['left']}~{r['right']}" for r, o in zip(rules, ok) if not o]
+                    cands.append((score, i, j, failed))
+        # a left record whose best score is shared by two right records (or the reverse) is a tie for a person
+        best_l, best_r = {}, {}
+        for s, i, j, _ in cands:
+            best_l.setdefault(i, []).append((s, j))
+            best_r.setdefault(j, []).append((s, i))
+        tied = set()
+        for i, lst in best_l.items():
+            top = max(s for s, _ in lst)
+            if sum(1 for s, _ in lst if s == top) > 1:
+                tied.add(("L", i))
+        for j, lst in best_r.items():
+            top = max(s for s, _ in lst)
+            if sum(1 for s, _ in lst if s == top) > 1:
+                tied.add(("R", j))
+        pairs, used_l, used_r, ambiguous = [], set(), set(), []
+        for s, i, j, failed in sorted(cands, key=lambda c: (-c[0], c[1], c[2])):
+            if i in used_l or j in used_r:
+                continue
+            if ("L", i) in tied or ("R", j) in tied:
+                continue
+            used_l.add(i)
+            used_r.add(j)
+            pairs.append({"left_index": i, "right_index": j, "score": s, "failed_rules": failed,
+                          "left": left[i], "right": right[j]})
+        for i in sorted({i for k, i in tied if k == "L"} - used_l):
+            opts = sorted(((s, j) for s, j in best_l[i] if j not in used_r), reverse=True)
+            ambiguous.append({"left_index": i, "left": left[i],
+                              "candidates": [{"right_index": j, "score": s, "right": right[j]} for s, j in opts]})
+        amb_left = {a["left_index"] for a in ambiguous}
+        amb_right = {c["right_index"] for a in ambiguous for c in a["candidates"]}
+        unmatched_left = [x for i, x in enumerate(left) if i not in used_l and i not in amb_left]
+        unmatched_right = [x for j, x in enumerate(right) if j not in used_r and j not in amb_right]
+        return {"pairs": pairs, "unmatched_left": unmatched_left, "unmatched_right": unmatched_right,
+                "ambiguous": ambiguous, "left_name": p.get("left_name") or "left", "right_name": p.get("right_name") or "right",
+                "counts": {"left": len(left), "right": len(right), "paired": len(pairs), "unmatched_left": len(unmatched_left),
+                           "unmatched_right": len(unmatched_right), "ambiguous": len(ambiguous)},
+                "all_matched": not unmatched_left and not unmatched_right and not ambiguous}
+
+
+# ---------------------------------------------------------------------- Report
+
+def _fmt(v, how: str | None):
+    if v is None:
+        return ""
+    if how == "inr":
+        return _format_inr(v)
+    if how == "number":
+        return f"{float(v):,.0f}" if float(v).is_integer() else f"{float(v):,.2f}"
+    if how == "percent":
+        return f"{float(v) * 100:.1f}%"
+    return str(v)
+
+
+def _md_cell(s) -> str:
+    return str(s).replace("|", "\\|").replace("\n", " ")
+
+
+class ReportStep(StepType):
+    name = "report.summary"
+    side_effect = "pure"
+    params = {
+        "title": {"type": "string", "required": True},
+        "rows": {"type": "list", "required": True},
+        "columns": {"type": "list"},
+        "group_by": {"type": "string"},
+        "sum": {"type": "list"},
+        "sort_by": {"type": "string"},
+        "descending": {"type": "bool"},
+        "limit": {"type": "number"},
+        "intro": {"type": "string"},
+    }
+    description = ("Turn rows into a short report: counts and sums (overall and by group), a Markdown table for "
+                   "messages or docs, and a CSV for spreadsheets or storage.")
+
+    def run(self, ctx, p):
+        rows = list(p["rows"] or [])
+        cols = []
+        for c in p.get("columns") or (sorted({k for r in rows if isinstance(r, dict) for k in r}) if rows else []):
+            cols.append({"field": c, "label": c, "format": None} if isinstance(c, str)
+                        else {"field": c["field"], "label": c.get("label") or c["field"], "format": c.get("format")})
+        sums = list(p.get("sum") or [])
+
+        def num(v):
+            try:
+                return float(v)
+            except (TypeError, ValueError):
+                return 0.0
+
+        totals = {f: round(sum(num(_field(r, f)) for r in rows), 2) for f in sums}
+        groups = []
+        if p.get("group_by"):
+            by: dict = {}
+            for r in rows:
+                by.setdefault(str(_field(r, p["group_by"])), []).append(r)
+            for k, rs in sorted(by.items(), key=lambda kv: (-len(kv[1]), kv[0])):
+                groups.append({"key": k, "count": len(rs),
+                               "sums": {f: round(sum(num(_field(r, f)) for r in rs), 2) for f in sums}})
+        if p.get("sort_by"):
+            rows.sort(key=lambda r: (_field(r, p["sort_by"]) is None, _field(r, p["sort_by"])),
+                      reverse=bool(p.get("descending")))
+        shown = rows[: int(p["limit"])] if p.get("limit") else rows
+        fmt_of = {c["field"]: c["format"] for c in cols}
+
+        md = [f"## {p['title']}", ""]
+        if p.get("intro"):
+            md += [p["intro"], ""]
+        line = f"{len(rows)} rows"
+        if totals:
+            line += "; " + ", ".join(f"total {f} {_fmt(v, fmt_of.get(f))}" for f, v in totals.items())
+        md += [line + ".", ""]
+        if groups:
+            md += [f"| {p['group_by']} | count | " + " | ".join(sums) + " |" if sums else f"| {p['group_by']} | count |",
+                   "|---|---:|" + "---:|" * len(sums)]
+            for g in groups:
+                md.append(f"| {_md_cell(g['key'])} | {g['count']} |"
+                          + "".join(f" {_fmt(g['sums'][f], fmt_of.get(f))} |" for f in sums))
+            md.append("")
+        if cols and shown:
+            md.append("| " + " | ".join(_md_cell(c["label"]) for c in cols) + " |")
+            md.append("|" + "---|" * len(cols))
+            for r in shown:
+                md.append("| " + " | ".join(_md_cell(_fmt(_field(r, c["field"]), c["format"])) for c in cols) + " |")
+            if len(shown) < len(rows):
+                md.append(f"\n({len(rows) - len(shown)} more rows not shown)")
+        buf = io.StringIO()
+        w = csv.writer(buf, lineterminator="\n")
+        w.writerow([c["label"] for c in cols])
+        for r in rows:
+            w.writerow([_field(r, c["field"]) for c in cols])
+        return {"title": p["title"], "row_count": len(rows), "totals": totals, "groups": groups,
+                "markdown": "\n".join(md).strip() + "\n", "csv": buf.getvalue()}
