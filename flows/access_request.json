@@ -1,0 +1,70 @@
+{
+  "flow": "access_request",
+  "name": "IT access: pick the right AWS group, get approval, grant once",
+  "description": "One case per request for access to the company's AWS servers. The group comes from an earlier fix for the same role and system, or from the client's own list. A role that isn't on the list stops for a person. The system's owner approves every grant, saved fix or not.",
+  "case_key": "=trigger.request_id",
+  "steps": {
+    "recall": {
+      "type": "learn.recall",
+      "params": {
+        "skill": "access_group",
+        "about": {"role": "=trigger.role", "system": "=trigger.system"},
+        "for": "pick"
+      }
+    },
+    "pick": {
+      "type": "core.set",
+      "params": {"group": "=get(config.access.groups, lower(trigger.role))"}
+    },
+    "person": {
+      "type": "human.task",
+      "params": {
+        "assignee": "=config.access.it_lead",
+        "title": "Which AWS group fits a {{ trigger.role }} who needs {{ trigger.system }}?",
+        "data": {"request": "=trigger", "similar_fixes": "=recall.hints"}
+      }
+    },
+    "remember": {
+      "type": "learn.remember",
+      "params": {"recall": "recall", "from": "person", "answer": {"group": "=person.group"}, "why": "=person.why"}
+    },
+    "choice": {
+      "type": "core.set",
+      "join": "any",
+      "params": {"group": "=coalesce(recall.answer.group, person.group, pick.group)"}
+    },
+    "gate": {
+      "type": "approval.gate",
+      "params": {
+        "amount": 0,
+        "message": "Give {{ trigger.person }} access to {{ trigger.system }} as {{ choice.group }}?",
+        "facts": {"person": "=trigger.person", "role": "=trigger.role", "system": "=trigger.system", "group": "=choice.group"},
+        "maker": "=trigger.requested_by",
+        "policy": {"bands": [{"up_to": null, "approvers": ["system_owner"], "quorum": 1}]}
+      }
+    },
+    "grant": {
+      "type": "http.post",
+      "params": {
+        "url": "=config.access.grant_url",
+        "auth_secret": "aws_access_token",
+        "json": {"person": "=trigger.person", "group": "=choice.group"}
+      }
+    },
+    "tell_rejected": {
+      "type": "notify.message",
+      "params": {"to": "=trigger.requested_by", "text": "Access to {{ trigger.system }} for {{ trigger.person }} was not approved: {{ gate.note }}"}
+    }
+  },
+  "edges": [
+    {"from": "recall", "to": "choice", "when": "=recall.found"},
+    {"from": "recall", "to": "pick", "when": "=not recall.found"},
+    {"from": "pick", "to": "choice", "when": "=pick.group != null"},
+    {"from": "pick", "to": "person", "when": "=pick.group == null"},
+    {"from": "person", "to": "remember"},
+    {"from": "remember", "to": "choice"},
+    {"from": "choice", "to": "gate"},
+    {"from": "gate", "to": "grant", "when": "=gate.approved"},
+    {"from": "gate", "to": "tell_rejected", "when": "=not gate.approved"}
+  ]
+}

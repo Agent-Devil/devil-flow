@@ -10,40 +10,17 @@ This module does not check who is logged in. The screen or API that calls it mus
 """
 from __future__ import annotations
 
+import os
 import uuid
 from dataclasses import dataclass
 
 from ..engine import Clock
 from ..store import Store, dumps, loads
 from .diagnoser import Diagnoser, architect_brief
-from .guard import clean, name_remover, remove_secrets
+from .guard import clean, name_parts, name_remover, remove_secrets
 from .interviewer import Interview
 from .llm import Model
 from .mapper import Mapper, graph
-
-# Each table holds client data, so each row carries its tenant.
-TABLES = """
-CREATE TABLE IF NOT EXISTS discovery_docs (
-    tenant TEXT NOT NULL, kind TEXT NOT NULL, doc_id TEXT NOT NULL, version INTEGER NOT NULL,
-    doc TEXT NOT NULL, created_at DOUBLE PRECISION NOT NULL,
-    PRIMARY KEY (tenant, kind, doc_id, version)
-);
-CREATE TABLE IF NOT EXISTS discovery_interviews (
-    tenant TEXT NOT NULL, session_id TEXT NOT NULL, person_id TEXT NOT NULL, status TEXT NOT NULL,
-    state TEXT NOT NULL, setup TEXT NOT NULL, record TEXT, turn INTEGER NOT NULL,
-    started_at DOUBLE PRECISION NOT NULL,
-    updated_at DOUBLE PRECISION NOT NULL,
-    PRIMARY KEY (tenant, session_id)
-);
-CREATE TABLE IF NOT EXISTS discovery_things (
-    tenant TEXT NOT NULL, map_version INTEGER NOT NULL, thing_id TEXT NOT NULL, kind TEXT NOT NULL, name TEXT NOT NULL,
-    PRIMARY KEY (tenant, map_version, thing_id)
-);
-CREATE TABLE IF NOT EXISTS discovery_links (
-    tenant TEXT NOT NULL, map_version INTEGER NOT NULL, from_id TEXT NOT NULL, to_id TEXT NOT NULL, kind TEXT NOT NULL,
-    PRIMARY KEY (tenant, map_version, from_id, to_id, kind)
-)
-"""
 
 
 class NotAllowed(Exception):
@@ -65,10 +42,7 @@ class Viewer:
 
 class Discovery:
     def __init__(self, store: Store, tenant: str, model: Model, clock: Clock | None = None):
-        self.store, self.tenant, self.model, self.clock = store, tenant, model, clock or Clock()
-        with store.tx():
-            for stmt in TABLES.split(";"):
-                store.run(stmt if store.kind == "postgres" else stmt.replace("DOUBLE PRECISION", "REAL"))
+        self.store, self.tenant, self.model, self.clock = store.scoped(tenant), tenant, model, clock or Clock()
 
     # ---------------------------------------------------------------- storage
 
@@ -116,7 +90,8 @@ class Discovery:
             raise LookupError(f"no such person: {person_id}")
         setup = {"company": info["company"], "person": person, "minutes": minutes, "max_answers": max_answers,
                  "known_map": self._known(person["department"]), "open_gaps": self._open_gaps(person)}
-        talk = Interview(self.model, setup)
+        setup["stand_in_key"] = os.urandom(4).hex()
+        talk = Interview(self._ai(setup), setup)
         opening = talk.start()
         session = f"int_{uuid.uuid4().hex[:12]}"
         with self.store.tx():
@@ -153,7 +128,8 @@ class Discovery:
     def answer(self, session: str, text: str) -> str:
         """One message from the person in, the next message to them out."""
         row = self._interview(session)
-        talk = Interview.load(self.model, loads(row["setup"]), loads(row["state"]))
+        setup = loads(row["setup"])
+        talk = Interview.load(self._ai(setup), setup, loads(row["state"]))
         said = talk.reply(text)  # may take a while, so it runs outside the transaction
         with self.store.tx():
             n = self.store.run("UPDATE discovery_interviews SET state = ?, status = ?, turn = turn + 1, updated_at = ? "
@@ -170,7 +146,8 @@ class Discovery:
         row = self._interview(session)
         if row["record"]:
             return loads(row["record"])
-        record = Interview.load(self.model, loads(row["setup"]), loads(row["state"])).record()
+        setup = loads(row["setup"])
+        record = Interview.load(self._ai(setup), setup, loads(row["state"])).record()
         with self.store.tx():
             self.store.run("UPDATE discovery_interviews SET record = ?, updated_at = ? WHERE tenant = ? AND session_id = ?",
                            (dumps(record), self.clock.now(), self.tenant, session))
@@ -186,7 +163,7 @@ class Discovery:
             raise LookupError("no finished interviews to map")
         sessions = [{"id": r["session_id"], "department": loads(r["setup"])["person"]["department"],
                      "record": loads(r["record"])} for r in rows]
-        company_map = Mapper(self.model, self._settled()).build(sessions)
+        company_map = Mapper(self._ai(), self._settled()).build(sessions)
         with self.store.tx():
             version = self._put("map", company_map)
             things, links = graph(company_map)
@@ -223,7 +200,7 @@ class Discovery:
     # ---------------------------------------------------------------- 3. the problem list
 
     def diagnose(self) -> dict:
-        found = Diagnoser(self.model).diagnose(self._need("map"), self._need("company")["hourly_cost"])
+        found = Diagnoser(self._ai()).diagnose(self._need("map"), self._need("company")["hourly_cost"])
         found["map_version"] = self._version("map")
         self._put("problems", found)
         return found
@@ -248,9 +225,17 @@ class Discovery:
 
     # ---------------------------------------------------------------- who sees what
 
-    def _no_names(self):
+    def _names(self) -> list[str]:
         info = self._need("company")
-        return name_remover([p["name"] for p in info["people"]] + [info["company"]["nominated_by"].split(",")[0]])
+        return [p["name"] for p in info["people"]] + [info["company"]["nominated_by"].split(",")[0]]
+
+    def _no_names(self):
+        return name_remover(self._names())
+
+    def _ai(self, setup: dict | None = None) -> Model:
+        """The model with everyone's name hidden from it. One interview keeps one set of stand-ins, so the
+        conversation the AI sees does not change from turn to turn."""
+        return self.model.hiding(name_parts(self._names()), (setup or {}).get("stand_in_key"))
 
     def transcript(self, session: str, viewer: Viewer) -> list[dict]:
         if viewer.kind != "team":

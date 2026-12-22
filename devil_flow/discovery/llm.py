@@ -4,6 +4,10 @@ A model has two methods, so real Claude and the stand-in (standin.py) are interc
 
 * ``chat(system, messages, note)``   the next message in a conversation
 * ``ask(task, system, payload, schema)``   one question, answered as JSON in a fixed shape
+* ``hiding(names, key)``   the same model, hiding these names from the AI
+
+Names, phone numbers and other private details are swapped for stand-ins before anything is sent, and put back in
+the answer (privacy.py), so the rest of this package always works on the real text.
 
 NOT RUN AGAINST REAL CLAUDE YET: there is no API key. The request and reply handling is tested with the real
 SDK against a fake server only. To use it: ``pip install -e ".[ai]"``, then ``ant auth login`` or set
@@ -12,11 +16,13 @@ any real staff interview.
 """
 from __future__ import annotations
 
+import copy
 import json
 import os
-from typing import Protocol
+from typing import Iterable, Protocol
 
 from ..errors import DataError, PermanentError, TransientError
+from ..privacy import Masker
 from .schema import problems
 
 DEFAULT_MODEL = "claude-opus-5-6"
@@ -29,6 +35,14 @@ class Model(Protocol):
 
     def ask(self, task: str, system: str, payload: dict, schema: dict) -> dict: ...
 
+    def hiding(self, names: Iterable[str], key: str | None = None) -> "Model": ...
+
+
+STAND_INS = """
+
+Something like [[PERSON_1_ab12cd34]] stands for a name or a private detail. Use it exactly as written, as if it were \
+the real one, and never ask what it stands for."""
+
 
 class ClaudeModel:
     def __init__(self, client=None, model: str | None = None):
@@ -38,6 +52,12 @@ class ClaudeModel:
         self.client = client
         self.name = model or os.environ.get("DEVIL_DISCOVERY_MODEL", DEFAULT_MODEL)
         self.usage = {"input_tokens": 0, "output_tokens": 0}
+        self.masker = Masker()
+
+    def hiding(self, names, key=None):
+        other = copy.copy(self)  # shares the client and the token count
+        other.masker = Masker(names, key=key)
+        return other
 
     def _send(self, *, effort: str, max_tokens: int, schema: dict | None = None, **request) -> str:
         import anthropic
@@ -65,14 +85,18 @@ class ClaudeModel:
         return texts[-1] if schema else "".join(texts)
 
     def chat(self, system, messages, note=None):
-        msgs = list(messages)
+        hide = self.masker.text
+        system = hide(system) + STAND_INS
+        msgs = [{**m, "content": hide(m["content"])} for m in messages]
         if note:  # an instruction from us, kept apart from what the person said
-            msgs.append({"role": "system", "content": note})
-        return self._send(effort="medium", max_tokens=16000, system=system, messages=msgs,
+            msgs.append({"role": "system", "content": hide(note)})
+        answer = self._send(effort="medium", max_tokens=16000, system=system, messages=msgs,
                           cache_control={"type": "ephemeral"}).strip()
+        return self.masker.unmask(answer)
 
     def ask(self, task, system, payload, schema):
-        content = json.dumps(payload, ensure_ascii=False)
+        system = self.masker.text(system) + STAND_INS
+        content = json.dumps(self.masker.mask(payload), ensure_ascii=False)
         wrong: list[str] = []
         for _ in range(2):
             extra = "" if not wrong else "\n\nYour last answer was refused:\n- " + "\n- ".join(wrong[:20])
@@ -90,5 +114,5 @@ class ClaudeModel:
                 continue
             wrong = problems(answer, schema, task)
             if not wrong:
-                return answer
+                return self.masker.unmask(answer)
         raise DataError(f"Claude's {task} answer has the wrong shape", problems=wrong)

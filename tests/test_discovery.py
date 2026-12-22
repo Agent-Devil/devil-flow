@@ -5,6 +5,7 @@ show how well real Claude interviews, matches or judges.
 """
 import copy
 import json
+import re
 
 import pytest
 
@@ -472,3 +473,43 @@ def test_claude_errors_are_classed():
         m, _ = claude(reply)
         with pytest.raises(err):
             m.chat("s", [{"role": "user", "content": "hi"}])
+
+
+def test_claude_sees_no_names_or_numbers_and_the_person_sees_the_real_ones(store):
+    """A whole conversation through Discovery with the real SDK: what leaves is masked, what comes back is restored."""
+    names = [p["name"] for p in sample.PEOPLE]
+    first = sample.PEOPLE[0]["name"].split()[0]
+
+    m, sent = claude(("end_turn", "Thanks. And then?"), ("end_turn", "Go on?"))
+    d = Discovery(store, "kaveri", m, Ticking())
+    d.set_company(sample.COMPANY, [{k: v for k, v in p.items() if k != "script"} for p in sample.PEOPLE], sample.HOURLY_COST)
+    session, _ = d.open_interview(sample.PEOPLE[0]["id"])
+    d.answer(session, f"{first} here. {names[1]} mails it to packing.team@kaveri.example")
+    d.answer(session, "Then we pack it")
+    for request in sent:
+        text = json.dumps(request)
+        assert not [n for full in names for n in full.split() if len(n) > 2 and re.search(rf"\b{n}\b", text)]
+        assert "packing.team@" not in text and "[[PERSON_" in text and "[[EMAIL_" in text
+    # turn 2 repeats turn 1 word for word, so the prompt cache works
+    assert sent[1]["system"] == sent[0]["system"] and sent[1]["messages"][:len(sent[0]["messages"])] == sent[0]["messages"]
+    assert names[1] in d.transcript(session, TEAM)[1]["content"]
+
+
+def test_names_in_claudes_answer_are_put_back():
+    m, _ = claude()
+    m = m.hiding(["Anita Rao", "Anita"], "0a1b2c3d")
+    m._send = lambda **kw: "Thanks [[PERSON_1_0a1b2c3d]], who is [[PERSON_9_0a1b2c3d]]?"
+    assert m.chat("You talk to Anita Rao", []) == "Thanks Anita Rao, who is [[PERSON_9_0a1b2c3d]]?"
+    rec = empty_record()
+    rec["people_to_interview"] = [{"name_or_role": "[[PERSON_1_0a1b2c3d]]", "why": "x"}]
+    good = json.dumps(rec)
+    m._send = lambda **kw: good
+    got = m.ask("record", "s", {"chat": "Anita Rao"}, RECORD)
+    assert got["people_to_interview"][0]["name_or_role"] == "Anita Rao"
+
+
+def test_our_own_instructions_are_not_changed_by_masking():
+    from devil_flow.discovery import prompts
+    from devil_flow.privacy import Masker
+    for text in (prompts.INTERVIEWER, prompts.RECORDER, prompts.SAME_WORK, prompts.SAME_STEPS, prompts.DIAGNOSER):
+        assert Masker().text(text) == text

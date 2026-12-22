@@ -43,7 +43,9 @@ def digits(phone: str) -> str:
 
 
 class WhatsAppCloud:
-    def __init__(self, token: str, phone_number_id: str, approval_template: str | None = None, language: str = "en"):
+    def __init__(self, token: str, phone_number_id: str, approval_template: str | None = None, language: str = "en",
+                 base_url: str | None = None):
+        self.base_url = (base_url or GRAPH).rstrip("/")  # config.whatsapp.api_base points this at the practice stand-in
         self.token = token
         self.phone_number_id = phone_number_id
         self.approval_template = approval_template
@@ -77,7 +79,7 @@ class WhatsAppCloud:
 
     def send(self, to: str, body: dict) -> dict:
         data = json.dumps(self.build(to, body)).encode()
-        req = urllib.request.Request(f"{GRAPH}/{self.phone_number_id}/messages", data=data, method="POST",
+        req = urllib.request.Request(f"{self.base_url}/{self.phone_number_id}/messages", data=data, method="POST",
                                      headers={"Authorization": f"Bearer {self.token}", "Content-Type": "application/json"})
         try:
             with urllib.request.urlopen(req, timeout=30) as resp:
@@ -143,17 +145,15 @@ class Dispatcher:
         self.engine = engine
         self.printer = printer
 
-    def _whatsapp(self, case_id):
-        tenant = "default"
-        cfg = {}
-        if case_id:
-            c = self.engine.store.one("SELECT tenant, config FROM cases WHERE case_id = ?", (case_id,))
-            tenant, cfg = c["tenant"], loads(c["config"]) or {}
+    def _whatsapp(self, tenant, case_id):
+        engine = self.engine.for_tenant(tenant)
+        cfg = (engine.case(case_id)["config"] or {}) if case_id else {}
         wa = cfg.get("whatsapp") or {}
-        token = self.engine.secrets.get(tenant, "whatsapp_token")
+        token = engine.secrets.get(tenant, "whatsapp_token")
         if not token or not wa.get("phone_number_id"):
             raise RuntimeError(f"WhatsApp is not set up for tenant {tenant} (secret whatsapp_token, config.whatsapp.phone_number_id)")
-        return WhatsAppCloud(token, wa["phone_number_id"], wa.get("approval_template"), wa.get("language", "en"))
+        return WhatsAppCloud(token, wa["phone_number_id"], wa.get("approval_template"), wa.get("language", "en"),
+                             wa.get("api_base"))
 
     def deliver(self, limit: int = 100) -> dict:
         sent = failed = 0
@@ -167,9 +167,9 @@ class Dispatcher:
                 elif ch == "file":
                     path = os.environ.get("DEVIL_FLOW_OUTBOX_FILE", "outbox.jsonl")
                     with open(path, "a", encoding="utf-8") as fh:
-                        fh.write(dumps({"msg_id": m["msg_id"], "to": m["recipient"], **m["body"]}) + "\n")
+                        fh.write(dumps({"tenant": m["tenant"], "msg_id": m["msg_id"], "to": m["recipient"], **m["body"]}) + "\n")
                 elif ch == "whatsapp":
-                    self._whatsapp(m["case_id"]).send(m["recipient"], m["body"])
+                    self._whatsapp(m["tenant"], m["case_id"]).send(m["recipient"], m["body"])
                 else:
                     raise RuntimeError(f"unknown channel {ch}")
                 status, err = "sent", None

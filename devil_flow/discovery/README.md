@@ -61,5 +61,6 @@ the team's view marks those operations (`may_reveal_who`).
 - Voice, WhatsApp and a screen. Interviews go through `Discovery.answer(session, text)`; nothing is connected to it.
 - Names are removed by matching the staff list, so a nickname or a misspelt name would stay. The team should read the owner's
   view before sharing it.
-- `CLIENT_TABLES` and the masking helper from the client-safety work: `service.TABLES` and `ClaudeModel._send` are the two
-  places to connect.
+
+Rows are kept apart per client by the engine's database rules, and staff names and private details are swapped for
+stand-ins before Claude sees them ([SECURITY.md](../../SECURITY.md)). Names and facts not on the staff list are not found.

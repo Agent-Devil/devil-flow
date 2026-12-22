@@ -1,0 +1,209 @@
+"""Who may do what: people, their roles, and sessions limited to one client.
+
+    token = Users(engine).add("kaveri", "asha", "owner")      # shown once; only its hash is stored
+    session = Users(engine).login(token)                      # what a login screen will hold
+    session.decide(approval_id, "approve")
+
+| role     | who                          | may                                                              |
+| viewer   | client staff, auditors       | look at cases, approvals and the record                          |
+| member   | client staff                 | also start cases and finish tasks                                |
+| manager  | client team leads            | also approve what was sent to them, fix stuck steps, cancel,     |
+|          |                              | correct wrong answers                                            |
+| owner    | the client's owner           | also set passwords and keys, add or remove people, see savings   |
+| engineer | Devil.ai's engineer          | build flows and settings, start and fix cases. Never approves,   |
+|          |                              | and cannot add people                                            |
+
+A session belongs to one client and uses an engine locked to that client. The name written in the record is
+always the logged-in person, never one they typed. For someone to approve, their user id must be the approver
+id used in the flow (config.people).
+
+This is the engine's side only. There is no login page, password or one-time code yet: whatever checks who the
+person is (the interface, later) then gives them a token from here.
+"""
+from __future__ import annotations
+
+import hashlib
+import re
+import secrets as random_secrets
+from dataclasses import dataclass
+
+from .errors import AccessDenied
+from .security import client_file, sign
+from .store import check_tenant
+
+_LOOK = {"look"}
+_DO = _LOOK | {"start", "finish_task"}
+ROLES: dict[str, set[str]] = {
+    "viewer": _LOOK,
+    "member": _DO,
+    "manager": _DO | {"approve", "fix"},
+    "owner": _DO | {"approve", "fix", "secrets", "people", "savings"},
+    "engineer": _DO | {"fix", "secrets", "build", "savings"},
+}
+_USER_RE = re.compile(r"[a-z][a-z0-9_.-]{0,62}")
+
+
+@dataclass(frozen=True)
+class User:
+    tenant: str
+    user_id: str
+    role: str
+
+
+def _hash(token: str) -> str:
+    return hashlib.sha256(token.encode()).hexdigest()
+
+
+class Users:
+    def __init__(self, engine):
+        engine._all_clients_only("managing people")
+        self.engine = engine
+        self.store = engine.store
+
+    def add(self, tenant: str, user_id: str, role: str, valid_days: float = 30) -> str:
+        """Add a person, or give an existing one a new role and token (their old token stops working)."""
+        check_tenant(tenant)
+        if role not in ROLES:
+            raise ValueError(f"role must be one of {', '.join(ROLES)}")
+        if not isinstance(user_id, str) or not _USER_RE.fullmatch(user_id):
+            raise ValueError("user id: lower-case letters, digits, dots, - and _, starting with a letter")
+        token = "dfu_" + random_secrets.token_urlsafe(32)
+        now = self.engine.clock.now()
+        with self.store.tx():
+            self.store.run("DELETE FROM users WHERE tenant = ? AND user_id = ?", (tenant, user_id))
+            self.store.run("INSERT INTO users (tenant, user_id, role, token_hash, created_at, expires_at) VALUES (?, ?, ?, ?, ?, ?)",
+                           (tenant, user_id, role, _hash(token), now, now + valid_days * 86400))
+        return token
+
+    def remove(self, tenant: str, user_id: str) -> bool:
+        return self.store.run("DELETE FROM users WHERE tenant = ? AND user_id = ?", (tenant, user_id)) > 0
+
+    def list(self, tenant: str) -> list[dict]:
+        return self.store.all("SELECT user_id, role, created_at, expires_at FROM users WHERE tenant = ? ORDER BY user_id", (tenant,))
+
+    def login(self, token: str | None) -> "Session | None":
+        """A session for a valid token, else None. The role is read fresh each time, so removals act at once."""
+        if not token or not token.startswith("dfu_"):
+            return None
+        row = self.store.one("SELECT tenant, user_id, role, expires_at FROM users WHERE token_hash = ?", (_hash(token),))
+        if row is None or row["expires_at"] < self.engine.clock.now():
+            return None
+        return Session(self.engine, User(row["tenant"], row["user_id"], row["role"]))
+
+
+class Session:
+    """Everything one logged-in person can do. Each method checks the role first."""
+
+    def __init__(self, engine, user: User):
+        self.user = user
+        self._all = engine
+        self._engine = engine.for_tenant(user.tenant)
+
+    def can(self, action: str) -> bool:
+        return action in ROLES.get(self.user.role, set())
+
+    def _need(self, action: str) -> None:
+        if not self.can(action):
+            raise AccessDenied(f"the role '{self.user.role}' may not do this ({action})")
+
+    def engine_for(self, action: str):
+        """The engine locked to this person's client, if their role allows the action."""
+        self._need(action)
+        return self._engine
+
+    # look
+    def cases(self, status=None, flow_id=None) -> list[dict]:
+        self._need("look")
+        return self._engine.cases(status, flow_id)
+
+    def case(self, case_id: str) -> dict:
+        self._need("look")
+        c = self._engine.case(case_id)
+        if not self.can("build"):
+            c.pop("config")  # settings: other people's phone numbers, approval limits, connector details
+        return {"case": c, "tasks": self._engine.tasks(case_id), "outputs": self._engine.state(case_id).outputs}
+
+    def journal(self, case_id: str) -> list[dict]:
+        self._need("look")
+        return self._engine.journal(case_id)
+
+    def audit(self, case_id: str) -> str:
+        from . import audit
+        self._need("look")
+        return audit.report(self._engine, case_id)
+
+    def approvals(self, case_id=None, status=None) -> list[dict]:
+        self._need("look")
+        rows = self._engine.approvals(case_id, status)
+        for r in rows:
+            r["mine"] = r["approver"] == self.user.user_id and self.can("approve")
+            r["request"] = {k: v for k, v in r["request"].items() if k in ("message", "facts", "quorum", "maker")}
+        return rows
+
+    # act
+    def start_case(self, flow_id: str, trigger: dict, config: dict | None = None) -> tuple[str, bool]:
+        self._need("start")
+        if config:
+            self._need("build")  # settings decide who approves, so ordinary users cannot supply them
+        if trigger.get("path"):
+            client_file(self.user.tenant, trigger["path"], required=True)
+        return self._engine.start_case(flow_id, trigger, config=config, actor=self.user.user_id)
+
+    def finish_task(self, case_id: str, step_id: str, output: dict) -> None:
+        self._need("finish_task")
+        self._engine.complete_human(case_id, step_id, output, actor=self.user.user_id)
+
+    def decide(self, approval_id: str, decision: str, note: str | None = None) -> dict:
+        self._need("approve")
+        mine = [a for a in self._engine.approvals() if a["approval_id"] == approval_id and a["approver"] == self.user.user_id]
+        if not mine:
+            raise AccessDenied("this approval was not sent to you")
+        # logging in proves who this is, so the session signs for them instead of a message link
+        return self._engine.decide(approval_id, self.user.user_id, decision, sign(approval_id, decision), note)
+
+    def resolve(self, case_id: str, step_id: str, action: str, output: dict | None = None, note: str | None = None) -> None:
+        self._need("fix")
+        self._engine.resolve(case_id, step_id, action, self.user.user_id, output, note)
+
+    def cancel(self, case_id: str, reason: str) -> None:
+        self._need("fix")
+        self._engine.cancel(case_id, self.user.user_id, reason)
+
+    # set up
+    def publish(self, doc: dict) -> tuple[str, int]:
+        """Refused if the flow gets a past correction of this client wrong."""
+        from .learning import release
+        return release(self.engine_for("build"), doc, by=self.user.user_id)
+
+    def dry_run(self, doc: dict, triggers: list[dict], config: dict | None = None) -> list[dict]:
+        self._need("build")
+        return self._engine.dry_run(doc, triggers, config=config)
+
+    def set_secret(self, name: str, value: str) -> None:
+        self._need("secrets")
+        self._engine.secrets.put(self.user.tenant, name, value)
+
+    def secret_names(self) -> list[str]:
+        """Names only. No session can read a stored value back."""
+        self._need("secrets")
+        return self._engine.secrets.names(self.user.tenant)
+
+    def people(self) -> list[dict]:
+        self._need("people")
+        return Users(self._all).list(self.user.tenant)
+
+    def add_person(self, user_id: str, role: str) -> str:
+        self._need("people")
+        if role == "engineer":
+            raise AccessDenied("only Devil.ai can add an engineer")
+        if user_id == self.user.user_id:
+            raise AccessDenied("you cannot change your own role")
+        if any(p["user_id"] == user_id and p["role"] == "engineer" for p in self.people()):
+            raise AccessDenied("only Devil.ai can change an engineer")
+        return Users(self._all).add(self.user.tenant, user_id, role)
+
+    def remove_person(self, user_id: str) -> bool:
+        self._need("people")
+        if user_id == self.user.user_id:
+            raise AccessDenied("you cannot remove yourself")
+        return Users(self._all).remove(self.user.tenant, user_id)

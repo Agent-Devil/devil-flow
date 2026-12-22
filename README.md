@@ -2,13 +2,17 @@
 
 Devil Flow is Devil.ai's workflow engine: the part that connects a company's data to its systems and runs
 its operations step by step, reliably, with a record anyone can check. The same engine runs any kind of
-operation. This repo has four example flows:
+operation. This repo has eight example flows:
 
 | Flow | Team | What it does |
 | --- | --- | --- |
 | [flows/instagram_post.json](flows/instagram_post.json) | Marketing | Checks a draft post, sends bad drafts back to the writer, waits for the brand manager's approval, publishes to Instagram once |
 | [flows/lead_followup.json](flows/lead_followup.json) | Sales | Takes a website enquiry, stops repeat enquiries, adds the lead to the CRM once, asks a salesperson to call |
 | [flows/data_sync.json](flows/data_sync.json) | Data / ops | Every hour, copies new orders from the shop's API to the data warehouse (for example on AWS), each hour sent once |
+| [flows/ticket_routing.json](flows/ticket_routing.json) | Support | Sends a customer ticket to the right team; asks a person when unsure and remembers the answer |
+| [flows/access_request.json](flows/access_request.json) | IT | Picks the AWS group for a new joiner, gets the system owner's approval, grants access once |
+| [flows/support_triage.json](flows/support_triage.json) | Support | Sorts a customer message by topic (keywords or Claude), asks a person when unsure, tells the right team, notes it on the CRM record once |
+| [flows/delivery_check.json](flows/delivery_check.json) | Operations | Pairs the day's shop orders with courier shipments, reports orders never shipped and parcels with no order, saves the report to storage |
 | [flows/vendor_bills.json](flows/vendor_bills.json) | Accounts | Reads a bill, checks it, books it, gets approval, pays (sandbox only) |
 
 It is our own code, written from our design doc. No code is copied from n8n or any other engine.
@@ -36,6 +40,12 @@ Paste `DEVIL_FLOW_MASTER_KEY` when Render asks. Free services sleep after 15 min
 Render deletes a free Postgres database after 30 days, so move to paid plans before any real client data.
 
 The bills Reader lives in [reader/](reader) with its own README and deploy notes.
+
+**Practice world (no real accounts needed):** `python -m devil_flow practice` starts stand-ins for Instagram,
+WhatsApp, a CRM, a shop, a courier, S3-style storage, a database and Claude
+([devil_flow/practice.py](devil_flow/practice.py)). It prints the tenant config that points flows at it. The stand-ins
+check tokens, honour `Idempotency-Key`, can be told to fail (`POST /_control/fail`) and can press WhatsApp buttons,
+so whole flows, approvals included, run end to end. The Claude stand-in counts keywords; it is not a model.
 
 Finding out **what to automate** is a separate part: [devil_flow/discovery/](devil_flow/discovery) interviews staff,
 maps how the company works and ranks its problems by cost. It is tested with a stand-in only, not yet with real Claude.
@@ -67,13 +77,20 @@ maps how the company works and ranks its problems by cost. It is tested with a s
 | [devil_flow/flow.py](devil_flow/flow.py) | The flow format and the validator that runs before anything is published |
 | [devil_flow/expr.py](devil_flow/expr.py) | A small, safe expression language for moving data between steps (no general code) |
 | [devil_flow/store.py](devil_flow/store.py) | Storage: SQLite for a laptop, Postgres for production. The same database is the queue and the record |
+| [devil_flow/steps/skills.py](devil_flow/steps/skills.py) | General skills: Classify (keywords or Claude), Match (pair records from two systems), Report (counts, sums, Markdown and CSV) |
 | [devil_flow/steps/](devil_flow/steps) | Step types. General: reshape data, catch duplicates, HTTP read/write (any API: Instagram, CRM, a shop, a warehouse), messages, approval gate, human task. Plug-ins for the bills example: Reader, GST checks, payment plan, Tally voucher, sandbox payout |
 | [devil_flow/channels.py](devil_flow/channels.py) | Sending messages (console, file, WhatsApp Cloud API) and reading WhatsApp button replies |
 | [devil_flow/api.py](devil_flow/api.py) | HTTP API, approval links, WhatsApp webhook, Tally bridge endpoints |
 | [devil_flow/bridge.py](devil_flow/bridge.py) | Tally bridge agent that runs on the client's PC next to Tally and connects out to us |
 | [devil_flow/audit.py](devil_flow/audit.py) | A readable audit record of one case (Markdown, for a CA) |
+| [devil_flow/savings.py](devil_flow/savings.py) | The owner's monthly report of time freed and what it is worth, from the journal |
+| [devil_flow/learning.py](devil_flow/learning.py) | Corrections: saved per client, used on the next similar case, replayed as tests before a release |
 | [devil_flow/security.py](devil_flow/security.py) | Encrypted secrets per client, signed approvals, masking secrets in the journal |
+| [devil_flow/privacy.py](devil_flow/privacy.py) | Masks private details before anything goes to an AI model |
+| [devil_flow/access.py](devil_flow/access.py) | People, roles, and sessions limited to one client |
+| [SECURITY.md](SECURITY.md) | What is protected, on which database, and what is not yet |
 | [devil_flow/cli.py](devil_flow/cli.py) | Command line |
+| [devil_flow/architect/](devil_flow/architect) | The Architect: a job in plain words becomes a checked draft flow, questions, or a list of what is missing. A person approves before it goes live ([docs/architect.md](docs/architect.md)) |
 
 ## How the engine works
 
@@ -145,6 +162,35 @@ A note is required, and the person's name goes into the journal.
 `verify` recomputes every hash in a case. `audit` writes a readable record: integrity result, approvals,
 everything done in other systems, and the full timeline.
 
+### 10. Learning from corrections
+No model is trained. A flow puts `learn.recall` in front of a judgement step and lists the facts that make two
+cases alike (`about`). When a person answers a human task, unsticks the step by typing its result, or runs
+`correct` on a finished case, the answer is saved for that client. The next case with the same facts uses it.
+
+- Only an exact match on those facts is used (letter case and spacing are ignored). Near matches are shown to
+  the person as hints, never applied.
+- Every fix belongs to one client, and every lookup names the client.
+- A fix can only replace a judgement step, never an approval, a person's task, a write or a payment.
+- The newest fix for the same facts wins. `retire` stops one that is no longer true.
+
+**Every fix is also a release test.** `publish` (command and API) replays the case behind each active fix on the
+new version, for every client, in a throwaway database. Publishing is refused if the answer is wrong with the
+client's fixes, or if the step on its own does worse than the published version. `check` runs the same tests without
+publishing. Calling `engine.publish` directly in Python skips this, so use `learning.release`.
+
+### 11. The savings report
+`savings --tenant X --month 2026-11` counts finished work and people's approvals, tasks and fixes in the journal,
+and applies a **baseline**: minutes per unit by hand, minutes per approval or task, hourly cost, and where each number
+came from ([example](examples/savings_baselines.json)).
+
+- Time freed = work done x minutes by hand, minus the time people still spent. A loss is shown as a loss.
+- No baseline, no saving. A baseline the owner hasn't agreed to is shown apart from the total.
+- Practice runs, unfinished work and cases that fail the hash check earn nothing.
+- "Worth" is the value of the time, not cash saved, and the report says so.
+- `narrate` lets an AI write the opening sentences. If it types a number itself, its text is dropped.
+
+`python examples/savings_demo.py` runs a made-up month for five departments and writes the report.
+
 ## Try it
 
 Python 3.11+.
@@ -152,7 +198,7 @@ Python 3.11+.
 ```bash
 pip install -e ".[postgres,reader,dev]"          # or: pip install cryptography pytest
 export DEVIL_FLOW_MASTER_KEY=$(python -m devil_flow keygen)   # keep this; it encrypts secrets and signs approvals
-python -m pytest                                  # 67 tests (one needs Postgres); the 50-bill test needs tesseract
+python -m pytest                                  # some need Postgres; the 50-bill test needs tesseract
 bash examples/demo.sh                             # 5 test bills end to end, approve one, print its audit record
 ```
 
@@ -168,6 +214,11 @@ python -m devil_flow approvals                    # who has to decide what
 python -m devil_flow decide <approval_id> approve <signature> --note "ok"
 python -m devil_flow resolve <case> review output --actor ravi --note "fixed GSTIN" --output '{"bill": {...}}'
 python -m devil_flow audit <case> --out audit.md
+python -m devil_flow baseline examples/savings_baselines.json --tenant demo --by me   # how long work took by hand
+python -m devil_flow savings --tenant demo --month 2026-12 --format html --out report.html
+python -m devil_flow correct <case> ticket_team --tenant demo --answer '{"team": "repairs"}' --actor lead --why "broken lamp"
+python -m devil_flow corrections --tenant demo    # saved fixes
+python -m devil_flow check flows/ticket_routing.json   # past corrections against a new version
 python -m devil_flow serve --with-worker          # HTTP API + worker (needs DEVIL_FLOW_API_TOKEN)
 ```
 
@@ -223,8 +274,11 @@ For anything that changes another system, wrap the call: `ctx.effect("name", lam
   be set by the client's CA.
 - **No visual editor** and no web dashboard yet; flows are JSON files and cases are seen through the CLI,
   API and audit report.
+- **Savings are unproven:** no real client has used the report. The minutes per approval, task and fix are typed in, not timed.
+- **No AI writer connected** to the savings report yet; it uses fixed sentences.
 - **No loops** inside a flow: start one case per item instead.
-- **AI planner** (process map → flow JSON) is not built yet. The validator and `dryrun` it will rely on are.
+- **The Architect's drafting is untested with real Claude** (no API key yet). The code around it is tested with a
+  stand-in; see [docs/architect.md](docs/architect.md).
 - **Leases are fixed**: a step that runs longer than its lease (`lease_s`) may be taken over; set
   `lease_s` on slow steps. There is no heartbeat yet.
 - Expressions are checked for syntax and for which steps they read, not yet for types.

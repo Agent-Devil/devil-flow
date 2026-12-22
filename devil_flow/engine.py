@@ -19,6 +19,7 @@ rebuilt from the journal, not from a separate cache.
 """
 from __future__ import annotations
 
+import copy
 import datetime as dt
 import hashlib
 import json
@@ -30,11 +31,11 @@ from dataclasses import dataclass, field
 from typing import Any, Callable
 
 from . import expr
-from .errors import (ApprovalError, DataError, FlowInvalid, PermanentError, StepError, Suspend,
-                     TransientError)
+from .errors import (AccessDenied, ApprovalError, DataError, FlowInvalid, PermanentError, StepError, Suspend,
+                     TenantBreach, TransientError)
 from .flow import Flow, canonical, parse_flow, validate
-from .security import SecretStore, mask, sign, verify
-from .store import Store, dumps, loads
+from .security import SecretStore, mask, scrub, sign, verify
+from .store import SHARED, Store, check_tenant, dumps, loads
 
 GENESIS = "0" * 64
 ACTIVE = ("ready", "running")
@@ -98,25 +99,50 @@ class Ctx:
         self.trigger = env.get("trigger") or {}
         self.dry_run = bool(case.get("dry_run"))
         self.now = dt.datetime.fromtimestamp(engine.clock.now(), dt.timezone.utc)
+        self._secrets_used: set[str] = set()
+
+    @property
+    def memory(self) -> dict:
+        """Anything a step type wants to remember between runs, private to this client.
+        Step types are shared by all clients, so they must never keep client data on themselves."""
+        return self.engine._memory.setdefault((self.tenant, self.dry_run), {})
 
     def output(self, step_id: str):
         return self.env.get(step_id)
 
-    def effect(self, name: str, fn: Callable[[str], dict]) -> dict:
-        return self.engine._effect(self, name, fn)
+    def effect(self, name: str, fn: Callable[[str], dict], resend_safe: bool = False) -> dict:
+        """Do an outside change once. resend_safe=True means the outside system ignores a repeat that carries
+        the same idempotency key, so after an unclear failure the call may simply be sent again."""
+        return self.engine._effect(self, name, fn, resend_safe)
 
     def secret(self, name: str) -> str:
         value = self.engine.secrets.get(self.tenant, name)
         if value is None:
             raise PermanentError(f"secret '{name}' is not set for tenant '{self.tenant}'")
+        if len(value) >= 6:  # blanking out something shorter would damage ordinary text
+            self._secrets_used.add(value)
         return value
 
+    def scrub(self, obj):
+        """Blank out the secrets this step used, in case an outside system echoed one back."""
+        return scrub(obj, self._secrets_used)
+
+    def ask_model(self, call: Callable[[Any], Any], payload: Any) -> Any:
+        """Send something to an AI model with sensitive details masked, and restore them in the reply.
+        The journal records how many details of each kind were masked, never the details."""
+        from .privacy import Masker, ask_masked
+
+        masker = Masker.for_client(self.config, self.engine.secrets.values(self.tenant))
+        reply = ask_masked(call, payload, masker)
+        self.note("sent to an AI model", masked=dict(masker.counts))
+        return reply
+
     def send(self, channel: str, recipient: str, body: dict) -> str:
-        return self.engine.enqueue_message(self.case_id, channel, recipient, body)
+        return self.engine.enqueue_message(self.case_id, channel, recipient, self.scrub(body))
 
     def note(self, message: str, **data) -> None:
         with self.engine.store.tx():
-            self.engine._append(self.case_id, "note", self.step_id, {"message": message, **data})
+            self.engine._append(self.case_id, "note", self.step_id, self.scrub({"message": message, **data}))
 
     def open_approval(self, **kw) -> None:
         self.engine._open_approval(self, **kw)
@@ -137,37 +163,78 @@ class Engine:
         self.breaker_window_s = breaker_window_s
         self.breaker_open_s = breaker_open_s
         self.secrets = SecretStore(store, self.clock)
-        self._flows: dict[tuple[str, int], Flow] = {}
+        self._flows: dict[tuple[str, str, int], Flow] = {}
+        self._memory: dict[tuple[str, bool], dict] = {}
         self._seed = seed
+        self.tenant: str | None = None  # set on engines made by for_tenant()
+
+    # ------------------------------------------------------------------ one client at a time
+
+    def for_tenant(self, tenant: str) -> "Engine":
+        """This engine, locked to one client: other clients' cases, approvals, flows and secrets do not exist
+        for it. Steps run on such an engine, and so should any code that serves one client."""
+        check_tenant(tenant)
+        if self.tenant is not None:
+            if tenant != self.tenant:
+                raise TenantBreach(f"an engine for client '{self.tenant}' cannot be used for client '{tenant}'")
+            return self
+        view = copy.copy(self)
+        view.tenant = tenant
+        view.store = self.store.scoped(tenant)
+        view.secrets = self.secrets.scoped(tenant)
+        return view
+
+    def _own_case(self, case_id: str) -> None:
+        """Another client's case looks exactly like one that does not exist."""
+        if self.tenant is not None and not self.store.one(
+                "SELECT 1 AS x FROM cases WHERE case_id = ? AND tenant = ?", (case_id, self.tenant)):
+            raise KeyError(f"no case {case_id}")
+
+    def _all_clients_only(self, what: str) -> None:
+        if self.tenant is not None:
+            raise TenantBreach(f"{what} works across all clients; it cannot run on an engine for one client")
 
     # ------------------------------------------------------------------ flows
 
     def publish(self, doc: dict, by: str | None = None) -> tuple[str, int]:
-        """Validate and store a new immutable version. Publishing an unchanged flow returns the latest version."""
+        """Validate and store a new immutable version. Publishing an unchanged flow returns the latest version.
+
+        On an engine from for_tenant() the flow is private to that client. Otherwise it goes in the shared
+        library that every client can run, so a shared flow must not contain any client's details."""
+        owner = self.tenant or SHARED
         body = {k: v for k, v in doc.items() if k != "version"}
         validate({**body, "version": 1}, self.registry)
         h = hashlib.sha256(canonical(body).encode()).hexdigest()
         with self.store.tx():
             latest = self.store.one(
-                "SELECT version, doc_hash FROM flows WHERE flow_id = ? ORDER BY version DESC LIMIT 1", (doc["flow"],))
+                "SELECT version, doc_hash FROM flows WHERE tenant = ? AND flow_id = ? ORDER BY version DESC LIMIT 1",
+                (owner, doc["flow"]))
             if latest and latest["doc_hash"] == h:
                 return doc["flow"], latest["version"]
             version = (latest["version"] if latest else 0) + 1
             stored = {**body, "version": version}
             self.store.run(
-                "INSERT INTO flows (flow_id, version, doc, doc_hash, published_at, published_by) VALUES (?, ?, ?, ?, ?, ?)",
-                (doc["flow"], version, dumps(stored), h, self.clock.now(), by))
+                "INSERT INTO flows (tenant, flow_id, version, doc, doc_hash, published_at, published_by) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                (owner, doc["flow"], version, dumps(stored), h, self.clock.now(), by))
         return doc["flow"], version
 
-    def flow(self, flow_id: str, version: int | None = None) -> Flow:
-        if version is None:
-            row = self.store.one("SELECT MAX(version) AS v FROM flows WHERE flow_id = ?", (flow_id,))
-            if not row or row["v"] is None:
-                raise KeyError(f"no published flow '{flow_id}'")
-            version = row["v"]
-        key = (flow_id, int(version))
+    def flow(self, flow_id: str, version: int | None = None, tenant: str | None = None) -> Flow:
+        """The flow a client would run: its own private one if it has one with this id, else the shared one."""
+        return self._stored_flow(*self._find_flow(flow_id, version, tenant))
+
+    def _find_flow(self, flow_id: str, version: int | None, tenant: str | None) -> tuple[str, str, int]:
+        for owner in filter(None, (tenant or self.tenant, SHARED)):
+            row = self.store.one("SELECT MAX(version) AS v FROM flows WHERE tenant = ? AND flow_id = ?", (owner, flow_id))
+            if row and row["v"] is not None:
+                return owner, flow_id, int(version if version is not None else row["v"])
+        raise KeyError(f"no published flow '{flow_id}'")
+
+    def _stored_flow(self, owner: str, flow_id: str, version: int) -> Flow:
+        if self.tenant is not None and owner not in (self.tenant, SHARED):
+            raise TenantBreach(f"flow '{flow_id}' belongs to another client")
+        key = (owner, flow_id, int(version))
         if key not in self._flows:
-            row = self.store.one("SELECT doc FROM flows WHERE flow_id = ? AND version = ?", key)
+            row = self.store.one("SELECT doc FROM flows WHERE tenant = ? AND flow_id = ? AND version = ?", key)
             if row is None:
                 raise KeyError(f"no flow '{flow_id}' version {version}")
             self._flows[key] = parse_flow(loads(row["doc"]))
@@ -186,13 +253,15 @@ class Engine:
         data_json = dumps(mask(data if data is not None else {}))
         h = event_hash(tip["last_hash"], case_id, n, ts, kind, step_id, actor, data_json)
         self.store.run(
-            "INSERT INTO journal (case_id, n, ts, kind, step_id, actor, data, prev_hash, hash) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
-            (case_id, n, ts, kind, step_id, actor, data_json, tip["last_hash"], h))
+            "INSERT INTO journal (tenant, case_id, n, ts, kind, step_id, actor, data, prev_hash, hash) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (tip["tenant"], case_id, n, ts, kind, step_id, actor, data_json, tip["last_hash"], h))
         self.store.run("UPDATE cases SET last_n = ?, last_hash = ?, updated_at = ? WHERE case_id = ?",
                        (n, h, ts, case_id))
         return n
 
     def journal(self, case_id: str) -> list[dict]:
+        self._own_case(case_id)
         rows = self.store.all("SELECT * FROM journal WHERE case_id = ? ORDER BY n", (case_id,))
         for r in rows:
             r["data"] = loads(r["data"])
@@ -200,6 +269,7 @@ class Engine:
 
     def verify_chain(self, case_id: str) -> tuple[bool, list[str]]:
         """Recompute every hash. Any edited, inserted or deleted event shows up as a problem."""
+        self._own_case(case_id)
         problems = []
         case = self.store.one("SELECT last_n, last_hash FROM cases WHERE case_id = ?", (case_id,))
         if case is None:
@@ -221,10 +291,14 @@ class Engine:
 
     # ------------------------------------------------------------------ cases
 
-    def start_case(self, flow_id: str, trigger: dict, tenant: str = "default", config: dict | None = None,
+    def start_case(self, flow_id: str, trigger: dict, tenant: str | None = None, config: dict | None = None,
                    version: int | None = None, dry_run: bool = False, actor: str | None = None) -> tuple[str, bool]:
         """Start a case. Returns (case_id, created). A trigger with a known case key returns the existing case."""
-        flow = self.flow(flow_id, version)
+        tenant = check_tenant(tenant or self.tenant or "default")
+        if self.tenant not in (None, tenant):
+            raise TenantBreach(f"an engine for client '{self.tenant}' cannot start a case for client '{tenant}'")
+        flow_ref = self._find_flow(flow_id, version, tenant)
+        flow = self._stored_flow(*flow_ref)
         cfg = {**flow.config, **(config or {})}
         now_dt = dt.datetime.fromtimestamp(self.clock.now(), dt.timezone.utc)
         env = {"trigger": trigger, "config": cfg, "case": {"tenant": tenant, "flow": flow_id}}
@@ -246,9 +320,9 @@ class Engine:
             case_id = new_id("case")
             now = self.clock.now()
             self.store.run(
-                "INSERT INTO cases (case_id, flow_id, version, tenant, case_key, status, trigger, config, dry_run, "
-                "created_at, updated_at, last_n, last_hash) VALUES (?, ?, ?, ?, ?, 'running', ?, ?, ?, ?, ?, 0, ?)",
-                (case_id, flow_id, flow.version, tenant, key, dumps(trigger), dumps(cfg), int(dry_run), now, now, GENESIS))
+                "INSERT INTO cases (case_id, flow_tenant, flow_id, version, tenant, case_key, status, trigger, config, dry_run, "
+                "created_at, updated_at, last_n, last_hash) VALUES (?, ?, ?, ?, ?, ?, 'running', ?, ?, ?, ?, ?, 0, ?)",
+                (case_id, flow_ref[0], flow_id, flow.version, tenant, key, dumps(trigger), dumps(cfg), int(dry_run), now, now, GENESIS))
             self._append(case_id, "case_started", None,
                          {"flow": flow_id, "version": flow.version, "case_key": key, "trigger": trigger,
                           "dry_run": dry_run, "flow_hash": flow.doc_hash()}, actor)
@@ -257,6 +331,7 @@ class Engine:
         return case_id, True
 
     def case(self, case_id: str) -> dict:
+        self._own_case(case_id)
         row = self.store.one("SELECT * FROM cases WHERE case_id = ?", (case_id,))
         if row is None:
             raise KeyError(f"no case {case_id}")
@@ -267,6 +342,9 @@ class Engine:
     def cases(self, status: str | None = None, flow_id: str | None = None, limit: int = 100) -> list[dict]:
         sql = "SELECT case_id, flow_id, version, tenant, case_key, status, created_at, updated_at FROM cases WHERE 1=1"
         params: list = []
+        if self.tenant:
+            sql += " AND tenant = ?"
+            params.append(self.tenant)
         if status:
             sql += " AND status = ?"
             params.append(status)
@@ -278,6 +356,7 @@ class Engine:
         return self.store.all(sql, tuple(params))
 
     def tasks(self, case_id: str) -> list[dict]:
+        self._own_case(case_id)
         return self.store.all("SELECT * FROM tasks WHERE case_id = ? ORDER BY available_at, step_id", (case_id,))
 
     def state(self, case_id: str) -> CaseState:
@@ -299,6 +378,7 @@ class Engine:
         return st
 
     def cancel(self, case_id: str, actor: str, reason: str) -> None:
+        self._own_case(case_id)
         with self.store.tx():
             self._append(case_id, "case_cancelled", None, {"reason": reason}, actor)
             self.store.run("UPDATE tasks SET status = 'cancelled', lease_owner = NULL WHERE case_id = ? "
@@ -313,8 +393,9 @@ class Engine:
             return False
         st = self.registry.get(flow.steps[step_id].type)
         self.store.run(
-            "INSERT INTO tasks (case_id, step_id, status, attempt, available_at, connector) VALUES (?, ?, 'ready', 0, ?, ?)",
-            (case_id, step_id, when, st.connector if st else None))
+            "INSERT INTO tasks (tenant, case_id, step_id, status, attempt, available_at, connector) "
+            "VALUES ((SELECT tenant FROM cases WHERE case_id = ?), ?, ?, 'ready', 0, ?, ?)",
+            (case_id, case_id, step_id, when, st.connector if st else None))
         self._append(case_id, "step_scheduled", step_id, {"type": flow.steps[step_id].type})
         return True
 
@@ -349,8 +430,9 @@ class Engine:
                 self._schedule(case_id, flow, dst, self.clock.now())
             elif decision == "skip":
                 self.store.run(
-                    "INSERT INTO tasks (case_id, step_id, status, attempt, available_at) VALUES (?, ?, 'skipped', 0, ?)",
-                    (case_id, dst, self.clock.now()))
+                    "INSERT INTO tasks (tenant, case_id, step_id, status, attempt, available_at) "
+                    "VALUES ((SELECT tenant FROM cases WHERE case_id = ?), ?, ?, 'skipped', 0, ?)",
+                    (case_id, case_id, dst, self.clock.now()))
                 self._append(case_id, "step_skipped", dst,
                              {"reason": "no input path was taken", "edges": {o.dst: False for o in flow.outgoing(dst)}})
                 self._advance(case_id, flow, dst)
@@ -380,6 +462,7 @@ class Engine:
 
     def claim(self) -> dict | None:
         """Take the next ready step and hold a lease on it. Steps of a connector whose breaker is open wait."""
+        self._all_clients_only("the worker queue")
         for _ in range(50):
             with self.store.tx():
                 now = self.clock.now()
@@ -389,7 +472,8 @@ class Engine:
                 task = self.store.one("SELECT * FROM tasks WHERE case_id = ? AND step_id = ?",
                                       (row["case_id"], row["step_id"]))
                 if task["connector"]:
-                    br = self.store.one("SELECT open_until FROM breakers WHERE connector = ?", (task["connector"],))
+                    br = self.store.one("SELECT open_until FROM breakers WHERE tenant = ? AND connector = ?",
+                                        (task["tenant"], task["connector"]))
                     if br and br["open_until"] > now:
                         self.store.run("UPDATE tasks SET status = 'ready', available_at = ?, lease_owner = NULL "
                                        "WHERE case_id = ? AND step_id = ?",
@@ -413,7 +497,8 @@ class Engine:
         task = self.claim()
         if task is None:
             return False
-        self._execute(task)
+        # from here on the step can only reach its own client's data
+        self.for_tenant(task["tenant"])._execute(task)
         return True
 
     def run_until_idle(self, max_steps: int = 100_000) -> int:
@@ -432,22 +517,24 @@ class Engine:
                 last_tick = time.time()
 
     def _case_flow(self, case_id: str) -> Flow:
-        c = self.store.one("SELECT flow_id, version FROM cases WHERE case_id = ?", (case_id,))
-        return self.flow(c["flow_id"], c["version"])
+        c = self.store.one("SELECT flow_tenant, flow_id, version FROM cases WHERE case_id = ?", (case_id,))
+        return self._stored_flow(c["flow_tenant"], c["flow_id"], c["version"])
 
     def _env(self, case: dict, state: CaseState) -> dict:
+        first = self.store.one("SELECT actor FROM journal WHERE case_id = ? AND n = 1", (case["case_id"],))
         env = {
             "trigger": case["trigger"],
             "config": case["config"],
             "case": {"id": case["case_id"], "key": case["case_key"], "tenant": case["tenant"],
-                     "flow": case["flow_id"], "version": case["version"], "dry_run": bool(case["dry_run"])},
+                     "flow": case["flow_id"], "version": case["version"], "dry_run": bool(case["dry_run"]),
+                     "started_by": first["actor"] if first else None},
         }
         env.update(state.outputs)
         return env
 
     def _execute(self, task: dict) -> None:
         case = self.case(task["case_id"])
-        flow = self.flow(case["flow_id"], case["version"])
+        flow = self._stored_flow(case["flow_tenant"], case["flow_id"], case["version"])
         step = flow.steps[task["step_id"]]
         st = self.registry.get(step.type)
         state = self.state(case["case_id"])
@@ -471,21 +558,26 @@ class Engine:
                 out = {}
             if not isinstance(out, dict):
                 out = {"value": out}
+            out = ctx.scrub(out)
             edges = self._edge_results(flow, env, step.id, out, ctx.now)
         except Suspend as s:
-            self._finish(task, "waiting", "step_waiting", {"reason": s.reason, **s.details})
+            self._finish(task, "waiting", "step_waiting", ctx.scrub({"reason": s.reason, **s.details}))
             return
         except expr.ExprError as e:
             self._fail(task, st, DataError(f"expression error: {e}"))
             return
         except StepError as e:
+            e.message, e.details = ctx.scrub(e.message), ctx.scrub(e.details)
             self._fail(task, st, e)
             return
         except LeaseLost:
             return
+        except (TenantBreach, AccessDenied) as e:
+            self._fail(task, st, PermanentError(str(e)))
+            return
         except Exception as e:  # noqa: BLE001
             kind = PermanentError if (st is None or st.side_effect == "pure") else TransientError
-            self._fail(task, st, kind(f"{type(e).__name__}: {e}"))
+            self._fail(task, st, kind(ctx.scrub(f"{type(e).__name__}: {e}")))
             return
         if st.connector:
             self._breaker_success(st.connector)
@@ -575,10 +667,10 @@ class Engine:
     def _breaker_failure(self, connector: str) -> None:
         with self.store.tx():
             now = self.clock.now()
-            row = self.store.one("SELECT * FROM breakers WHERE connector = ?", (connector,))
+            row = self.store.one("SELECT * FROM breakers WHERE tenant = ? AND connector = ?", (self.tenant, connector))
             if row is None:
-                self.store.run("INSERT INTO breakers (connector, failures, window_start, open_until) VALUES (?, 1, ?, 0)",
-                               (connector, now))
+                self.store.run("INSERT INTO breakers (tenant, connector, failures, window_start, open_until) VALUES (?, ?, 1, ?, 0)",
+                               (self.tenant, connector, now))
                 return
             if now - row["window_start"] > self.breaker_window_s:
                 failures, start = 1, now
@@ -588,19 +680,21 @@ class Engine:
             if failures >= self.breaker_threshold:
                 open_until = now + self.breaker_open_s
                 failures, start = 0, now
-            self.store.run("UPDATE breakers SET failures = ?, window_start = ?, open_until = ? WHERE connector = ?",
-                           (failures, start, open_until, connector))
+            self.store.run("UPDATE breakers SET failures = ?, window_start = ?, open_until = ? WHERE tenant = ? AND connector = ?",
+                           (failures, start, open_until, self.tenant, connector))
 
     def _breaker_success(self, connector: str) -> None:
         with self.store.tx():
-            self.store.run("UPDATE breakers SET failures = 0 WHERE connector = ?", (connector,))
+            self.store.run("UPDATE breakers SET failures = 0 WHERE tenant = ? AND connector = ?", (self.tenant, connector))
 
     def breakers(self) -> list[dict]:
-        return self.store.all("SELECT * FROM breakers ORDER BY connector")
+        if self.tenant:
+            return self.store.all("SELECT * FROM breakers WHERE tenant = ? ORDER BY connector", (self.tenant,))
+        return self.store.all("SELECT * FROM breakers ORDER BY tenant, connector")
 
     # ------------------------------------------------------------------ side effects, exactly once
 
-    def _effect(self, ctx: Ctx, name: str, fn: Callable[[str], dict]) -> dict:
+    def _effect(self, ctx: Ctx, name: str, fn: Callable[[str], dict], resend_safe: bool = False) -> dict:
         key = hashlib.sha256(
             f"{ctx.tenant}|{ctx.case['flow_id']}|{ctx.case_key}|{ctx.step_id}|{name}".encode()).hexdigest()[:40]
         row = self.store.one("SELECT * FROM effects WHERE idem_key = ?", (key,))
@@ -609,6 +703,12 @@ class Engine:
             with self.store.tx():
                 self._append(ctx.case_id, "effect_reused", ctx.step_id, {"effect": name, "idem_key": key})
             return loads(row["result"])
+        if row and row["status"] == "intent" and resend_safe:
+            with self.store.tx():
+                self._append(ctx.case_id, "effect_resent", ctx.step_id, {"effect": name, "idem_key": key})
+            result = fn(key)
+            self._commit_effect(ctx, key, name, result or {}, reconciled=False)
+            return result or {}
         if row and row["status"] == "intent":
             result = st.reconcile(ctx, key, name) if st else None
             if result is None:
@@ -620,17 +720,17 @@ class Engine:
             return result
         with self.store.tx():
             now = self.clock.now()
-            self.store.run("INSERT INTO effects (idem_key, case_id, step_id, name, status, created_at, updated_at) "
-                           "VALUES (?, ?, ?, ?, 'intent', ?, ?)", (key, ctx.case_id, ctx.step_id, name, now, now))
+            self.store.run("INSERT INTO effects (tenant, idem_key, case_id, step_id, name, status, created_at, updated_at) "
+                           "VALUES (?, ?, ?, ?, ?, 'intent', ?, ?)", (ctx.tenant, key, ctx.case_id, ctx.step_id, name, now, now))
             self._append(ctx.case_id, "effect_intent", ctx.step_id, {"effect": name, "idem_key": key})
         try:
-            result = fn(key)
+            result = ctx.scrub(fn(key))
         except StepError as e:
             if e.details.get("not_applied"):
                 with self.store.tx():
                     self.store.run("DELETE FROM effects WHERE idem_key = ? AND status = 'intent'", (key,))
                     self._append(ctx.case_id, "effect_abandoned", ctx.step_id,
-                                 {"effect": name, "idem_key": key, "error": e.message})
+                                 {"effect": name, "idem_key": key, "error": ctx.scrub(e.message)})
             raise
         self._commit_effect(ctx, key, name, result or {}, reconciled=False)
         return result or {}
@@ -644,19 +744,29 @@ class Engine:
 
     # ------------------------------------------------------------------ messages
 
-    def enqueue_message(self, case_id: str | None, channel: str, recipient: str, body: dict) -> str:
+    def enqueue_message(self, case_id: str | None, channel: str, recipient: str, body: dict,
+                        tenant: str | None = None) -> str:
+        """Queue a message. It belongs to the case's client; without a case, say which client it is for."""
+        if case_id:
+            tenant = self.case(case_id)["tenant"]
+        else:
+            tenant = check_tenant(tenant or self.tenant)
         msg_id = new_id("msg")
         with self.store.tx():
-            self.store.run("INSERT INTO outbox (msg_id, case_id, channel, recipient, body, status, created_at) "
-                           "VALUES (?, ?, ?, ?, ?, 'pending', ?)",
-                           (msg_id, case_id, channel, recipient, dumps(body), self.clock.now()))
+            self.store.run("INSERT INTO outbox (tenant, msg_id, case_id, channel, recipient, body, status, created_at) "
+                           "VALUES (?, ?, ?, ?, ?, ?, 'pending', ?)",
+                           (tenant, msg_id, case_id, channel, recipient, dumps(body), self.clock.now()))
             if case_id:
                 self._append(case_id, "message_queued", None,
                              {"msg_id": msg_id, "channel": channel, "to": recipient, "kind": body.get("kind")})
         return msg_id
 
     def outbox(self, status: str = "pending") -> list[dict]:
-        rows = self.store.all("SELECT * FROM outbox WHERE status = ? ORDER BY created_at", (status,))
+        sql, params = "SELECT * FROM outbox WHERE status = ?", [status]
+        if self.tenant:
+            sql += " AND tenant = ?"
+            params.append(self.tenant)
+        rows = self.store.all(sql + " ORDER BY created_at", tuple(params))
         for r in rows:
             r["body"] = loads(r["body"])
         return rows
@@ -686,9 +796,9 @@ class Engine:
             for a in eligible:
                 aid = new_id("apr")
                 self.store.run(
-                    "INSERT INTO approvals (approval_id, case_id, step_id, approver, round, status, request, deadline) "
-                    "VALUES (?, ?, ?, ?, ?, 'pending', ?, ?)",
-                    (aid, ctx.case_id, ctx.step_id, a["id"], round_, dumps({**request, "approver": a}), deadline))
+                    "INSERT INTO approvals (tenant, approval_id, case_id, step_id, approver, round, status, request, deadline) "
+                    "VALUES (?, ?, ?, ?, ?, ?, 'pending', ?, ?)",
+                    (ctx.tenant, aid, ctx.case_id, ctx.step_id, a["id"], round_, dumps({**request, "approver": a}), deadline))
                 body = {"kind": "approval_request", "approval_id": aid, "text": message, "facts": facts,
                         "approve": {"decision": "approve", "sig": sign(aid, "approve")},
                         "reject": {"decision": "reject", "sig": sign(aid, "reject")}}
@@ -699,6 +809,9 @@ class Engine:
 
     def approvals(self, case_id: str | None = None, status: str | None = None) -> list[dict]:
         sql, params = "SELECT * FROM approvals WHERE 1=1", []
+        if self.tenant:
+            sql += " AND tenant = ?"
+            params.append(self.tenant)
         if case_id:
             sql += " AND case_id = ?"
             params.append(case_id)
@@ -717,7 +830,11 @@ class Engine:
         if not verify(signature, approval_id, decision):
             raise ApprovalError("signature does not match this approval and decision")
         with self.store.tx():
-            row = self.store.one("SELECT * FROM approvals WHERE approval_id = ?", (approval_id,))
+            sql, params = "SELECT * FROM approvals WHERE approval_id = ?", [approval_id]
+            if self.tenant:
+                sql += " AND tenant = ?"
+                params.append(self.tenant)
+            row = self.store.one(sql, tuple(params))
             if row is None:
                 raise ApprovalError("no such approval")
             if row["approver"] != approver:
@@ -765,43 +882,49 @@ class Engine:
 
     def tick(self) -> list[dict]:
         """Handle approvals past their deadline: escalate once if the gate says so, else hand to a person."""
+        self._all_clients_only("the approval clock")
         happened = []
         now = self.clock.now()
         overdue = self.store.all("SELECT * FROM approvals WHERE status = 'pending' AND deadline < ?", (now,))
         groups: dict[tuple, list] = {}
         for r in overdue:
-            groups.setdefault((r["case_id"], r["step_id"], r["round"]), []).append(r)
-        for (case_id, step_id, round_), rows in groups.items():
-            req = loads(rows[0]["request"])
-            with self.store.tx():
-                self.store.run("UPDATE approvals SET status = 'expired' WHERE case_id = ? AND step_id = ? AND round = ? "
-                               "AND status = 'pending'", (case_id, step_id, round_))
-                self._append(case_id, "approval_timed_out", step_id, {"round": round_})
-            if req.get("escalate_to") and round_ == 1:
-                case = self.case(case_id)
-                flow = self._case_flow(case_id)
-                ctx = Ctx(self, case, flow, step_id, 0, self._env(case, self.state(case_id)))
-                try:
-                    self._open_approval(ctx, req["escalate_to"], min(req["quorum"], len(req["escalate_to"])),
-                                        req["timeout_s"], "[Escalated] " + req["message"], req["facts"],
-                                        maker=req.get("maker"), channel=req.get("channel", "console"), round_=2)
-                    happened.append({"case_id": case_id, "step": step_id, "action": "escalated"})
-                    continue
-                except DataError:
-                    pass
-            with self.store.tx():
-                self.store.run("UPDATE tasks SET status = 'needs_human' WHERE case_id = ? AND step_id = ?", (case_id, step_id))
-                self._append(case_id, "step_failed", step_id,
-                             {"kind": "data", "error": "approval timed out with no decision"})
-                self._refresh_case(case_id)
-                self._alert(case_id, step_id, "needs_human", {"error": "approval timed out"})
-            happened.append({"case_id": case_id, "step": step_id, "action": "needs_human"})
+            groups.setdefault((r["tenant"], r["case_id"], r["step_id"], r["round"]), []).append(r)
+        for (tenant, case_id, step_id, round_), rows in groups.items():
+            happened.append(self.for_tenant(tenant)._approval_overdue(case_id, step_id, round_, rows))
         return happened
+
+    def _approval_overdue(self, case_id: str, step_id: str, round_: int, rows: list[dict]) -> dict:
+        req = loads(rows[0]["request"])
+        with self.store.tx():
+            self.store.run("UPDATE approvals SET status = 'expired' WHERE case_id = ? AND step_id = ? AND round = ? "
+                           "AND status = 'pending'", (case_id, step_id, round_))
+            self._append(case_id, "approval_timed_out", step_id, {"round": round_})
+        if req.get("escalate_to") and round_ == 1:
+            case = self.case(case_id)
+            flow = self._case_flow(case_id)
+            ctx = Ctx(self, case, flow, step_id, 0, self._env(case, self.state(case_id)))
+            try:
+                self._open_approval(ctx, req["escalate_to"], min(req["quorum"], len(req["escalate_to"])),
+                                    req["timeout_s"], "[Escalated] " + req["message"], req["facts"],
+                                    maker=req.get("maker"), channel=req.get("channel", "console"), round_=2)
+                return {"case_id": case_id, "step": step_id, "action": "escalated"}
+            except DataError:
+                pass
+        with self.store.tx():
+            self.store.run("UPDATE tasks SET status = 'needs_human' WHERE case_id = ? AND step_id = ?", (case_id, step_id))
+            self._append(case_id, "step_failed", step_id,
+                         {"kind": "data", "error": "approval timed out with no decision"})
+            self._refresh_case(case_id)
+            self._alert(case_id, step_id, "needs_human", {"error": "approval timed out"})
+        return {"case_id": case_id, "step": step_id, "action": "needs_human"}
 
     # ------------------------------------------------------------------ people resolving stuck steps
 
     def complete_human(self, case_id: str, step_id: str, output: dict, actor: str) -> None:
         """Finish a waiting human.task step with the data the person entered."""
+        self._own_case(case_id)
+        if self._case_flow(case_id).steps[step_id].type != "human.task":
+            raise ValueError(f"step '{step_id}' is not a task for a person")
         with self.store.tx():
             self._resume(case_id, step_id, output, actor)
 
@@ -817,12 +940,15 @@ class Engine:
         """
         if not note:
             raise ValueError("a note explaining the decision is required for the audit trail")
+        self._own_case(case_id)
         with self.store.tx():
             task = self.store.one("SELECT * FROM tasks WHERE case_id = ? AND step_id = ?", (case_id, step_id))
             if task is None or task["status"] not in ("needs_human", "blocked", "waiting"):
                 raise ValueError(f"step '{step_id}' is not waiting for a person")
             flow = self._case_flow(case_id)
             st = self.registry.get(flow.steps[step_id].type)
+            if flow.steps[step_id].type == "approval.gate" and action in ("output", "confirm_effect"):
+                raise ValueError("an approval cannot be typed in by hand; use retry to ask the approvers again")
             self._append(case_id, "step_resolved", step_id, {"action": action, "note": note}, actor)
             if action == "retry":
                 self.store.run("UPDATE tasks SET status = 'ready', available_at = ? WHERE case_id = ? AND step_id = ?",
@@ -835,9 +961,10 @@ class Engine:
                 self._advance(case_id, flow, step_id)
                 self._refresh_case(case_id)
             elif action == "confirm_effect":
-                self.store.run("UPDATE effects SET status = 'committed', result = ?, updated_at = ? "
-                               "WHERE case_id = ? AND step_id = ? AND status = 'intent'",
-                               (dumps({**(output or {}), "confirmed_by": actor}), self.clock.now(), case_id, step_id))
+                if not self.store.run("UPDATE effects SET status = 'committed', result = ?, updated_at = ? "
+                                      "WHERE case_id = ? AND step_id = ? AND status = 'intent'",
+                                      (dumps({**(output or {}), "confirmed_by": actor}), self.clock.now(), case_id, step_id)):
+                    raise ValueError("this step never tried to change anything outside, so there is nothing to confirm")
                 self._resume(case_id, step_id, output or {}, actor)
             elif action == "clear_effect":
                 self.store.run("DELETE FROM effects WHERE case_id = ? AND step_id = ? AND status = 'intent'",

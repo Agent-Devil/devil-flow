@@ -28,6 +28,9 @@ class StandIn:
         self.people = people
         self.calls: list[tuple[str, object]] = []  # everything "sent to the AI", so tests can look for leaks
 
+    def hiding(self, names, key=None):
+        return self  # nothing leaves this machine, and the scripts are looked up by name
+
     # ---------------------------------------------------------------- the Interviewer
 
     def chat(self, system: str, messages: list[dict], note: str | None = None) -> str:

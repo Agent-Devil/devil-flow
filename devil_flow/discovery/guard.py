@@ -34,12 +34,18 @@ def clean(obj: Any, fn) -> Any:
     return obj
 
 
-def name_remover(names: Iterable[str]):
-    """A function that swaps every staff name (full, first or last) for "a colleague"."""
+def name_parts(names: Iterable[str]) -> set[str]:
+    """Every name whole, and each first or last name of 3 letters or more."""
     parts: set[str] = set()
     for name in names:
         parts.add(name)
         parts.update(p for p in name.split() if len(p) >= 3)
+    return parts
+
+
+def name_remover(names: Iterable[str]):
+    """A function that swaps every staff name (full, first or last) for "a colleague"."""
+    parts = name_parts(names)
     if not parts:
         return lambda text: text
     alts = "|".join(re.escape(p) for p in sorted(parts, key=len, reverse=True))

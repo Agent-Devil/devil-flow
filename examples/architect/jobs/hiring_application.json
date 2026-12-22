@@ -1,0 +1,158 @@
+{
+  "kind": "control",
+  "job": "When someone applies for a job by our website form, add them to the candidate list, and if they have at least 2 years of experience Sunita should decide whether to interview them. 40 applications a month. It worked if every application is on the list and none waits more than a day.",
+  "answers": [
+    {
+      "question": "Can we get the original files or data, not a photo or a retyped copy?",
+      "answer": "The form gives us a link to the original CV"
+    }
+  ],
+  "expect": {
+    "outcome": "draft",
+    "uses": [
+      "hiring.add_candidate"
+    ],
+    "step_types": [
+      "human.task"
+    ]
+  },
+  "replies": [
+    {
+      "outcome": "draft",
+      "summary": "Each application goes on the candidate list. Sunita decides on interviews for people with 2 or more years.",
+      "brief": {
+        "deliverable": {
+          "answer": "add them to the candidate list",
+          "quote": "add them to the candidate list",
+          "not_applicable": false
+        },
+        "volume": {
+          "answer": "40 applications a month",
+          "quote": "40 applications a month",
+          "not_applicable": false
+        },
+        "success": {
+          "answer": "every application is on the list",
+          "quote": "every application is on the list",
+          "not_applicable": false
+        },
+        "tools": {
+          "answer": "Website form and candidate list",
+          "quote": "",
+          "not_applicable": false
+        },
+        "originals": {
+          "answer": "a link to the original CV",
+          "quote": "a link to the original CV",
+          "not_applicable": false
+        }
+      },
+      "questions": [],
+      "missing": [],
+      "flow": {
+        "id": "job_application",
+        "name": "Job application to candidate list",
+        "case_key": "=trigger.application_id",
+        "settings": {
+          "min_years": 2
+        },
+        "steps": [
+          {
+            "id": "add",
+            "type": "http.post",
+            "name": "Add to the list",
+            "params": {
+              "url": "=config.hiring.candidates_url",
+              "auth_secret": "hiring_token",
+              "json": {
+                "name": "=trigger.name",
+                "email": "=trigger.email",
+                "role": "=trigger.role",
+                "years": "=trigger.years",
+                "cv_link": "=trigger.cv_link"
+              }
+            },
+            "join": "all"
+          },
+          {
+            "id": "decide",
+            "type": "human.task",
+            "name": "Sunita decides",
+            "params": {
+              "assignee": "sunita",
+              "title": "Interview {{ trigger.name }} for {{ trigger.role }}?",
+              "instructions": "{{ trigger.years }} years. CV: {{ trigger.cv_link }}"
+            },
+            "join": "all"
+          },
+          {
+            "id": "tell",
+            "type": "notify.message",
+            "name": "Tell Farhan",
+            "params": {
+              "to": "farhan",
+              "text": "{{ trigger.name }} for {{ trigger.role }}: {{ decide.decision }}"
+            },
+            "join": "all"
+          }
+        ],
+        "edges": [
+          {
+            "from": "add",
+            "to": "decide",
+            "when": "=num(trigger.years) >= config.settings.min_years"
+          },
+          {
+            "from": "decide",
+            "to": "tell",
+            "when": null
+          }
+        ]
+      },
+      "trigger_fields": [
+        {
+          "name": "application_id",
+          "meaning": "Number of the application",
+          "example": "A-12"
+        },
+        {
+          "name": "name",
+          "meaning": "Name",
+          "example": "Divya N"
+        },
+        {
+          "name": "email",
+          "meaning": "Email",
+          "example": "divya@mail.invalid"
+        },
+        {
+          "name": "role",
+          "meaning": "Job",
+          "example": "Store assistant"
+        },
+        {
+          "name": "years",
+          "meaning": "Years of experience",
+          "example": 3
+        },
+        {
+          "name": "cv_link",
+          "meaning": "Link to the CV",
+          "example": "https://files.kaveri.invalid/a12.pdf"
+        }
+      ],
+      "person_enters": [
+        {
+          "step": "decide",
+          "example": {
+            "decision": "Yes, Thursday 11 am"
+          }
+        }
+      ],
+      "assumptions": [],
+      "could_not_do": [
+        "Nobody is told automatically about people with under 2 years; they are only on the list."
+      ]
+    }
+  ]
+}

@@ -1,8 +1,11 @@
 """Secrets, signatures and masking.
 
-* Secrets (API tokens, Tally bridge keys) are stored encrypted per tenant. Each tenant's key is derived
-  from one master key with HKDF, so one leaked tenant key does not open the others. The master key comes
-  from the DEVIL_FLOW_MASTER_KEY environment variable (32+ random bytes, base64), never from a flow.
+* Secrets (API tokens, Tally bridge keys) are stored encrypted. Every secret has its own key, derived with
+  HKDF from one master key, the client and the secret's name. So one leaked key opens one secret, and an
+  encrypted value moved to another client or another name does not open. The master key comes from the
+  DEVIL_FLOW_MASTER_KEY environment variable (32+ random bytes, base64), never from a flow or the database.
+* To change the master key: set the new one, put the old one in DEVIL_FLOW_OLD_MASTER_KEYS (comma-separated),
+  run ``python -m devil_flow rotate-secrets``, then remove the old one once open approvals are answered.
 * Approval replies are signed with HMAC-SHA256 so a decision cannot be forged or replayed for another case.
 * Anything that looks like a secret is masked before it is written to the journal or shown to an AI model.
 """
@@ -14,6 +17,9 @@ import hmac
 import os
 import re
 from typing import Any
+
+from .errors import AccessDenied, PermanentError, TenantBreach
+from .store import check_tenant
 
 SECRET_KEY_PATTERN = re.compile(
     r"(secret|password|passwd|token|api[_-]?key|authorization|account_number|(^|_)(pin|otp|cvv)($|_))", re.I)
@@ -29,26 +35,66 @@ def mask(obj: Any) -> Any:
     return obj
 
 
+def _decode_key(raw: str, name: str) -> bytes:
+    key = base64.urlsafe_b64decode(raw.encode() + b"=" * (-len(raw) % 4))
+    if len(key) < 32:
+        raise RuntimeError(f"{name} must be at least 32 bytes")
+    return key
+
+
 def _master_key() -> bytes:
     raw = os.environ.get("DEVIL_FLOW_MASTER_KEY")
     if not raw:
         raise RuntimeError("DEVIL_FLOW_MASTER_KEY is not set; generate one with: python -m devil_flow keygen")
-    key = base64.urlsafe_b64decode(raw.encode() + b"=" * (-len(raw) % 4))
-    if len(key) < 32:
-        raise RuntimeError("DEVIL_FLOW_MASTER_KEY must be at least 32 bytes")
-    return key
+    return _decode_key(raw, "DEVIL_FLOW_MASTER_KEY")
+
+
+def _old_master_keys() -> list[bytes]:
+    raw = os.environ.get("DEVIL_FLOW_OLD_MASTER_KEYS", "")
+    return [_decode_key(k.strip(), "DEVIL_FLOW_OLD_MASTER_KEYS") for k in raw.split(",") if k.strip()]
 
 
 def new_master_key() -> str:
     return base64.urlsafe_b64encode(os.urandom(32)).decode().rstrip("=")
 
 
-def _tenant_key(tenant: str, purpose: str) -> bytes:
+def _fernet(master: bytes, info: str):
+    from cryptography.fernet import Fernet
     from cryptography.hazmat.primitives import hashes
     from cryptography.hazmat.primitives.kdf.hkdf import HKDF
 
-    return HKDF(algorithm=hashes.SHA256(), length=32, salt=None,
-                info=f"devil-flow:{purpose}:{tenant}".encode()).derive(_master_key())
+    key = HKDF(algorithm=hashes.SHA256(), length=32, salt=None, info=info.encode()).derive(master)
+    return Fernet(base64.urlsafe_b64encode(key))
+
+
+def scrub(obj: Any, values: set[str]) -> Any:
+    """Copy of obj with these exact secret values blanked out, wherever they appear."""
+    if not values:
+        return obj
+    if isinstance(obj, str):
+        for v in values:
+            obj = obj.replace(v, MASK)
+        return obj
+    if isinstance(obj, dict):
+        return {scrub(k, values): scrub(v, values) for k, v in obj.items()}
+    if isinstance(obj, (list, tuple)):
+        return [scrub(v, values) for v in obj]
+    return obj
+
+
+def client_file(tenant: str, path: str, required: bool = False) -> str:
+    """The real path of a client's file. With DEVIL_FLOW_FILES_DIR set, a client can only use files under
+    <that folder>/<client>/, so a case cannot name another client's file or one of the server's own."""
+    root = os.environ.get("DEVIL_FLOW_FILES_DIR")
+    if not root:
+        if required:
+            raise AccessDenied("files need DEVIL_FLOW_FILES_DIR to be set on the server")
+        return path
+    home = os.path.realpath(os.path.join(root, check_tenant(tenant)))
+    real = os.path.realpath(os.path.join(home, path))
+    if os.path.commonpath([home, real]) != home:
+        raise AccessDenied("this file is not in the client's own folder")
+    return real
 
 
 class SecretStore:
@@ -56,39 +102,94 @@ class SecretStore:
         self.store = store
         self.clock = clock
 
-    def _fernet(self, tenant: str):
-        from cryptography.fernet import Fernet
+    def scoped(self, tenant: str) -> "SecretStore":
+        """The same secrets, limited to one client."""
+        return SecretStore(self.store.scoped(tenant), self.clock)
 
-        return Fernet(base64.urlsafe_b64encode(_tenant_key(tenant, "secrets")))
+    def _own(self, tenant: str) -> None:
+        if self.store.tenant not in (None, tenant):
+            raise TenantBreach(f"work for client '{self.store.tenant}' asked for the secrets of client '{tenant}'")
+
+    @staticmethod
+    def _seal(tenant: str, name: str, value: str) -> str:
+        return "v2:" + _fernet(_master_key(), f"devil-flow:secret-v2:{tenant}:{name}").encrypt(value.encode()).decode()
+
+    @staticmethod
+    def _open(tenant: str, name: str, sealed: str) -> str:
+        from cryptography.fernet import InvalidToken
+
+        info = f"devil-flow:secret-v2:{tenant}:{name}"
+        if sealed.startswith("v2:"):
+            sealed = sealed[3:]
+        else:  # stored before each secret had its own key
+            info = f"devil-flow:secrets:{tenant}"
+        for master in [_master_key(), *_old_master_keys()]:
+            try:
+                return _fernet(master, info).decrypt(sealed.encode()).decode()
+            except InvalidToken:
+                continue
+        raise PermanentError(f"secret '{name}' of client '{tenant}' does not open: the master key is wrong or the stored value was changed")
 
     def put(self, tenant: str, name: str, value: str) -> None:
-        ct = self._fernet(tenant).encrypt(value.encode()).decode()
+        self._own(check_tenant(tenant))
+        if not name or not value:
+            raise ValueError("a secret needs a name and a value")
+        sealed = self._seal(tenant, name, value)
         with self.store.tx():
             self.store.run("DELETE FROM secrets WHERE tenant = ? AND name = ?", (tenant, name))
             self.store.run("INSERT INTO secrets (tenant, name, ciphertext, updated_at) VALUES (?, ?, ?, ?)",
-                           (tenant, name, ct, self.clock.now()))
+                           (tenant, name, sealed, self.clock.now()))
 
     def get(self, tenant: str, name: str) -> str | None:
+        self._own(tenant)
         row = self.store.one("SELECT ciphertext FROM secrets WHERE tenant = ? AND name = ?", (tenant, name))
-        if row is None:
-            return None
-        return self._fernet(tenant).decrypt(row["ciphertext"].encode()).decode()
+        return None if row is None else self._open(tenant, name, row["ciphertext"])
+
+    def delete(self, tenant: str, name: str) -> bool:
+        self._own(tenant)
+        return self.store.run("DELETE FROM secrets WHERE tenant = ? AND name = ?", (tenant, name)) > 0
+
+    def values(self, tenant: str) -> list[str]:
+        """Every secret of one client, only so that masking can remove them from text."""
+        return [self.get(tenant, n) for n in self.names(tenant)]
+
+    def rotate(self) -> int:
+        """Encrypt every client's secrets again with the current master key. All or nothing."""
+        if self.store.tenant is not None:
+            raise TenantBreach("changing the master key works across all clients")
+        with self.store.tx():
+            rows = self.store.all("SELECT * FROM secrets")
+            for r in rows:
+                value = self._open(r["tenant"], r["name"], r["ciphertext"])
+                self.store.run("UPDATE secrets SET ciphertext = ? WHERE tenant = ? AND name = ?",
+                               (self._seal(r["tenant"], r["name"], value), r["tenant"], r["name"]))
+        return len(rows)
 
     def names(self, tenant: str) -> list[str]:
+        self._own(tenant)
         return [r["name"] for r in self.store.all("SELECT name FROM secrets WHERE tenant = ? ORDER BY name", (tenant,))]
 
 
-def signing_key() -> bytes:
+def _signing_keys() -> list[bytes]:
+    """The key new signatures use, then older ones that are still accepted."""
     raw = os.environ.get("DEVIL_FLOW_SIGNING_KEY")
     if raw:
-        return raw.encode()
-    return hashlib.sha256(b"devil-flow-signing:" + _master_key()).digest()
+        return [raw.encode()]
+    return [hashlib.sha256(b"devil-flow-signing:" + k).digest() for k in [_master_key(), *_old_master_keys()]]
+
+
+def _sign(key: bytes, parts: tuple[str, ...]) -> str:
+    return hmac.new(key, "|".join(parts).encode(), hashlib.sha256).hexdigest()[:32]
 
 
 def sign(*parts: str) -> str:
-    msg = "|".join(parts).encode()
-    return hmac.new(signing_key(), msg, hashlib.sha256).hexdigest()[:32]
+    return _sign(_signing_keys()[0], parts)
+
+
+def same(a: str | None, b: str | None) -> bool:
+    """Compare two secrets without revealing, through timing, how much of them matched."""
+    return hmac.compare_digest((a or "").encode(), (b or "").encode())
 
 
 def verify(signature: str, *parts: str) -> bool:
-    return hmac.compare_digest(signature or "", sign(*parts))
+    return any([same(signature, _sign(k, parts)) for k in _signing_keys()])

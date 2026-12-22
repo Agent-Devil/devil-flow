@@ -1,0 +1,61 @@
+{
+  "flow": "delivery_check",
+  "name": "Daily delivery check: every shop order should have a courier shipment",
+  "description": "One case per day. Reads the day's orders from the shop and the shipments from the courier, pairs them, and sends ops a report of orders that were never shipped and parcels with no order. The report is also saved to storage (for example S3) as a CSV, once.",
+  "case_key": "=trigger.day",
+  "steps": {
+    "orders": {
+      "type": "http.get",
+      "params": {"url": "{{ config.shop.api_base }}/orders?since={{ trigger.since }}&until={{ trigger.until }}", "auth_secret": "shop_token"}
+    },
+    "shipments": {
+      "type": "http.get",
+      "params": {"url": "{{ config.courier.api_base }}/shipments?since={{ trigger.since }}&until={{ trigger.until }}", "auth_secret": "courier_token"}
+    },
+    "pair": {
+      "type": "match.records",
+      "params": {
+        "left": "=orders.json.orders",
+        "right": "=shipments.json.shipments",
+        "left_name": "orders",
+        "right_name": "shipments",
+        "rules": [
+          {"left": "id", "right": "ref", "how": "text", "weight": 3},
+          {"left": "city", "right": "city", "how": "text", "weight": 1}
+        ],
+        "min_score": 0.75
+      }
+    },
+    "report": {
+      "type": "report.summary",
+      "params": {
+        "title": "Orders not shipped on {{ trigger.day }}",
+        "intro": "{{ pair.counts.paired }} of {{ pair.counts.left }} orders have a shipment. {{ pair.counts.unmatched_right }} parcel(s) have no order.",
+        "rows": "=pair.unmatched_left",
+        "columns": ["id", "item", "qty", "city", "email"],
+        "group_by": "city"
+      }
+    },
+    "save": {
+      "type": "http.post",
+      "params": {
+        "url": "{{ config.storage.api_base }}/{{ coalesce(config.storage.bucket, 'ops-reports') }}/delivery/{{ trigger.day }}.json",
+        "auth_secret": "storage_token",
+        "safe_to_resend": true,
+        "json": {"day": "=trigger.day", "counts": "=pair.counts", "not_shipped": "=pair.unmatched_left",
+                 "no_order": "=pair.unmatched_right", "csv": "=report.csv"}
+      }
+    },
+    "tell_ops": {
+      "type": "notify.message",
+      "params": {"to": "ops", "text": "=report.markdown"}
+    }
+  },
+  "edges": [
+    {"from": "orders", "to": "pair"},
+    {"from": "shipments", "to": "pair"},
+    {"from": "pair", "to": "report"},
+    {"from": "report", "to": "save"},
+    {"from": "report", "to": "tell_ops", "when": "=not pair.all_matched"}
+  ]
+}
