@@ -78,7 +78,7 @@ def ask_model(ctx, model: str, system: str, user: str, max_tokens: int = 300) ->
 class ClassifyStep(StepType):
     name = "classify.item"
     side_effect = "read"
-    connector = "claude"
+    connector = None  # works with no outside system (rules); engine "claude" uses the tenant's anthropic_api_key
     params = {
         "item": {"type": "any", "required": True},
         "labels": {"type": "list", "required": True},
@@ -88,7 +88,8 @@ class ClassifyStep(StepType):
         "instructions": {"type": "string"},
     }
     description = ("Put one item (a message, ticket, post, lead) into one of a fixed set of labels, by keywords "
-                   "(rules) or by asking Claude. Unsure answers are flagged needs_human.")
+                   "(engine rules) or by asking Claude (engine claude). Outputs {label (or null), confidence 0-1, "
+                   "needs_human (true when unsure: branch to a human.task), engine, reason}.")
 
     def check(self, step, flow):
         labels = step.params.get("labels")
@@ -220,7 +221,9 @@ class MatchStep(StepType):
         "right_name": {"type": "string"},
     }
     description = ("Pair records from two lists (orders and shipments, leads and CRM contacts, files and rows) "
-                   "using weighted rules; reports pairs, leftovers on each side and ties a person must settle.")
+                   "using weighted rules (how: exact, text, contains, number, date). Outputs {pairs [{left, right, "
+                   "score, failed_rules}], unmatched_left, unmatched_right, ambiguous (ties for a person), counts, "
+                   "all_matched}.")
 
     def check(self, step, flow):
         rules = step.params.get("rules")
@@ -319,8 +322,8 @@ class ReportStep(StepType):
         "limit": {"type": "number"},
         "intro": {"type": "string"},
     }
-    description = ("Turn rows into a short report: counts and sums (overall and by group), a Markdown table for "
-                   "messages or docs, and a CSV for spreadsheets or storage.")
+    description = ("Turn rows into a short report. Outputs {title, row_count, totals {field: sum}, groups [{key, "
+                   "count, sums}], markdown (send it with notify.message), csv (save it with http.post)}.")
 
     def run(self, ctx, p):
         rows = list(p["rows"] or [])
