@@ -8,7 +8,8 @@ dependencies = ["cryptography>=42"]
 [project.optional-dependencies]
 postgres = ["psycopg[binary]>=3.1"]
 reader = ["pymupdf>=1.24", "pytesseract>=0.3", "pillow>=10", "numpy>=1.26"]
-dev = ["pytest>=8"]
+ai = ["anthropic>=2.24"]
+dev = ["pytest>=8", "anthropic>=2.24"]
 
 [project.scripts]
 devil-flow = "devil_flow.cli:main"

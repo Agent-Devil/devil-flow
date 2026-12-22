@@ -37,6 +37,9 @@ Render deletes a free Postgres database after 30 days, so move to paid plans bef
 
 The bills Reader lives in [reader/](reader) with its own README and deploy notes.
 
+Finding out **what to automate** is a separate part: [devil_flow/discovery/](devil_flow/discovery) interviews staff,
+maps how the company works and ranks its problems by cost. It is tested with a stand-in only, not yet with real Claude.
+
 ## The idea in one minute
 
 - **A flow** is a JSON file that lists **steps** and the **edges** between them.
