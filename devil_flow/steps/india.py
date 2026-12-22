@@ -75,6 +75,9 @@ class ReaderStep(StepType):
         config_path = p.get("reader_config") or ctx.config.get("reader_config") or os.path.join(reader_dir, "config", "client.json")
         if not os.path.exists(p["path"]):
             raise DataError(f"bill file not found: {p['path']}")
+        if p.get("engine") == "claude" and (ctx.config.get("ai") or {}).get("allow_documents") is not True:
+            raise PermanentError("the claude engine sends the whole bill to an AI model and a bill image cannot be masked; "
+                                 "the client must agree first (config ai.allow_documents)")
         reader = self._reader(ctx.memory, reader_dir, config_path, p.get("engine") or "rules", ctx.now.date())
         try:
             result = reader.read(p["path"], bill_id=p.get("bill_id"))

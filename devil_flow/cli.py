@@ -189,11 +189,21 @@ def cmd_cancel(args):
 
 def cmd_secret(args):
     eng = _engine(args)
-    if args.value is None:
+    if args.name is None:
         print("\n".join(eng.secrets.names(args.tenant)))
+    elif args.delete:
+        print("deleted" if eng.secrets.delete(args.tenant, args.name) else "no such secret")
     else:
-        eng.secrets.put(args.tenant, args.name, args.value)
+        value = args.value
+        if value is None:
+            import getpass
+            value = getpass.getpass(f"value for {args.name}: ") if sys.stdin.isatty() else sys.stdin.readline().rstrip("\n")
+        eng.secrets.put(args.tenant, args.name, value)
         print(f"stored {args.name} for {args.tenant}")
+
+
+def cmd_rotate(args):
+    print(f"encrypted {_engine(args).secrets.rotate()} secret(s) again with the current master key")
 
 
 def _worker_loop(db: str, poll: float):  # pragma: no cover
@@ -298,7 +308,9 @@ def main(argv=None):
     sp = add("secret", cmd_secret, "store (or list) an encrypted secret for a tenant")
     sp.add_argument("tenant")
     sp.add_argument("name", nargs="?")
-    sp.add_argument("value", nargs="?")
+    sp.add_argument("value", nargs="?", help="better left out: you are then asked for it, so it stays out of your shell history")
+    sp.add_argument("--delete", action="store_true")
+    add("rotate-secrets", cmd_rotate, "after changing the master key, encrypt every secret with the new one")
     sp = add("serve", cmd_serve, "run the HTTP API")
     sp.add_argument("--host", default=os.environ.get("HOST", "127.0.0.1"))
     sp.add_argument("--port", type=int, default=int(os.environ.get("PORT", "8080")))

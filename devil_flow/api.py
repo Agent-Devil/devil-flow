@@ -25,7 +25,6 @@ Public routes, each with its own check:
 """
 from __future__ import annotations
 
-import hmac
 import html
 import json
 import os
@@ -36,7 +35,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from . import audit
 from .channels import handle_whatsapp_replies, verify_meta_signature
 from .errors import ApprovalError, FlowInvalid
-from .security import verify
+from .security import same, verify
 from .store import loads
 
 
@@ -111,13 +110,13 @@ class Api:
                 if api.insecure:
                     return True
                 got = (self.headers.get("Authorization") or "").removeprefix("Bearer ").strip()
-                return bool(api.token) and hmac.compare_digest(got, api.token)
+                return bool(api.token) and same(got, api.token)
 
             def _bridge_tenant(self) -> str | None:
                 tenant = self.headers.get("X-Bridge-Tenant") or ""
                 got = (self.headers.get("Authorization") or "").removeprefix("Bearer ").strip()
                 want = api.engine.secrets.get(tenant, "bridge_token") if tenant else None
-                return tenant if want and hmac.compare_digest(got, want) else None
+                return tenant if want and same(got, want) else None
 
             def do_GET(self):
                 self._route("GET")

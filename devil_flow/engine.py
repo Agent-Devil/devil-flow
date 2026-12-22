@@ -34,7 +34,7 @@ from . import expr
 from .errors import (ApprovalError, DataError, FlowInvalid, PermanentError, StepError, Suspend,
                      TenantBreach, TransientError)
 from .flow import Flow, canonical, parse_flow, validate
-from .security import SecretStore, mask, sign, verify
+from .security import SecretStore, mask, scrub, sign, verify
 from .store import SHARED, Store, check_tenant, dumps, loads
 
 GENESIS = "0" * 64
@@ -99,6 +99,7 @@ class Ctx:
         self.trigger = env.get("trigger") or {}
         self.dry_run = bool(case.get("dry_run"))
         self.now = dt.datetime.fromtimestamp(engine.clock.now(), dt.timezone.utc)
+        self._secrets_used: set[str] = set()
 
     @property
     def memory(self) -> dict:
@@ -116,14 +117,30 @@ class Ctx:
         value = self.engine.secrets.get(self.tenant, name)
         if value is None:
             raise PermanentError(f"secret '{name}' is not set for tenant '{self.tenant}'")
+        if len(value) >= 6:  # blanking out something shorter would damage ordinary text
+            self._secrets_used.add(value)
         return value
 
+    def scrub(self, obj):
+        """Blank out the secrets this step used, in case an outside system echoed one back."""
+        return scrub(obj, self._secrets_used)
+
+    def ask_model(self, call: Callable[[Any], Any], payload: Any) -> Any:
+        """Send something to an AI model with sensitive details masked, and restore them in the reply.
+        The journal records how many details of each kind were masked, never the details."""
+        from .privacy import Masker, ask_masked
+
+        masker = Masker.for_client(self.config, self.engine.secrets.values(self.tenant))
+        reply = ask_masked(call, payload, masker)
+        self.note("sent to an AI model", masked=dict(masker.counts))
+        return reply
+
     def send(self, channel: str, recipient: str, body: dict) -> str:
-        return self.engine.enqueue_message(self.case_id, channel, recipient, body)
+        return self.engine.enqueue_message(self.case_id, channel, recipient, self.scrub(body))
 
     def note(self, message: str, **data) -> None:
         with self.engine.store.tx():
-            self.engine._append(self.case_id, "note", self.step_id, {"message": message, **data})
+            self.engine._append(self.case_id, "note", self.step_id, self.scrub({"message": message, **data}))
 
     def open_approval(self, **kw) -> None:
         self.engine._open_approval(self, **kw)
@@ -537,14 +554,16 @@ class Engine:
                 out = {}
             if not isinstance(out, dict):
                 out = {"value": out}
+            out = ctx.scrub(out)
             edges = self._edge_results(flow, env, step.id, out, ctx.now)
         except Suspend as s:
-            self._finish(task, "waiting", "step_waiting", {"reason": s.reason, **s.details})
+            self._finish(task, "waiting", "step_waiting", ctx.scrub({"reason": s.reason, **s.details}))
             return
         except expr.ExprError as e:
             self._fail(task, st, DataError(f"expression error: {e}"))
             return
         except StepError as e:
+            e.message, e.details = ctx.scrub(e.message), ctx.scrub(e.details)
             self._fail(task, st, e)
             return
         except LeaseLost:
@@ -554,7 +573,7 @@ class Engine:
             return
         except Exception as e:  # noqa: BLE001
             kind = PermanentError if (st is None or st.side_effect == "pure") else TransientError
-            self._fail(task, st, kind(f"{type(e).__name__}: {e}"))
+            self._fail(task, st, kind(ctx.scrub(f"{type(e).__name__}: {e}")))
             return
         if st.connector:
             self._breaker_success(st.connector)
@@ -695,13 +714,13 @@ class Engine:
                            "VALUES (?, ?, ?, ?, ?, 'intent', ?, ?)", (ctx.tenant, key, ctx.case_id, ctx.step_id, name, now, now))
             self._append(ctx.case_id, "effect_intent", ctx.step_id, {"effect": name, "idem_key": key})
         try:
-            result = fn(key)
+            result = ctx.scrub(fn(key))
         except StepError as e:
             if e.details.get("not_applied"):
                 with self.store.tx():
                     self.store.run("DELETE FROM effects WHERE idem_key = ? AND status = 'intent'", (key,))
                     self._append(ctx.case_id, "effect_abandoned", ctx.step_id,
-                                 {"effect": name, "idem_key": key, "error": e.message})
+                                 {"effect": name, "idem_key": key, "error": ctx.scrub(e.message)})
             raise
         self._commit_effect(ctx, key, name, result or {}, reconciled=False)
         return result or {}
