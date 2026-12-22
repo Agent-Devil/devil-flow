@@ -222,6 +222,16 @@ def cmd_serve(args):  # pragma: no cover
     Api(eng, os.environ.get("DEVIL_FLOW_API_TOKEN"), insecure=args.insecure_dev).serve(args.host, args.port)
 
 
+def cmd_practice(args):  # pragma: no cover
+    from .practice import PracticeServer
+    secret = os.environ.get("DEVIL_FLOW_WA_APP_SECRET")
+    srv = PracticeServer(args.host, args.port, seed=args.seed, webhook_url=args.webhook_url, app_secret=secret)
+    print(f"Practice world on {srv.url} (stand-ins for Instagram, WhatsApp, a CRM, a shop, storage, a database, Claude)")
+    print("Tenant config that points flows at it:")
+    _print(srv.config())
+    srv.httpd.serve_forever()
+
+
 def cmd_bridge(args):  # pragma: no cover
     from .bridge import Bridge
     token = open(args.token_file).read().strip()
@@ -306,6 +316,11 @@ def main(argv=None):
     sp.add_argument("--with-worker", action="store_true",
                     help="also run steps, approval timeouts and messages in this process (one small server)")
     sp.add_argument("--poll", type=float, default=2.0)
+    sp = add("practice", cmd_practice, "run the practice world: stand-ins for Instagram, WhatsApp, a CRM, storage, a database")
+    sp.add_argument("--host", default="127.0.0.1")
+    sp.add_argument("--port", type=int, default=8090)
+    sp.add_argument("--seed", type=int, default=2026)
+    sp.add_argument("--webhook-url", help="where pressed WhatsApp buttons are sent, e.g. http://127.0.0.1:8080/webhooks/whatsapp")
     sp = add("bridge", cmd_bridge, "run the Tally bridge agent (on the client's PC)")
     sp.add_argument("--server", required=True)
     sp.add_argument("--tenant", required=True)

@@ -157,6 +157,7 @@ class _Http(StepType):
         "json": {"type": "any"},
         "auth_secret": {"type": "string"},
         "timeout_s": {"type": "number"},
+        "safe_to_resend": {"type": "bool"},
     }
     connector = "http"
     method = "GET"
@@ -206,7 +207,8 @@ class HttpPostStep(_Http):
     name = "http.post"
     side_effect = "write"
     method = "POST"
-    description = "Write to an HTTP API, once (sends an Idempotency-Key header)."
+    description = ("Write to an HTTP API, once (sends an Idempotency-Key header). Set safe_to_resend when the API "
+                   "honours that header, so a call that failed unclearly is sent again instead of going to a person.")
 
     def run(self, ctx, p):
-        return ctx.effect("post", lambda key: self._call(ctx, p, idem_key=key))
+        return ctx.effect("post", lambda key: self._call(ctx, p, idem_key=key), resend_safe=bool(p.get("safe_to_resend")))
