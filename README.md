@@ -70,6 +70,9 @@ The bills Reader lives in [reader/](reader) with its own README and deploy notes
 | [devil_flow/bridge.py](devil_flow/bridge.py) | Tally bridge agent that runs on the client's PC next to Tally and connects out to us |
 | [devil_flow/audit.py](devil_flow/audit.py) | A readable audit record of one case (Markdown, for a CA) |
 | [devil_flow/security.py](devil_flow/security.py) | Encrypted secrets per client, signed approvals, masking secrets in the journal |
+| [devil_flow/privacy.py](devil_flow/privacy.py) | Masks private details before anything goes to an AI model |
+| [devil_flow/access.py](devil_flow/access.py) | People, roles, and sessions limited to one client |
+| [SECURITY.md](SECURITY.md) | What is protected, on which database, and what is not yet |
 | [devil_flow/cli.py](devil_flow/cli.py) | Command line |
 
 ## How the engine works

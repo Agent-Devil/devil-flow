@@ -8,6 +8,6 @@ RUN pip install --no-cache-dir ".[postgres]"
 COPY flows flows
 RUN useradd --create-home app && mkdir -p /data && chown app /data
 USER app
-ENV HOST=0.0.0.0 PORT=8080 PYTHONUNBUFFERED=1 DEVIL_FLOW_DB=sqlite:////data/devil_flow.db
+ENV HOST=0.0.0.0 PORT=8080 PYTHONUNBUFFERED=1 DEVIL_FLOW_DB=sqlite:////data/devil_flow.db DEVIL_FLOW_FILES_DIR=/data/files
 EXPOSE 8080
 CMD ["python", "-m", "devil_flow", "serve", "--with-worker"]
