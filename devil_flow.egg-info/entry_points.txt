@@ -1,2 +1,0 @@
-[console_scripts]
-devil-flow = devil_flow.cli:main
