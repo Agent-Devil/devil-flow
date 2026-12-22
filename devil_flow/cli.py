@@ -11,7 +11,7 @@ import json
 import os
 import sys
 
-from . import audit
+from . import audit, insights
 from .channels import Dispatcher
 from .engine import Engine
 from .errors import ApprovalError, FlowInvalid
@@ -60,7 +60,7 @@ def cmd_validate(args):
 
 def cmd_publish(args):
     try:
-        fid, ver = _engine(args).publish(_load(args.flow), by=args.by)
+        fid, ver = insights.release(_engine(args), _load(args.flow), by=args.by)
     except FlowInvalid as e:
         print(e)
         sys.exit(1)
@@ -363,6 +363,7 @@ def main(argv=None):
     sp.add_argument("--state", default="bridge_state.db")
     sp.add_argument("--every", type=float, default=15)
     sp.add_argument("--once", action="store_true")
+    insights.add_commands(add, _engine)
     args = p.parse_args(argv)
     args.fn(args)
 

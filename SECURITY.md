@@ -57,8 +57,8 @@ the reply. Passwords and keys are removed for good. [privacy.py](devil_flow/priv
 | --- | --- |
 | viewer | look |
 | member | also start cases and finish tasks |
-| manager | also approve what was sent to them, fix stuck steps, cancel |
-| owner | also set passwords and keys, add and remove people |
+| manager | also approve what was sent to them, fix stuck steps, cancel, correct wrong answers |
+| owner | also set passwords and keys, add and remove people, see the savings report |
 | engineer (Devil.ai) | build flows and settings, start and fix cases; never approves, cannot add people |
 
 `python -m devil_flow user add kaveri asha --role owner` prints a token that works on the HTTP API for that

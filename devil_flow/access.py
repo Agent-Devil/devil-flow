@@ -7,8 +7,9 @@
 | role     | who                          | may                                                              |
 | viewer   | client staff, auditors       | look at cases, approvals and the record                          |
 | member   | client staff                 | also start cases and finish tasks                                |
-| manager  | client team leads            | also approve what was sent to them, fix stuck steps, cancel      |
-| owner    | the client's owner           | also set passwords and keys, and add or remove people            |
+| manager  | client team leads            | also approve what was sent to them, fix stuck steps, cancel,     |
+|          |                              | correct wrong answers                                            |
+| owner    | the client's owner           | also set passwords and keys, add or remove people, see savings   |
 | engineer | Devil.ai's engineer          | build flows and settings, start and fix cases. Never approves,   |
 |          |                              | and cannot add people                                            |
 
@@ -36,8 +37,8 @@ ROLES: dict[str, set[str]] = {
     "viewer": _LOOK,
     "member": _DO,
     "manager": _DO | {"approve", "fix"},
-    "owner": _DO | {"approve", "fix", "secrets", "people"},
-    "engineer": _DO | {"fix", "secrets", "build"},
+    "owner": _DO | {"approve", "fix", "secrets", "people", "savings"},
+    "engineer": _DO | {"fix", "secrets", "build", "savings"},
 }
 _USER_RE = re.compile(r"[a-z][a-z0-9_.-]{0,62}")
 
@@ -105,6 +106,11 @@ class Session:
         if not self.can(action):
             raise AccessDenied(f"the role '{self.user.role}' may not do this ({action})")
 
+    def engine_for(self, action: str):
+        """The engine locked to this person's client, if their role allows the action."""
+        self._need(action)
+        return self._engine
+
     # look
     def cases(self, status=None, flow_id=None) -> list[dict]:
         self._need("look")
@@ -165,8 +171,9 @@ class Session:
 
     # set up
     def publish(self, doc: dict) -> tuple[str, int]:
-        self._need("build")
-        return self._engine.publish(doc, by=self.user.user_id)
+        """Refused if the flow gets a past correction of this client wrong."""
+        from .learning import release
+        return release(self.engine_for("build"), doc, by=self.user.user_id)
 
     def dry_run(self, doc: dict, triggers: list[dict], config: dict | None = None) -> list[dict]:
         self._need("build")

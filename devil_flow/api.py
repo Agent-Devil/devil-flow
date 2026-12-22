@@ -3,6 +3,8 @@
 Admin routes need "Authorization: Bearer $DEVIL_FLOW_API_TOKEN".
 
   POST /flows                              publish a flow document            -> {flow, version}
+                                           (refused if it gets a past correction wrong)
+  /savings, /corrections, /flows/check     see devil_flow/insights.py
   POST /flows/dry-run                      {flow: {...}, triggers: [...], config} -> results
   POST /cases                              {flow, trigger, tenant?, config?}  -> {case_id, created}
   GET  /cases?status=                      list cases
@@ -41,7 +43,7 @@ import re
 import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-from . import audit
+from . import audit, insights
 from .channels import handle_whatsapp_replies, verify_meta_signature
 from .access import Session, Users
 from .errors import AccessDenied, ApprovalError, FlowInvalid, TenantBreach
@@ -82,12 +84,15 @@ def bridge_report(engine, tenant: str, msg_id: str, result: dict) -> dict:
         return {"resumed": True}
 
 
-def person_route(s: Session, method: str, path: str, q: dict, body: dict) -> tuple[int, dict | str]:
+def person_route(s: Session, method: str, path: str, q: dict, body: dict) -> tuple:
     """Routes for a logged-in person. The session checks the role and stays inside the person's client."""
     if not isinstance(body, dict):
         raise ValueError("the body must be a JSON object")
     if body.get("tenant") not in (None, s.user.tenant):
         raise AccessDenied("this token is for another client")
+    ours = insights.person_route(s, method, path, q, body)
+    if ours:
+        return ours
     route = (method, path)
     if route == ("GET", "/me"):
         return 200, {"tenant": s.user.tenant, "user_id": s.user.user_id, "role": s.user.role}
@@ -228,12 +233,16 @@ class Api:
                         got = (self.headers.get("Authorization") or "").removeprefix("Bearer ").strip()
                         session = Users(eng).login(got)
                         if session:
-                            code, res = person_route(session, method, path, q, self._json(raw) if method == "POST" else {})
-                            return self._send(code, res, "text/markdown" if isinstance(res, str) else "application/json")
+                            body = self._json(raw) if method == "POST" else {}
+                            code, res, *ctype = person_route(session, method, path, q, body)
+                            return self._send(code, res, *ctype or ["text/markdown" if isinstance(res, str) else "application/json"])
                         return self._send(401, {"error": "missing or wrong API token"})
                     body = self._json(raw) if method == "POST" else {}
+                    ours = insights.route(eng, method, path, q, body)
+                    if ours:
+                        return self._send(*ours)
                     if path == "/flows" and method == "POST":
-                        fid, ver = eng.publish(body, by=body.get("_published_by"))
+                        fid, ver = insights.release(eng, body, by=body.get("_published_by"))
                         return self._send(201, {"flow": fid, "version": ver})
                     if path == "/flows/dry-run" and method == "POST":
                         return self._send(200, {"results": eng.dry_run(body["flow"], body.get("triggers") or [], config=body.get("config"))})

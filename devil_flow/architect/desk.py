@@ -5,6 +5,7 @@ import hashlib
 import uuid
 
 from ..flow import canonical
+from ..learning import ReleaseBlocked, release
 from ..store import SHARED, dumps, loads
 from .company import Company
 from .core import Architect, inspect
@@ -98,7 +99,10 @@ class ArchitectDesk:
         with own.store.tx():
             if self._free_id(tenant, flow["flow"]) != flow["flow"]:
                 raise DeskError("another flow with this name went live meanwhile; ask for the draft again")
-            fid, version = own.publish(flow, by=by)
+            try:
+                fid, version = release(own, flow, by=by)
+            except ReleaseBlocked as e:
+                raise DeskError("it gets past corrections wrong: " + "; ".join(e.problems)) from e
             p["status"], p["published"], p["setup_needed"] = "live", {"flow": fid, "version": version}, []
             return self._save(p, "approved" + (f": {note}" if note else ""), by)
 

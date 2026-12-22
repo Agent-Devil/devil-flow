@@ -181,7 +181,7 @@ class Engine:
         view = copy.copy(self)
         view.tenant = tenant
         view.store = self.store.scoped(tenant)
-        view.secrets = SecretStore(view.store, self.clock)
+        view.secrets = self.secrets.scoped(tenant)
         return view
 
     def _own_case(self, case_id: str) -> None:

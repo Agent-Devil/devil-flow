@@ -1,0 +1,53 @@
+{
+  "*": {
+    "company": "Kaveri Home (made-up company)",
+    "sample": true,
+    "devil_monthly_cost": 15000,
+    "devil_cost_source": "made-up monthly fee"
+  },
+  "ticket_routing": {
+    "department": "Support", "work": "Sorting customer tickets", "unit": "ticket",
+    "minutes_per_unit": 6, "basis": "measured", "source": "made up: 20 tickets timed over two days in October",
+    "agreed_by": "Owner", "agreed_on": "30 Oct 2026",
+    "hourly_cost": 220, "hourly_cost_source": "made up: average cost of a support person for an hour",
+    "people_minutes": {"approval": 1, "human_task": 3, "fix": 4},
+    "people_minutes_source": "made up: a few answers timed in the first week",
+    "turnaround_hours": 5, "sample": true
+  },
+  "instagram_post": {
+    "department": "Marketing", "work": "Checking and publishing Instagram posts", "unit": "post",
+    "counts_when": "=publish.status != null",
+    "minutes_per_unit": 25, "basis": "told_us", "source": "made up: what the brand manager said in the interview",
+    "agreed_by": "Owner", "agreed_on": "30 Oct 2026",
+    "hourly_cost": 350, "hourly_cost_source": "made up: average cost of a marketing person for an hour",
+    "people_minutes": {"approval": 3, "human_task": 8, "fix": 5},
+    "people_minutes_source": "made up: estimate agreed with the brand manager",
+    "turnaround_hours": 30, "sample": true
+  },
+  "lead_followup": {
+    "department": "Sales", "work": "Adding website enquiries to the CRM and calling", "unit": "enquiry", "unit_plural": "enquiries",
+    "counts_when": "=crm.status != null",
+    "minutes_per_unit": 14, "basis": "told_us", "source": "made up: what two salespeople said in interviews",
+    "agreed_by": "Owner", "agreed_on": "30 Oct 2026",
+    "hourly_cost": 300, "hourly_cost_source": "made up: average cost of a salesperson for an hour",
+    "people_minutes": {"approval": 1, "human_task": 7, "fix": 4},
+    "people_minutes_source": "made up: the call itself still takes about 7 minutes",
+    "sample": true
+  },
+  "data_sync": {
+    "department": "Data", "work": "Copying shop orders to the data warehouse", "unit": "copy", "unit_plural": "copies",
+    "minutes_per_unit": 18, "basis": "measured", "source": "made up: 6 copies timed in October",
+    "agreed_by": "Owner", "agreed_on": "30 Oct 2026",
+    "hourly_cost": 400, "hourly_cost_source": "made up: average cost of a data person for an hour",
+    "people_minutes": {"approval": 1, "human_task": 5, "fix": 10},
+    "people_minutes_source": "made up: estimate", "sample": true
+  },
+  "access_request": {
+    "department": "IT", "work": "Giving staff access to AWS servers", "unit": "request",
+    "counts_when": "=grant.status != null",
+    "minutes_per_unit": 20, "basis": "estimate", "source": "made up: IT lead's guess",
+    "hourly_cost": 450, "hourly_cost_source": "made up: average cost of an IT person for an hour",
+    "people_minutes": {"approval": 2, "human_task": 4, "fix": 5},
+    "people_minutes_source": "made up: estimate", "sample": true
+  }
+}

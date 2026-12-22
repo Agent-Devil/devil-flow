@@ -1,6 +1,7 @@
 """Attempts to do more than a role allows, to act for someone else, and to get round the approval gate."""
 import json
 import os
+import time
 
 import pytest
 
@@ -44,6 +45,7 @@ ATTEMPTS = {
     "finish_task": lambda s: s.finish_task("case_0", "x", {}), "approve": lambda s: s.decide("apr_0", "approve"),
     "fix": lambda s: s.cancel("case_0", "r"), "secrets": lambda s: s.set_secret("k", "vvvv"),
     "people": lambda s: s.people(), "build": lambda s: s.publish(TASK),
+    "savings": lambda s: s.engine_for("savings"),
 }
 
 
@@ -207,6 +209,23 @@ def test_api_keeps_people_inside_their_client(users, engine, http):
     assert http(b, "POST", f"/cases/{cid}/steps/call/finish", {"output": {"ok": True}, "actor": "someone else"})[0] == 200
     assert "someone else" not in dumps(engine.journal(cid))
     assert [e["actor"] for e in engine.journal(cid)][0] == "bala"
+
+
+def test_api_corrections_and_savings_follow_the_role_and_the_client(users, engine, http):
+    tok = {r: users.add(A, r + "1", r) for r in ("member", "manager", "owner", "engineer")}
+    fix = {"case_id": "case_0", "skill": "s", "answer": {"team": "x"}, "why": "w", "actor": "someone else"}
+    assert http(tok["member"], "GET", "/corrections")[1] == {"corrections": []}
+    assert http(tok["member"], "POST", "/corrections", fix)[0] == 403
+    assert http(tok["manager"], "POST", "/corrections", fix)[0] == 400  # allowed, but there is no such case
+    assert http(tok["manager"], "GET", "/corrections?tenant=" + B)[1] == {"corrections": []}
+    assert http(tok["manager"], "POST", "/corrections", {**fix, "tenant": B})[0] == 403
+    month = time.strftime("%Y-%m", time.gmtime(engine.clock.now()))
+    assert http(tok["manager"], "GET", f"/savings?month={month}")[0] == 403
+    code, rep = http(tok["owner"], "GET", f"/savings?month={month}&tenant={B}")
+    assert code == 200 and rep["tenant"] == A
+    base = {"flow": "task", "baseline": {}, "by": "someone else"}
+    assert http(tok["owner"], "POST", "/savings/baselines", base)[0] == 403
+    assert http(tok["engineer"], "POST", "/flows/check", TASK)[1]["ok"]
 
 
 def test_api_roles_and_secrets(users, engine, http):

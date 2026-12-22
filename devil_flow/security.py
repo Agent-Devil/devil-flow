@@ -102,6 +102,10 @@ class SecretStore:
         self.store = store
         self.clock = clock
 
+    def scoped(self, tenant: str) -> "SecretStore":
+        """The same secrets, limited to one client."""
+        return SecretStore(self.store.scoped(tenant), self.clock)
+
     def _own(self, tenant: str) -> None:
         if self.store.tenant not in (None, tenant):
             raise TenantBreach(f"work for client '{self.store.tenant}' asked for the secrets of client '{tenant}'")

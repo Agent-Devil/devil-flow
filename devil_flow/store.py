@@ -17,6 +17,8 @@ effects    side effects with idempotency keys (intent -> committed)
 approvals  approval requests and decisions
 outbox     messages waiting to be sent (WhatsApp, email, alerts)
 breakers   circuit breaker state per connector
+corrections  a person's fixes per client, used on the next similar case and as release tests
+savings_baselines  how long work took by hand, per client and flow (append-only)
 business_keys  keys like (vendor GSTIN, bill no.) claimed by a case, to catch duplicates across cases
 users      people who can log in to one client, with their role (see access.py)
 
@@ -63,6 +65,8 @@ CLIENT_TABLES = {
     "secrets": "SELECT, INSERT, UPDATE, DELETE",
     "business_keys": "SELECT, INSERT",
     "sandbox_payouts": "SELECT, INSERT",
+    "corrections": "SELECT, INSERT, UPDATE",
+    "savings_baselines": "SELECT, INSERT",  # append-only
     "architect_proposals": "SELECT, INSERT, UPDATE",
     "users": "SELECT",  # only Users (access.py) changes people, after checking the role
 }
@@ -209,6 +213,41 @@ CREATE TABLE IF NOT EXISTS sandbox_payouts (
     amount     DOUBLE PRECISION NOT NULL,
     created_at DOUBLE PRECISION NOT NULL
 );
+CREATE TABLE IF NOT EXISTS corrections (
+    correction_id TEXT PRIMARY KEY,
+    tenant        TEXT NOT NULL,
+    skill         TEXT NOT NULL,
+    about_key     TEXT NOT NULL,
+    about         TEXT NOT NULL,
+    answer        TEXT NOT NULL,
+    was           TEXT,
+    why           TEXT NOT NULL,
+    actor         TEXT NOT NULL,
+    source        TEXT NOT NULL,
+    case_id       TEXT NOT NULL,
+    step_id       TEXT NOT NULL,
+    flow_id       TEXT NOT NULL,
+    version       INTEGER NOT NULL,
+    event_n       INTEGER NOT NULL,
+    status        TEXT NOT NULL,
+    created_at    DOUBLE PRECISION NOT NULL,
+    closed_at     DOUBLE PRECISION,
+    closed_by     TEXT,
+    closed_reason TEXT,
+    UNIQUE (tenant, case_id, event_n)
+);
+CREATE INDEX IF NOT EXISTS corrections_lookup ON corrections (tenant, skill, about_key, status);
+CREATE TABLE IF NOT EXISTS savings_baselines (
+    baseline_id    TEXT PRIMARY KEY,
+    tenant         TEXT NOT NULL,
+    flow_id        TEXT NOT NULL,
+    doc            TEXT NOT NULL,
+    effective_from DOUBLE PRECISION NOT NULL,
+    created_at     DOUBLE PRECISION NOT NULL,
+    created_by     TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS savings_baselines_lookup ON savings_baselines (tenant, flow_id, effective_from);
+CREATE INDEX IF NOT EXISTS journal_kind ON journal (kind, ts);
 CREATE TABLE IF NOT EXISTS architect_proposals (
     proposal_id TEXT PRIMARY KEY,
     tenant      TEXT NOT NULL,
