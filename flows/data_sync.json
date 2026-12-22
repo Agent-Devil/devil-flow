@@ -6,8 +6,10 @@
   "steps": {
     "fetch": {
       "type": "http.get",
-      "params": {"url": "{{ config.shop.orders_url }}?since={{ trigger.since }}&until={{ trigger.until }}",
-                 "auth_secret": "shop_token"}
+      "params": {
+        "url": "{{ config.shop.orders_url }}?since={{ trigger.since }}&until={{ trigger.until }}",
+        "auth_secret": "shop_token"
+      }
     },
     "batch": {
       "type": "core.set",
@@ -20,21 +22,43 @@
     },
     "load": {
       "type": "http.post",
-      "retry": {"max_attempts": 8, "backoff_s": 30, "max_backoff_s": 1800},
+      "retry": {
+        "max_attempts": 8,
+        "backoff_s": 30,
+        "max_backoff_s": 1800
+      },
       "params": {
         "url": "=config.warehouse.ingest_url",
         "auth_secret": "warehouse_token",
-        "json": {"table": "orders", "window": "=batch.window", "rows": "=batch.rows"}
+        "json": {
+          "table": "orders",
+          "window": "=batch.window",
+          "rows": "=batch.rows"
+        },
+        "safe_to_resend": true
       }
     },
     "tell_ops": {
       "type": "notify.message",
-      "params": {"to": "ops", "text": "Synced {{ batch.count }} orders for {{ batch.window }} to the warehouse."}
+      "params": {
+        "to": "ops",
+        "text": "Synced {{ batch.count }} orders for {{ batch.window }} to the warehouse."
+      }
     }
   },
   "edges": [
-    {"from": "fetch", "to": "batch"},
-    {"from": "batch", "to": "load", "when": "=batch.count > 0"},
-    {"from": "load", "to": "tell_ops"}
+    {
+      "from": "fetch",
+      "to": "batch"
+    },
+    {
+      "from": "batch",
+      "to": "load",
+      "when": "=batch.count > 0"
+    },
+    {
+      "from": "load",
+      "to": "tell_ops"
+    }
   ]
 }

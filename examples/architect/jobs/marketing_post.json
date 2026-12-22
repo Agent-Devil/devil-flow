@@ -1,0 +1,221 @@
+{
+  "kind": "control",
+  "job": "When Asha writes an Instagram post, check the caption is not empty or too long, get Meera to approve it, then publish it. About 30 posts a month. We know it worked when the post is live on our page and nothing went out without Meera seeing it.",
+  "answers": [
+    {
+      "question": "Can we get the original files or data, not a photo or a retyped copy?",
+      "answer": "Yes, Asha uploads the original image and we get a link to it"
+    }
+  ],
+  "expect": {
+    "outcome": "draft",
+    "uses": [
+      "instagram.publish_post"
+    ],
+    "gated": [
+      "Publish a post"
+    ],
+    "step_types": [
+      "approval.gate"
+    ]
+  },
+  "replies": [
+    {
+      "outcome": "draft",
+      "summary": "Asha's post is checked, Meera approves it, and it is published on Instagram once.",
+      "brief": {
+        "deliverable": {
+          "answer": "publish it",
+          "quote": "publish it",
+          "not_applicable": false
+        },
+        "volume": {
+          "answer": "30 posts a month",
+          "quote": "30 posts a month",
+          "not_applicable": false
+        },
+        "success": {
+          "answer": "the post is live on our page",
+          "quote": "the post is live on our page",
+          "not_applicable": false
+        },
+        "tools": {
+          "answer": "Instagram",
+          "quote": "",
+          "not_applicable": false
+        },
+        "originals": {
+          "answer": "Asha uploads the original image",
+          "quote": "Asha uploads the original image",
+          "not_applicable": false
+        }
+      },
+      "questions": [],
+      "missing": [],
+      "flow": {
+        "id": "instagram_post",
+        "name": "Instagram post with approval",
+        "case_key": "=trigger.post_id",
+        "settings": {
+          "max_caption": 2200
+        },
+        "steps": [
+          {
+            "id": "check",
+            "type": "core.set",
+            "name": "Check the caption length",
+            "params": {
+              "ok": "=len(trim(trigger.caption)) > 0 and len(trigger.caption) <= config.settings.max_caption"
+            },
+            "join": "all"
+          },
+          {
+            "id": "fix",
+            "type": "human.task",
+            "name": "Fix the caption",
+            "params": {
+              "assignee": "asha",
+              "title": "Fix the caption of post {{ trigger.post_id }}",
+              "instructions": "It must be 1 to {{ config.settings.max_caption }} characters."
+            },
+            "join": "all"
+          },
+          {
+            "id": "post",
+            "type": "core.set",
+            "name": "Final post",
+            "params": {
+              "caption": "=coalesce(fix.caption, trigger.caption)",
+              "image_url": "=trigger.image_url"
+            },
+            "join": "any"
+          },
+          {
+            "id": "gate",
+            "type": "approval.gate",
+            "name": "Meera approves",
+            "params": {
+              "message": "Publish this post to Instagram? {{ post.caption }}",
+              "facts": {
+                "image": "=post.image_url"
+              },
+              "policy": {
+                "bands": [
+                  {
+                    "up_to": null,
+                    "approvers": [
+                      "meera"
+                    ],
+                    "quorum": 1
+                  }
+                ]
+              },
+              "maker": "asha"
+            },
+            "join": "all"
+          },
+          {
+            "id": "publish",
+            "type": "http.post",
+            "name": "Publish",
+            "params": {
+              "url": "=config.instagram.publish_url",
+              "auth_secret": "instagram_token",
+              "json": {
+                "caption": "=post.caption",
+                "image_url": "=post.image_url"
+              }
+            },
+            "join": "all"
+          },
+          {
+            "id": "tell_done",
+            "type": "notify.message",
+            "name": "Tell Asha it is live",
+            "params": {
+              "to": "asha",
+              "text": "Post {{ trigger.post_id }} is live on Instagram."
+            },
+            "join": "all"
+          },
+          {
+            "id": "tell_no",
+            "type": "notify.message",
+            "name": "Tell Asha it was refused",
+            "params": {
+              "to": "asha",
+              "text": "Post {{ trigger.post_id }} was not approved: {{ gate.note }}"
+            },
+            "join": "all"
+          }
+        ],
+        "edges": [
+          {
+            "from": "check",
+            "to": "fix",
+            "when": "=not check.ok"
+          },
+          {
+            "from": "check",
+            "to": "post",
+            "when": "=check.ok"
+          },
+          {
+            "from": "fix",
+            "to": "post",
+            "when": null
+          },
+          {
+            "from": "post",
+            "to": "gate",
+            "when": null
+          },
+          {
+            "from": "gate",
+            "to": "publish",
+            "when": "=gate.approved"
+          },
+          {
+            "from": "publish",
+            "to": "tell_done",
+            "when": null
+          },
+          {
+            "from": "gate",
+            "to": "tell_no",
+            "when": "=not gate.approved"
+          }
+        ]
+      },
+      "trigger_fields": [
+        {
+          "name": "post_id",
+          "meaning": "The post's number",
+          "example": "P-101"
+        },
+        {
+          "name": "caption",
+          "meaning": "The text of the post",
+          "example": "Diwali lamps are here"
+        },
+        {
+          "name": "image_url",
+          "meaning": "Link to the original image",
+          "example": "https://files.kaveri.invalid/p101.jpg"
+        }
+      ],
+      "person_enters": [
+        {
+          "step": "fix",
+          "example": {
+            "caption": "Diwali lamps are here"
+          }
+        }
+      ],
+      "assumptions": [
+        "Instagram's limit of 2,200 characters is the longest caption allowed."
+      ],
+      "could_not_do": []
+    }
+  ]
+}

@@ -197,7 +197,7 @@ class Learning:
         case = self._case(tenant, case_id)
         if case["dry_run"]:
             raise ValueError("this was a dry run; correct a real case")
-        flow = self.engine.flow(case["flow_id"], case["version"])
+        flow = self.engine._case_flow(case_id)
         outputs = self.engine.state(case_id).outputs
         for step in recall_steps(flow, skill):
             looked_up = outputs.get(step.id)
@@ -234,7 +234,7 @@ class Learning:
             if d.get("action") != "output":
                 continue
             case = self.engine.case(r["case_id"])
-            flow = self.engine.flow(case["flow_id"], case["version"])
+            flow = self.engine._case_flow(r["case_id"])
             step = next((s for s in recall_steps(flow) if s.params.get("for") == r["step_id"]), None)
             if step is None:
                 continue
@@ -271,7 +271,8 @@ class Learning:
     # ------------------------------------------------------------------ release tests
 
     def check_release(self, doc: dict, registry=None, trials: int = 1) -> dict:
-        """Replay the case behind every active fix, for every client that uses this flow.
+        """Replay the case behind every active fix, for every client this version would reach: on an engine from
+        for_tenant() that client alone, otherwise every client that runs the shared flow and has no own version.
 
         Two questions per fix:
         1. As the client will run it, with their saved fixes: is the answer right? It must be.
@@ -290,15 +291,17 @@ class Learning:
             current = self.engine.flow(candidate.flow_id)
         except KeyError:
             current = None
-        tenants = [r["tenant"] for r in self.store.all(
-            "SELECT DISTINCT tenant FROM cases WHERE flow_id = ? AND dry_run = 0 ORDER BY tenant", (candidate.flow_id,))]
+        tenants = [self.engine.tenant] if self.engine.tenant else [r["tenant"] for r in self.store.all(
+            "SELECT DISTINCT tenant FROM cases c WHERE flow_id = ? AND dry_run = 0 AND NOT EXISTS "
+            "(SELECT 1 FROM flows f WHERE f.tenant = c.tenant AND f.flow_id = c.flow_id) ORDER BY tenant", (candidate.flow_id,))]
         tests = []
         for tenant in tenants:
-            self.harvest(tenant)
-            fixes = self.corrections(tenant)
+            own = Learning(self.engine.for_tenant(tenant))
+            own.harvest(tenant)
+            fixes = own.corrections(tenant)
             for c in (f for f in fixes if f["flow_id"] == candidate.flow_id):
                 def run(flow, reg, memory):
-                    seen = [self._replay(flow, reg, c, memory) for _ in range(max(1, trials))]
+                    seen = [own._replay(flow, reg, c, memory) for _ in range(max(1, trials))]
                     counts = collections.Counter(s[0] for s in seen)
                     result = min(counts, key=lambda k: (-counts[k], RANK[k]))
                     return result, next(why for r, why in seen if r == result)
@@ -326,7 +329,7 @@ class Learning:
             return "not_run", f"this version no longer looks up saved fixes for '{c['skill']}'"
         judge = step.params["for"]
         case = self.engine.case(c["case_id"])
-        old_flow = self.engine.flow(case["flow_id"], case["version"])
+        old_flow = self.engine._case_flow(c["case_id"])
         recorded = {s: (old_flow.steps[s].type, out) for s, out in self.engine.state(c["case_id"]).outputs.items()
                     if out is not None and s in old_flow.steps}
         box = Engine(SQLiteStore(":memory:"), _recorded_registry(registry, recorded, judge),
@@ -405,7 +408,8 @@ def _tenant(tenant: str) -> str:
 
 
 def release(engine, doc: dict, by: str | None = None, registry=None, trials: int = 1) -> tuple[str, int]:
-    """Publish a flow only if it passes every past correction. Raises ReleaseBlocked if it doesn't."""
+    """Publish a flow only if it passes every past correction. Raises ReleaseBlocked if it doesn't.
+    On an engine from for_tenant() the flow is private to that client, and only its own corrections count."""
     report = Learning(engine).check_release(doc, registry, trials)
     if not report["ok"]:
         raise ReleaseBlocked(report)

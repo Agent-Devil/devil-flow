@@ -1,0 +1,72 @@
+{
+  "flow": "support_triage",
+  "name": "Support message: sort it, route it to the right team, log it in the CRM",
+  "description": "One case per customer message (WhatsApp, email or web form). The message is sorted into a topic, by keywords or by Claude (config.triage.engine). If the sort is unsure, a support lead picks the topic. The right team is told and the message is noted on the customer's CRM record once.",
+  "case_key": "=trigger.message_id",
+  "steps": {
+    "sort": {
+      "type": "classify.item",
+      "params": {
+        "item": "=trigger.subject + ' ' + trigger.text",
+        "engine": "=coalesce(config.triage.engine, 'rules')",
+        "min_confidence": 0.6,
+        "labels": [
+          {"label": "delivery", "description": "where is my order, late or missing delivery",
+           "keywords": ["where", "delivery", "delivered", "late", "courier", "tracking", "not received", "shipped"]},
+          {"label": "product_question", "description": "question about a product before or after buying",
+           "keywords": ["ingredients", "size", "stock", "available", "how to use", "expiry", "vegan"]},
+          {"label": "complaint", "description": "damaged, wrong item or bad experience",
+           "keywords": ["damaged", "broken", "wrong", "leaking", "bad", "rude", "complaint", "spoiled"]},
+          {"label": "partnership", "description": "collaboration, influencer, bulk or reseller enquiry",
+           "keywords": ["collab", "collaboration", "influencer", "bulk", "reseller", "distributor", "partner"]}
+        ]
+      }
+    },
+    "pick": {
+      "type": "human.task",
+      "params": {
+        "assignee": "=config.triage.lead",
+        "title": "Which team should answer {{ trigger.from }}?",
+        "instructions": "Enter {\"topic\": one of delivery, product_question, complaint, partnership}.",
+        "data": {"message": "=trigger.text", "guess": "=sort.label", "confidence": "=sort.confidence"}
+      }
+    },
+    "topic": {
+      "type": "core.set",
+      "join": "any",
+      "params": {
+        "topic": "=coalesce(pick.topic, sort.label)",
+        "sorted_by": "=if(pick, 'person', sort.engine)"
+      }
+    },
+    "tell_team": {
+      "type": "notify.message",
+      "params": {
+        "to": "=get(config.triage.teams, topic.topic)",
+        "text": "New {{ topic.topic }} message from {{ trigger.from }}: {{ trigger.subject }}"
+      }
+    },
+    "find_customer": {
+      "type": "http.get",
+      "params": {"url": "{{ config.crm.api_base }}/contacts?email={{ lower(trigger.from) }}", "auth_secret": "crm_token"}
+    },
+    "log": {
+      "type": "http.post",
+      "params": {
+        "url": "{{ config.crm.api_base }}/deals",
+        "auth_secret": "crm_token",
+        "safe_to_resend": true,
+        "json": {"contact_id": "=find_customer.json.data[0].id", "title": "Support: {{ topic.topic }}",
+                 "stage": "open", "note": "=trigger.text"}
+      }
+    }
+  },
+  "edges": [
+    {"from": "sort", "to": "pick", "when": "=sort.needs_human"},
+    {"from": "sort", "to": "topic", "when": "=not sort.needs_human"},
+    {"from": "pick", "to": "topic"},
+    {"from": "topic", "to": "tell_team"},
+    {"from": "topic", "to": "find_customer"},
+    {"from": "find_customer", "to": "log", "when": "=len(find_customer.json.data) > 0"}
+  ]
+}

@@ -16,6 +16,15 @@ Admin routes need "Authorization: Bearer $DEVIL_FLOW_API_TOKEN".
   GET  /approvals?status=pending           approvals
   POST /approvals/{id}/decide              {approver, decision, sig, note?}
 
+With a person's token (from `python -m devil_flow user add`) instead of the admin token, the same routes work
+for that person's own client only, limited by their role (access.py). Who acted is taken from the token.
+These need a person's token:
+  POST /cases/{id}/steps/{step}/finish     {output}  finish a task for a person
+  GET  /secrets                            names of stored passwords and keys (never the values)
+  POST /secrets                            {name, value}
+  GET  /people   POST /people              {user_id, role} -> {token}
+  POST /people/{id}/remove
+
 Public routes, each with its own check:
   GET  /approve?id=&d=&sig=                a confirm page for a link sent to an approver (signature checked)
   POST /approve                            the confirm page's form
@@ -27,7 +36,6 @@ Public routes, each with its own check:
 """
 from __future__ import annotations
 
-import hmac
 import html
 import json
 import os
@@ -37,23 +45,26 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from . import audit, insights
 from .channels import handle_whatsapp_replies, verify_meta_signature
-from .errors import ApprovalError, FlowInvalid
-from .security import verify
+from .access import Session, Users
+from .errors import AccessDenied, ApprovalError, FlowInvalid, TenantBreach
+from .security import same, verify
 from .store import loads
 
 
 def bridge_jobs(engine, tenant: str) -> list[dict]:
-    rows = engine.store.all("SELECT msg_id, case_id, body FROM outbox WHERE channel = 'tally_bridge' AND recipient = ? "
-                            "AND status = 'pending' ORDER BY created_at", (tenant,))
+    engine = engine.for_tenant(tenant)
+    rows = engine.store.all("SELECT msg_id, case_id, body FROM outbox WHERE channel = 'tally_bridge' AND recipient = ? AND tenant = ? "
+                            "AND status = 'pending' ORDER BY created_at", (tenant, tenant))
     return [{"msg_id": r["msg_id"], "case_id": r["case_id"], **{k: v for k, v in loads(r["body"]).items() if k in ("remote_id", "xml", "step")}}
             for r in rows]
 
 
 def bridge_report(engine, tenant: str, msg_id: str, result: dict) -> dict:
     """The bridge says what Tally answered. Success resumes the waiting tally step; errors go to a person."""
+    engine = engine.for_tenant(tenant)
     with engine.store.tx():
-        row = engine.store.one("SELECT * FROM outbox WHERE msg_id = ? AND channel = 'tally_bridge' AND recipient = ?",
-                               (msg_id, tenant))
+        row = engine.store.one("SELECT * FROM outbox WHERE msg_id = ? AND channel = 'tally_bridge' AND recipient = ? AND tenant = ?",
+                               (msg_id, tenant, tenant))
         if row is None:
             raise KeyError("no such job for this tenant")
         if row["status"] != "pending":
@@ -71,6 +82,67 @@ def bridge_report(engine, tenant: str, msg_id: str, result: dict) -> dict:
             return {"resumed": False}
         engine._resume(row["case_id"], body["step"], {"mode": "bridge", "remote_id": body["remote_id"], **result}, actor=f"bridge:{tenant}")
         return {"resumed": True}
+
+
+def person_route(s: Session, method: str, path: str, q: dict, body: dict) -> tuple:
+    """Routes for a logged-in person. The session checks the role and stays inside the person's client."""
+    if not isinstance(body, dict):
+        raise ValueError("the body must be a JSON object")
+    if body.get("tenant") not in (None, s.user.tenant):
+        raise AccessDenied("this token is for another client")
+    ours = insights.person_route(s, method, path, q, body)
+    if ours:
+        return ours
+    route = (method, path)
+    if route == ("GET", "/me"):
+        return 200, {"tenant": s.user.tenant, "user_id": s.user.user_id, "role": s.user.role}
+    if route == ("GET", "/cases"):
+        return 200, {"cases": s.cases(q.get("status"), q.get("flow"))}
+    if route == ("POST", "/cases"):
+        cid, created = s.start_case(body["flow"], body.get("trigger") or {}, body.get("config"))
+        return (201 if created else 200), {"case_id": cid, "created": created}
+    if route == ("GET", "/approvals"):
+        return 200, {"approvals": s.approvals(q.get("case"), q.get("status"))}
+    if route == ("POST", "/flows"):
+        fid, ver = s.publish(body)
+        return 201, {"flow": fid, "version": ver}
+    if route == ("POST", "/flows/dry-run"):
+        return 200, {"results": s.dry_run(body["flow"], body.get("triggers") or [], body.get("config"))}
+    if route == ("GET", "/secrets"):
+        return 200, {"names": s.secret_names()}
+    if route == ("POST", "/secrets"):
+        s.set_secret(body["name"], body["value"])
+        return 200, {"ok": True}
+    if route == ("GET", "/people"):
+        return 200, {"people": s.people()}
+    if route == ("POST", "/people"):
+        return 201, {"token": s.add_person(body["user_id"], body["role"])}
+    m = re.fullmatch(r"/people/([a-z][a-z0-9_.-]*)/remove", path)
+    if m and method == "POST":
+        return 200, {"removed": s.remove_person(m.group(1))}
+    m = re.fullmatch(r"/approvals/(apr_[0-9a-f]+)/decide", path)
+    if m and method == "POST":
+        return 200, s.decide(m.group(1), body["decision"], body.get("note"))
+    m = re.fullmatch(r"/cases/(case_[0-9a-f]+)(?:/(journal|audit|cancel)|/steps/([a-z][a-z0-9_]*)/(resolve|finish))?", path)
+    if m:
+        cid, what, step, act = m.groups()
+        if method == "GET" and not step:
+            if what is None:
+                return 200, s.case(cid)
+            if what == "journal":
+                return 200, {"events": s.journal(cid)}
+            if what == "audit":
+                return 200, s.audit(cid)
+        if method == "POST" and what == "cancel":
+            s.cancel(cid, body["reason"])
+            return 200, {"ok": True}
+        if method == "POST" and act == "resolve":
+            s.resolve(cid, step, body["action"], body.get("output"), body.get("note"))
+            return 200, {"ok": True}
+        if method == "POST" and act == "finish":
+            s.finish_task(cid, step, body.get("output") or {})
+            return 200, {"ok": True}
+    return 404, {"error": "not found"}
 
 
 class Api:
@@ -111,13 +183,13 @@ class Api:
                 if api.insecure:
                     return True
                 got = (self.headers.get("Authorization") or "").removeprefix("Bearer ").strip()
-                return bool(api.token) and hmac.compare_digest(got, api.token)
+                return bool(api.token) and same(got, api.token)
 
             def _bridge_tenant(self) -> str | None:
                 tenant = self.headers.get("X-Bridge-Tenant") or ""
                 got = (self.headers.get("Authorization") or "").removeprefix("Bearer ").strip()
                 want = api.engine.secrets.get(tenant, "bridge_token") if tenant else None
-                return tenant if want and hmac.compare_digest(got, want) else None
+                return tenant if want and same(got, want) else None
 
             def do_GET(self):
                 self._route("GET")
@@ -158,6 +230,12 @@ class Api:
                         return self._send(404, {"error": "not found"})
                     # ---------------- admin routes
                     if not self._admin():
+                        got = (self.headers.get("Authorization") or "").removeprefix("Bearer ").strip()
+                        session = Users(eng).login(got)
+                        if session:
+                            body = self._json(raw) if method == "POST" else {}
+                            code, res, *ctype = person_route(session, method, path, q, body)
+                            return self._send(code, res, *ctype or ["text/markdown" if isinstance(res, str) else "application/json"])
                         return self._send(401, {"error": "missing or wrong API token"})
                     body = self._json(raw) if method == "POST" else {}
                     ours = insights.route(eng, method, path, q, body)
@@ -200,6 +278,10 @@ class Api:
                     return self._send(422, {"error": "flow is not valid", "problems": e.problems})
                 except ApprovalError as e:
                     return self._send(409, {"error": str(e)})
+                except AccessDenied as e:
+                    return self._send(403, {"error": str(e)})
+                except TenantBreach:
+                    return self._send(403, {"error": "not allowed"})
                 except (KeyError, ValueError) as e:
                     return self._send(400, {"error": str(e)})
 

@@ -220,6 +220,45 @@ def test_release_check_covers_every_client_and_keeps_their_fixes_apart(eng):
     assert rep["ok"] and {t["tenant"]: t["expected"]["team"] for t in rep["tests"]} == {"a": "product help", "b": "sales"}
 
 
+def test_a_clients_own_version_is_checked_against_its_own_fixes_only(eng):
+    teach(eng, ticket(eng, "1", tenant="a"), "product help")
+    teach(eng, ticket(eng, "1", tenant="b"), "sales")
+    a = eng.for_tenant("a")
+    forgets = load("ticket_routing")
+    forgets["steps"]["recall"]["params"]["about"] = {"id": "=trigger.ticket_id"}
+    with pytest.raises(ReleaseBlocked) as e:
+        release(a, forgets)
+    assert "product help" in str(e.value) and "sales" not in str(e.value)
+    own = {**load("ticket_routing"), "description": "a's own"}
+    release(a, own)
+    assert eng.flow("ticket_routing").doc.get("description") != "a's own"
+    # fixes on the client's own flow are saved, corrected and guarded too, also when asked from the plain engine
+    cid = ticket(eng, "2", "Which plug fits?", tenant="a")
+    teach(eng, cid, "sales")
+    Learning(eng).correct("a", cid, "ticket_team", {"team": "payments"}, "lead", "changed")
+    assert len(Learning(a).check_release(own)["tests"]) == 2
+    # a new shared version does not reach client a any more, so only b's fixes count
+    assert [t["tenant"] for t in Learning(eng).check_release(load("ticket_routing"))["tests"]] == ["b"]
+
+
+def test_an_ai_step_can_open_its_key_during_release_tests(eng):
+    seen = []
+
+    def judge(ctx, p):
+        seen.append(ctx.secret("ai_key"))
+        return {"a": "yes"}
+
+    eng.registry.add(FunctionStep("t.ai", judge))
+    eng.secrets.put("a", "ai_key", "key-123456")
+    eng.publish(judged_flow("t.ai"))
+    cid, _ = eng.start_case("judged", {"id": "1", "q": "x"}, tenant="a")
+    eng.run_until_idle()
+    Learning(eng).correct("a", cid, "s", {"a": "yes"}, "lead", "checked")
+    seen.clear()
+    rep = Learning(eng).check_release({**judged_flow("t.ai"), "description": "new"})
+    assert rep["ok"] and rep["tests"][0]["alone"] == "right" and seen and set(seen) == {"key-123456"}
+
+
 def test_new_step_code_is_tested_and_reads_come_from_the_record(eng):
     from devil_flow import default_registry
 

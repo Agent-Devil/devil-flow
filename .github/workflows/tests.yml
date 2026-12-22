@@ -18,7 +18,7 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - run: pip install -e ".[postgres,dev]"
+      - run: pip install -e ".[postgres,dev,architect]"
       - run: python -m pytest -q
         env:
           DEVIL_FLOW_TEST_PG: postgresql://df:df@localhost:5432/dftest

@@ -189,11 +189,34 @@ def cmd_cancel(args):
 
 def cmd_secret(args):
     eng = _engine(args)
-    if args.value is None:
+    if args.name is None:
         print("\n".join(eng.secrets.names(args.tenant)))
+    elif args.delete:
+        print("deleted" if eng.secrets.delete(args.tenant, args.name) else "no such secret")
     else:
-        eng.secrets.put(args.tenant, args.name, args.value)
+        value = args.value
+        if value is None:
+            import getpass
+            value = getpass.getpass(f"value for {args.name}: ") if sys.stdin.isatty() else sys.stdin.readline().rstrip("\n")
+        eng.secrets.put(args.tenant, args.name, value)
         print(f"stored {args.name} for {args.tenant}")
+
+
+def cmd_user(args):
+    from .access import Users
+    users = Users(_engine(args))
+    if args.action == "add":
+        token = users.add(args.tenant, args.user, args.role, args.days)
+        print(f"{args.user} is {args.role} at {args.tenant}. Token (shown once, valid {args.days:g} days):\n{token}")
+    elif args.action == "remove":
+        print("removed" if users.remove(args.tenant, args.user) else "no such person")
+    else:
+        for u in users.list(args.tenant):
+            print(f"{u['user_id']:<20} {u['role']}")
+
+
+def cmd_rotate(args):
+    print(f"encrypted {_engine(args).secrets.rotate()} secret(s) again with the current master key")
 
 
 def _worker_loop(db: str, poll: float):  # pragma: no cover
@@ -215,11 +238,24 @@ def _worker_loop(db: str, poll: float):  # pragma: no cover
 def cmd_serve(args):  # pragma: no cover
     from .api import Api
     eng = _engine(args)
+    if eng.store.kind == "sqlite" and eng.store.one("SELECT COUNT(DISTINCT tenant) AS n FROM cases")["n"] > 1:
+        print("note: several clients share this SQLite file. SQLite cannot enforce their separation; "
+              "use Postgres for real client data (see SECURITY.md)", flush=True)
     if args.with_worker:
         import threading
         threading.Thread(target=_worker_loop, args=(args.db, args.poll), daemon=True, name="worker").start()
         print("worker running in the same process", flush=True)
     Api(eng, os.environ.get("DEVIL_FLOW_API_TOKEN"), insecure=args.insecure_dev).serve(args.host, args.port)
+
+
+def cmd_practice(args):  # pragma: no cover
+    from .practice import PracticeServer
+    secret = os.environ.get("DEVIL_FLOW_WA_APP_SECRET")
+    srv = PracticeServer(args.host, args.port, seed=args.seed, webhook_url=args.webhook_url, app_secret=secret)
+    print(f"Practice world on {srv.url} (stand-ins for Instagram, WhatsApp, a CRM, a shop, storage, a database, Claude)")
+    print("Tenant config that points flows at it:")
+    _print(srv.config())
+    srv.httpd.serve_forever()
 
 
 def cmd_bridge(args):  # pragma: no cover
@@ -298,7 +334,15 @@ def main(argv=None):
     sp = add("secret", cmd_secret, "store (or list) an encrypted secret for a tenant")
     sp.add_argument("tenant")
     sp.add_argument("name", nargs="?")
-    sp.add_argument("value", nargs="?")
+    sp.add_argument("value", nargs="?", help="better left out: you are then asked for it, so it stays out of your shell history")
+    sp.add_argument("--delete", action="store_true")
+    sp = add("user", cmd_user, "add, remove or list the people of a client")
+    sp.add_argument("action", choices=["add", "remove", "list"])
+    sp.add_argument("tenant")
+    sp.add_argument("user", nargs="?")
+    sp.add_argument("--role", default="viewer")
+    sp.add_argument("--days", type=float, default=30)
+    add("rotate-secrets", cmd_rotate, "after changing the master key, encrypt every secret with the new one")
     sp = add("serve", cmd_serve, "run the HTTP API")
     sp.add_argument("--host", default=os.environ.get("HOST", "127.0.0.1"))
     sp.add_argument("--port", type=int, default=int(os.environ.get("PORT", "8080")))
@@ -306,6 +350,11 @@ def main(argv=None):
     sp.add_argument("--with-worker", action="store_true",
                     help="also run steps, approval timeouts and messages in this process (one small server)")
     sp.add_argument("--poll", type=float, default=2.0)
+    sp = add("practice", cmd_practice, "run the practice world: stand-ins for Instagram, WhatsApp, a CRM, storage, a database")
+    sp.add_argument("--host", default="127.0.0.1")
+    sp.add_argument("--port", type=int, default=8090)
+    sp.add_argument("--seed", type=int, default=2026)
+    sp.add_argument("--webhook-url", help="where pressed WhatsApp buttons are sent, e.g. http://127.0.0.1:8080/webhooks/whatsapp")
     sp = add("bridge", cmd_bridge, "run the Tally bridge agent (on the client's PC)")
     sp.add_argument("--server", required=True)
     sp.add_argument("--tenant", required=True)

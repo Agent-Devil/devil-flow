@@ -166,7 +166,7 @@ class Savings:
             f = flows.setdefault(c["flow_id"], {"started": 0, "finished": 0, "not_counted": 0, "still_open": 0, "units": 0.0,
                                                 "touches": dict.fromkeys(TOUCHES, 0), "stopped": 0, "repeats": 0, "hours_each": []})
             self._add_case(f, c, base.get(c["flow_id"]), start, end, broken, lessons)
-        rows = [self._row(fid, f, base.get(fid)) for fid, f in flows.items()
+        rows = [self._row(tenant, fid, f, base.get(fid)) for fid, f in flows.items()
                 if f["started"] or f["finished"] or f["still_open"] or any(f["touches"].values())]
         rows.sort(key=lambda r: (-(r["minutes_freed"] or 0), r["flow"]))
         return self._total(tenant, month, start, end, until, client, rows, broken, lessons)
@@ -222,7 +222,7 @@ class Savings:
             f["units"] += 1
             return
         case = self.engine.case(c["case_id"])
-        steps = self.engine.flow(case["flow_id"], case["version"]).steps
+        steps = self.engine._case_flow(c["case_id"]).steps
         # steps that were never reached read as empty rather than failing
         env = {**dict.fromkeys(steps), **self.engine._env(case, self.engine.state(c["case_id"]))}
         try:
@@ -235,9 +235,9 @@ class Savings:
             return
         f["units"] += units
 
-    def _row(self, flow_id: str, f: dict, base: dict | None) -> dict:
+    def _row(self, tenant: str, flow_id: str, f: dict, base: dict | None) -> dict:
         try:
-            name = self.engine.flow(flow_id).name
+            name = self.engine.flow(flow_id, tenant=tenant).name
         except KeyError:
             name = flow_id
         hours = f.pop("hours_each")
