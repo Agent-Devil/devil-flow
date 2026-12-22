@@ -56,6 +56,28 @@ def test_classify_with_claude_stand_in(engine, world):
     assert len(sent) == 1
 
 
+def test_classify_masks_what_claude_sees_and_restores_its_answer(engine, monkeypatch):
+    sent = []
+
+    def fake_claude(ctx, model, system, user, max_tokens=300):
+        sent.append(system + user)
+        item = json.loads(user.split("<item>")[1].split("</item>")[0])
+        return {"model": "fake", "content": [{"type": "text", "text": json.dumps(
+            {"label": "delivery", "confidence": 0.9, "reason": f"{item['from']} at {item['phone']} asks about a parcel"})}]}
+
+    monkeypatch.setattr("devil_flow.steps.skills.call_claude", fake_claude)
+    doc = {"flow": "c3", "case_key": "=trigger.id", "steps": {"sort": {"type": "classify.item", "params": {
+        "item": "=trigger.item", "engine": "claude", "labels": LABELS}}}, "edges": []}
+    engine.publish(doc)
+    item = {"from": "Asha Rao", "phone": "98480 22338", "address": "12 MG Road", "text": "Asha here, PAN ABCPE1234F, where is it?"}
+    cid, _ = engine.start_case("c3", {"id": "1", "item": item}, tenant="t",
+                               config={"people": {"asha": {"name": "Asha Rao", "address": "x"}}})
+    engine.run_until_idle()
+    assert len(sent) == 1 and not any(v in sent[0] for v in ("Asha Rao", "22338", "MG Road", "ABCPE1234F"))
+    out = engine.state(cid).outputs["sort"]
+    assert out["label"] == "delivery" and out["reason"] == "Asha Rao at 98480 22338 asks about a parcel"
+
+
 def test_classify_claude_bad_key_stops_for_a_person(engine, world):
     engine.secrets.put("t", "anthropic_api_key", "bad")
     doc = {"flow": "c2", "case_key": "=trigger.id", "steps": {"sort": {"type": "classify.item", "params": {

@@ -46,18 +46,12 @@ def _labels(raw) -> list[dict]:
 
 # ---------------------------------------------------------------------- Classify
 
-def prepare_for_model(text: str, ctx) -> str:
-    """Everything sent to an AI model passes through here. The client-safety work replaces this with the
-    masking helper (devil_flow/privacy.py) once it lands; until then it sends the text unchanged."""
-    return text
-
-
-def ask_model(ctx, model: str, system: str, user: str, max_tokens: int = 300) -> dict:
+def call_claude(ctx, model: str, system: str, user: str, max_tokens: int = 300) -> dict:
     """One call to the Claude Messages API (or the practice stand-in, via config.claude.api_base).
-    Kept small on purpose so it can be wrapped (masking, cost caps, logging)."""
+    Sends the text as it is: only call this inside ctx.ask_model, which masks private details first."""
     base = ((ctx.config.get("claude") or {}).get("api_base") or "https://api.anthropic.com").rstrip("/")
     body = {"model": model, "max_tokens": max_tokens, "system": system,
-            "messages": [{"role": "user", "content": prepare_for_model(user, ctx)}]}
+            "messages": [{"role": "user", "content": user}]}
     req = urllib.request.Request(base + "/v1/messages", data=json.dumps(body).encode(), method="POST", headers={
         "x-api-key": ctx.secret("anthropic_api_key"), "anthropic-version": "2023-06-01",
         "content-type": "application/json"})
@@ -106,7 +100,7 @@ class ClassifyStep(StepType):
         floor = float(p.get("min_confidence") if p.get("min_confidence") is not None else 0.6)
         text = _as_text(p["item"])
         if (p.get("engine") or "rules") == "claude":
-            out = self._claude(ctx, p, labels, text)
+            out = self._claude(ctx, p, labels)
         else:
             out = self._rules(labels, text)
         out["needs_human"] = out["label"] is None or out["confidence"] < floor
@@ -127,19 +121,26 @@ class ClassifyStep(StepType):
                 "reason": f"{scores[best]} of {total} keyword hits"}
 
     @staticmethod
-    def _claude(ctx, p, labels, text):
+    def _claude(ctx, p, labels):
         model = p.get("model") or "claude-haiku-5-5"
         system = ("You sort business items into exactly one label. Answer with JSON only: "
                   '{"label": <one of the labels, or null if none fits>, "confidence": <0 to 1>, "reason": <short>}.')
-        user = ((p.get("instructions") or "") + "\n<labels>" + json.dumps(labels, ensure_ascii=False) + "</labels>\n"
-                "<item>" + text + "</item>")
-        res = ask_model(ctx, model, system, user)
-        reply = "".join(b.get("text", "") for b in res.get("content") or [] if b.get("type") == "text")
-        m = re.search(r"\{.*\}", reply, re.S)
-        try:
-            ans = json.loads(m.group(0)) if m else {}
-        except ValueError:
-            ans = {}
+
+        def call(masked):
+            user = ((masked["instructions"] or "") + "\n<labels>" + json.dumps(masked["labels"], ensure_ascii=False)
+                    + "</labels>\n<item>" + _as_text(masked["item"]) + "</item>")
+            res = call_claude(ctx, model, system, user)
+            reply = "".join(b.get("text", "") for b in res.get("content") or [] if b.get("type") == "text")
+            m = re.search(r"\{.*\}", reply, re.S)
+            try:
+                ans = json.loads(m.group(0)) if m else {}
+            except ValueError:
+                ans = {}
+            return {"ans": ans, "reply": reply, "model": res.get("model", model), "usage": res.get("usage")}
+
+        # the item goes in as a record, not text, so its fields (phone, address, ...) are masked by name too
+        res = ctx.ask_model(call, {"instructions": p.get("instructions"), "labels": labels, "item": p["item"]})
+        ans = res["ans"]
         label = ans.get("label")
         names = {lab["label"] for lab in labels}
         if label not in names:
@@ -149,8 +150,7 @@ class ClassifyStep(StepType):
         except (TypeError, ValueError):
             conf = 0.0
         return {"label": label, "confidence": conf if label else 0.0, "engine": "claude",
-                "model": res.get("model", model), "reason": str(ans.get("reason") or reply[:200]),
-                "usage": res.get("usage")}
+                "model": res["model"], "reason": str(ans.get("reason") or res["reply"][:200]), "usage": res["usage"]}
 
 
 # ---------------------------------------------------------------------- Match
