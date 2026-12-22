@@ -9,6 +9,8 @@ operation. This repo has four example flows:
 | [flows/instagram_post.json](flows/instagram_post.json) | Marketing | Checks a draft post, sends bad drafts back to the writer, waits for the brand manager's approval, publishes to Instagram once |
 | [flows/lead_followup.json](flows/lead_followup.json) | Sales | Takes a website enquiry, stops repeat enquiries, adds the lead to the CRM once, asks a salesperson to call |
 | [flows/data_sync.json](flows/data_sync.json) | Data / ops | Every hour, copies new orders from the shop's API to the data warehouse (for example on AWS), each hour sent once |
+| [flows/support_triage.json](flows/support_triage.json) | Support | Sorts a customer message by topic (keywords or Claude), asks a person when unsure, tells the right team, notes it on the CRM record once |
+| [flows/delivery_check.json](flows/delivery_check.json) | Operations | Pairs the day's shop orders with courier shipments, reports orders never shipped and parcels with no order, saves the report to storage |
 | [flows/vendor_bills.json](flows/vendor_bills.json) | Accounts | Reads a bill, checks it, books it, gets approval, pays (sandbox only) |
 
 It is our own code, written from our design doc. No code is copied from n8n or any other engine.
@@ -37,6 +39,12 @@ Render deletes a free Postgres database after 30 days, so move to paid plans bef
 
 The bills Reader lives in [reader/](reader) with its own README and deploy notes.
 
+**Practice world (no real accounts needed):** `python -m devil_flow practice` starts stand-ins for Instagram,
+WhatsApp, a CRM, a shop, a courier, S3-style storage, a database and Claude
+([devil_flow/practice.py](devil_flow/practice.py)). It prints the tenant config that points flows at it. The stand-ins
+check tokens, honour `Idempotency-Key`, can be told to fail (`POST /_control/fail`) and can press WhatsApp buttons,
+so whole flows, approvals included, run end to end. The Claude stand-in counts keywords; it is not a model.
+
 ## The idea in one minute
 
 - **A flow** is a JSON file that lists **steps** and the **edges** between them.
@@ -64,6 +72,7 @@ The bills Reader lives in [reader/](reader) with its own README and deploy notes
 | [devil_flow/flow.py](devil_flow/flow.py) | The flow format and the validator that runs before anything is published |
 | [devil_flow/expr.py](devil_flow/expr.py) | A small, safe expression language for moving data between steps (no general code) |
 | [devil_flow/store.py](devil_flow/store.py) | Storage: SQLite for a laptop, Postgres for production. The same database is the queue and the record |
+| [devil_flow/steps/skills.py](devil_flow/steps/skills.py) | General skills: Classify (keywords or Claude), Match (pair records from two systems), Report (counts, sums, Markdown and CSV) |
 | [devil_flow/steps/](devil_flow/steps) | Step types. General: reshape data, catch duplicates, HTTP read/write (any API: Instagram, CRM, a shop, a warehouse), messages, approval gate, human task. Plug-ins for the bills example: Reader, GST checks, payment plan, Tally voucher, sandbox payout |
 | [devil_flow/channels.py](devil_flow/channels.py) | Sending messages (console, file, WhatsApp Cloud API) and reading WhatsApp button replies |
 | [devil_flow/api.py](devil_flow/api.py) | HTTP API, approval links, WhatsApp webhook, Tally bridge endpoints |
