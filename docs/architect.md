@@ -44,8 +44,8 @@ instead; the model that answered is saved with the draft.
    words as a quote, and code checks that the quote is really theirs.
 2. **Draft.** One call to Claude. It gets the step library as it is now, so new step types appear without a change here.
 3. **Check.** The engine's validator, then the design checks below.
-4. **Practise.** The draft is played on an example in a throwaway database that reaches no real system: once with every
-   approval given, once with every approval refused.
+4. **Practise.** The draft is played on an example in a throwaway database that reaches no real system: with every
+   approval given, with every approval refused, and once for each lookup finding nothing.
 5. **Repair.** Problems go back to Claude, at most twice. A draft that still fails is shown as failed and cannot be
    approved.
 6. **Approve.** Someone on `go_live_approvers`, other than the person who asked, approves the exact draft they saw. All
@@ -58,6 +58,9 @@ instead; the model that answered is saved with the draft.
 - Any way to reach a public action, a payment or a message to an outsider without crossing an approval.
 - An approval that does not show the approver everything the action will use.
 - Reading a trigger field, setting or step output that does not exist (the engine would silently give an empty value).
+- A refused approval that nobody is told about.
+- A message, task or write that would go out with a hole in it when a lookup finds nothing. (An error from the system,
+  such as "404", already stops the case and calls a person. An empty "OK" does not, so the practice run looks for it.)
 - Placeholders such as TODO, and flows without a rule for repeated triggers.
 
 ## The company profile

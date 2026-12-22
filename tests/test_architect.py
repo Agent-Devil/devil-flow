@@ -137,6 +137,44 @@ def test_failure_in_the_practice_run_is_a_problem(company):
     assert d["outcome"] == "failed" and "practice run" in d["problems"][0]
 
 
+def test_a_lookup_that_finds_nothing_may_not_leave_a_hole_in_the_words(company):
+    r = copy.deepcopy(sample("support_late_delivery")["replies"][1])
+    assert design("support_late_delivery", company, [r], max_attempts=1)["outcome"] == "draft"
+    _params(r, "write", lambda p: p.update(instructions="The order is {{ order.json.status }}."))
+    d = design("support_late_delivery", company, [r], max_attempts=1)
+    assert d["outcome"] == "failed" and len(d["problems"]) == 1
+    assert "Website shop finds nothing for 'order'" in d["problems"][0] and "'write' (blank:" in d["problems"][0]
+
+
+def test_a_hole_is_found_when_it_travels_through_another_step(company):
+    r = copy.deepcopy(sample("support_late_delivery")["replies"][1])
+    r["flow"]["steps"].append({"id": "facts", "type": "core.set", "name": "Facts", "join": "all",
+                               "params_json": json.dumps({"state": "=order.json.status"})})
+    r["flow"]["edges"] += [{"from": "order", "to": "facts", "when": None}, {"from": "facts", "to": "write", "when": None}]
+    _params(r, "write", lambda p: p.update(instructions="The order is {{ facts.state }}."))
+    d = design("support_late_delivery", company, [r], max_attempts=1)
+    assert d["outcome"] == "failed" and "'write' (blank: facts.state)" in d["problems"][0]
+
+
+def test_a_branch_for_nothing_found_is_accepted(company):
+    r = copy.deepcopy(sample("it_backup_check")["replies"][0])
+    _params(r, "look", lambda p: p.update(instructions="Size: {{ read.json.size_gb }} GB."))
+    r["flow"]["steps"].append({"id": "silent", "type": "human.task", "name": "No answer", "join": "all", "params_json":
+                               json.dumps({"assignee": "imran", "title": "No backup result", "instructions": "Look."})})
+    _edge(r, "judge", "look").update(when="=not judge.ok and read.json.size_gb != null")
+    r["flow"]["edges"].append({"from": "judge", "to": "silent", "when": "=read.json.size_gb == null"})
+    d = design("it_backup_check", company, [r], max_attempts=1)
+    assert d["outcome"] == "draft", d["problems"]
+
+
+def test_a_refusal_nobody_hears_about_is_a_problem(company):
+    r = copy.deepcopy(sample("marketing_post")["replies"][0])
+    r["flow"]["steps"] = [s for s in r["flow"]["steps"] if s["id"] != "tell_no"]
+    r["flow"]["edges"] = [e for e in r["flow"]["edges"] if e["to"] != "tell_no"]
+    d = design("marketing_post", company, [r], max_attempts=1)
+    assert d["outcome"] == "failed" and "when 'gate' is refused nobody is told" in d["problems"][0]
+
+
 # ------------------------------------------------------------------------------------------ asking first
 
 def test_draft_with_a_blank_brief_becomes_questions(company):

@@ -83,7 +83,7 @@
             "params": {
               "assignee": "imran",
               "title": "Backup problem on {{ trigger.date }}",
-              "instructions": "Finished: {{ read.json.finished }}, size: {{ read.json.size_gb }} GB, age: {{ read.json.age_hours }} hours."
+              "instructions": "Finished: {{ coalesce(read.json.finished, 'no answer') }}, size: {{ coalesce(read.json.size_gb, 'unknown') }} GB, age: {{ coalesce(read.json.age_hours, 'unknown') }} hours."
             },
             "join": "all"
           }
