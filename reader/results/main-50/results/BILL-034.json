@@ -1,0 +1,106 @@
+{
+  "schema_version": "reader.vendor_bill.v1",
+  "bill_id": "BILL-034",
+  "source": {
+    "file": "testset/out/bills/BILL-034.jpg",
+    "method": "ocr",
+    "ocr_confidence": 0.82,
+    "engine": "rules"
+  },
+  "vendor": {
+    "name": "Capital Cloud Software Pvt Ltd",
+    "gstin": "07AAICC5519A1Z0",
+    "state_code": "07",
+    "in_master": true
+  },
+  "buyer": {
+    "name": "Kaveri Spice Works Pvt Ltd",
+    "gstin": "36AAKCK4821M1Z5"
+  },
+  "invoice_number": "CCS/INV/I000715",
+  "invoice_date": "2026-08-10",
+  "supply_type": "inter",
+  "line_items": [
+    {
+      "description": "Implementation support hours",
+      "hsn": "998313",
+      "qty": 18.0,
+      "unit": "HRS",
+      "rate": 1397.0,
+      "gst_rate": 18.0,
+      "taxable_value": 25146.0
+    }
+  ],
+  "amounts": {
+    "taxable_value": 25146.0,
+    "cgst": 0.0,
+    "sgst": 0.0,
+    "igst": 4526.28,
+    "round_off": 0.0,
+    "total": 29672.28
+  },
+  "checks": [
+    {
+      "id": "required_fields",
+      "ok": true,
+      "detail": "all present"
+    },
+    {
+      "id": "vendor_gstin_valid",
+      "ok": true,
+      "detail": "07AAICC5519A1Z0 checksum ok"
+    },
+    {
+      "id": "vendor_in_master",
+      "ok": true,
+      "detail": "found in vendor master"
+    },
+    {
+      "id": "bill_no_usual_shape",
+      "ok": false,
+      "detail": "bill number CCS/INV/I000715 does not match this vendor's usual format"
+    },
+    {
+      "id": "buyer_is_client",
+      "ok": true,
+      "detail": "buyer GSTIN 36AAKCK4821M1Z5 vs client 36AAKCK4821M1Z5"
+    },
+    {
+      "id": "tax_type",
+      "ok": true,
+      "detail": "other state: expect IGST"
+    },
+    {
+      "id": "total_adds_up",
+      "ok": true,
+      "detail": "taxable + taxes + round off = 29672.28, printed total = 29672.28"
+    },
+    {
+      "id": "lines_add_up",
+      "ok": true,
+      "detail": "lines agree"
+    },
+    {
+      "id": "not_duplicate",
+      "ok": true,
+      "detail": "first time seen"
+    },
+    {
+      "id": "date_sensible",
+      "ok": true,
+      "detail": "bill date 2026-08-10"
+    }
+  ],
+  "flags": [
+    "bill_no_unusual"
+  ],
+  "needs_human": true,
+  "human_reasons": [
+    "bill number CCS/INV/I000715 does not match this vendor's usual format"
+  ],
+  "guesses": [
+    "bill date taken from an unlabelled date near the top",
+    "invoice_number taken from a second OCR pass"
+  ],
+  "seconds": 1.56
+}

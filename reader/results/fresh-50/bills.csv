@@ -1,0 +1,51 @@
+bill_id,status,vendor_name,vendor_gstin,invoice_number,invoice_date,supply_type,taxable_value,cgst,sgst,igst,round_off,total,flags,human_reasons,file
+BILL-001,ready for Tally,Nandi Polymers Pvt Ltd,29AADCN7741F1ZA,NP/26-27/438,2026-09-05,inter,14700.0,0.0,0.0,2646.0,0.0,17346.0,,,testset/final/bills/BILL-001.pdf
+BILL-002,needs review,Sahyadri Chemicals,27AATFS6623J1ZJ,SC-551,2026-08-21,inter,18877.0,0.0,0.0,3397.86,0.0,22274.86,lines_mismatch,qty x rate != amount on line(s) [1],testset/final/bills/BILL-002.jpg
+BILL-003,ready for Tally,Golconda Electricals,36AAJFG2290B1ZO,82,2026-06-11,intra,28185.0,2536.65,2536.65,0.0,-0.3,33258.0,,,testset/final/bills/BILL-003.pdf
+BILL-004,needs review,Coimbatore Machine Tools,33AACFC9902N1ZB,,2026-02-25,inter,98012.0,0.0,0.0,17642.16,-0.16,115654.0,missing_fields,missing: invoice_number,testset/final/bills/BILL-004.jpg
+BILL-005,ready for Tally,Guntur Mirchi Traders,37AAPFG8812E1Z6,GMT/2026-27/909,2026-04-25,inter,185150.0,0.0,0.0,9257.5,0.5,194408.0,,,testset/final/bills/BILL-005.pdf
+BILL-006,ready for Tally,Krishna Agro Traders,36AAEFK5512R1ZX,KAT/2026-27/469,2026-04-26,intra,219300.0,5482.5,5482.5,0.0,0.0,230265.0,,,testset/final/bills/BILL-006.jpg
+BILL-007,needs review,Western Ghats Logistics LLP,27AAGFW1180C1ZD,WGL/2026-27/00593,2026-08-31,inter,13398.0,0.0,0.0,669.9,0.1,14168.0,total_mismatch,"taxable + taxes + round off = 14068.00, printed total = 14168.00",testset/final/bills/BILL-007.pdf
+BILL-008,ready for Tally,Deccan Packaging Industries,36AAHFD3127K1ZG,DPI/2025-26/0481,2026-03-12,intra,4384.0,394.56,394.56,0.0,-0.12,5173.0,,,testset/final/bills/BILL-008.jpg
+BILL-009,ready for Tally,Mysore Label Works,29ABMFM3306D1ZD,MLW-2026-0377,2026-07-04,inter,3155.0,0.0,0.0,567.9,0.0,3722.9,,,testset/final/bills/BILL-009.pdf
+BILL-010,ready for Tally,Unjha Seeds & Spices Co.,24AAEFU2205G1ZN,U84,2026-04-10,inter,82875.0,0.0,0.0,4143.75,0.25,87019.0,,,testset/final/bills/BILL-010.jpg
+BILL-011,ready for Tally,Golconda Electricals,36AAJFG2290B1ZO,112,2026-07-23,intra,6230.5,560.75,560.75,0.0,0.0,7352.0,,,testset/final/bills/BILL-011.pdf
+BILL-012,needs review,Charminar Hardware Stores,36BKLPC4471T1ZF,CHS213,2026-03-13,intra,12112.0,1090.68,1090.08,0.0,-0.16,14292.0,new_vendor;total_mismatch,"not in vendor master | taxable + taxes + round off = 14292.60, printed total = 14292.00",testset/final/bills/BILL-012.jpg
+BILL-013,ready for Tally,Capital Cloud Software Pvt Ltd,07AAICC5519A1Z0,CCS/INV/000526,2026-06-07,inter,38729.0,0.0,0.0,6971.22,0.0,45700.22,,,testset/final/bills/BILL-013.pdf
+BILL-014,ready for Tally,Krishna Agro Traders,36AAEFK5512R1ZX,KAT/2026-27/486,2026-05-10,intra,66350.0,1658.75,1658.75,0.0,0.5,69668.0,,,testset/final/bills/BILL-014.jpg
+BILL-015,ready for Tally,Sahyadri Chemicals,27AATFS6623J1ZJ,SC-587,2026-05-19,inter,10384.0,0.0,0.0,1869.12,0.0,12253.12,,,testset/final/bills/BILL-015.pdf
+BILL-016,ready for Tally,Sai Ram Transport Co.,36BQRPS6614H1Z9,SRT-196,2026-04-17,intra,11476.0,384.6,384.6,0.0,-0.2,12245.0,,,testset/final/bills/BILL-016.jpg
+BILL-017,ready for Tally,Mysore Label Works,29ABMFM3306D1ZD,MLW-2026-0410,2026-10-28,inter,4212.0,0.0,0.0,758.16,0.0,4970.16,,,testset/final/bills/BILL-017.pdf
+BILL-018,ready for Tally,Guntur Mirchi Traders,37AAPFG8812E1Z6,GMT/2026-27/935,2026-09-10,inter,154350.0,0.0,0.0,7717.5,0.5,162068.0,,,testset/final/bills/BILL-018.pdf
+BILL-019,needs review,Banjara Stationery Mart,36CNXPB8851L1Z7,BSM707,2026-05-23,intra,5726.0,515.34,515.34,0.0,0.32,6757.0,gstin_invalid,36CNXPB8851L1Z7 checksum FAILS,testset/final/bills/BILL-019.pdf
+BILL-020,ready for Tally,Chettinad Chillies Exporters,33AAKFC4417P1Z7,CCE00262,2026-09-09,inter,9900.0,0.0,0.0,495.0,0.0,10395.0,,,testset/final/bills/BILL-020.jpg
+BILL-021,ready for Tally,Deccan Packaging Industries,36AAHFD3127K1ZG,DPI/2026-27/0488,2026-06-08,intra,2711.0,243.99,243.99,0.0,0.02,3199.0,,,testset/final/bills/BILL-021.pdf
+BILL-022,needs review,Nandi Polymers Pvt Ltd,29AADCN7741F1ZA,NP/26-27/45,,inter,10550.0,0.0,0.0,1899.0,0.0,12449.0,missing_fields,missing: invoice_date,testset/final/bills/BILL-022.jpg
+BILL-023,needs review,Coimbatore Machine Tools,33AACFC9902N1ZB,CMT/348/25-26,2026-02-25,inter,98012.0,0.0,0.0,17642.16,-0.16,115654.0,duplicate,"same vendor, date and total as BILL-004",testset/final/bills/BILL-023.jpg
+BILL-024,ready for Tally,Golconda Electricals,36AAJFG2290B1ZO,129,2026-02-23,intra,1760.5,158.45,158.45,0.0,-0.4,2077.0,,,testset/final/bills/BILL-024.jpg
+BILL-025,ready for Tally,Coimbatore Machine Tools,33AACFC9902N1ZB,CMT/352/26-27,2026-10-13,inter,212108.0,0.0,0.0,38179.44,-0.44,250287.0,,,testset/final/bills/BILL-025.pdf
+BILL-026,ready for Tally,Guntur Mirchi Traders,37AAPFG8812E1Z6,GMT/2026-27/967,2026-06-08,inter,106700.0,0.0,0.0,5335.0,0.0,112035.0,,,testset/final/bills/BILL-026.jpg
+BILL-027,needs review,Hubli Jute Bags,29AAOFH9103K1ZW,HJB/205,2026-11-01,inter,4700.0,0.0,0.0,235.0,0.0,4935.0,new_vendor,not in vendor master,testset/final/bills/BILL-027.pdf
+BILL-028,ready for Tally,Western Ghats Logistics LLP,27AAGFW1180C1ZD,WGL/2026-27/00627,2026-08-08,inter,11787.0,0.0,0.0,589.35,-0.35,12376.0,,,testset/final/bills/BILL-028.jpg
+BILL-029,ready for Tally,Deccan Packaging Industries,36AAHFD3127K1ZG,DPI/2026-27/0508,2026-08-08,intra,27053.0,2434.77,2434.77,0.0,0.46,31923.0,,,testset/final/bills/BILL-029.pdf
+BILL-030,ready for Tally,Mysore Label Works,29ABMFM3306D1ZD,MLW-2026-0426,2026-09-17,inter,5825.0,0.0,0.0,1048.5,0.0,6873.5,,,testset/final/bills/BILL-030.jpg
+BILL-031,needs review,Deccan Packaging Industries,36AAHFD3127K1ZG,DPI/2026-27/0531,2026-10-01,intra,7400.0,0.0,0.0,1332.0,0.0,8732.0,tax_type_mismatch,"same state: expect CGST+SGST, but IGST charged",testset/final/bills/BILL-031.pdf
+BILL-032,needs review,Golconda Electricals,36AAJFG2290B1ZO,149,2022-01-04,intra,11450.0,1030.5,1030.5,0.0,0.0,13511.0,date_suspicious,bill date 2022-01-04,testset/final/bills/BILL-032.jpg
+BILL-033,ready for Tally,Chettinad Chillies Exporters,33AAKFC4417P1Z7,CCE00270,2026-05-15,inter,67250.0,0.0,0.0,3362.5,0.5,70613.0,,,testset/final/bills/BILL-033.pdf
+BILL-034,needs review,Capital Cloud Software Pvt Ltd,07AAICC5519A1Z0,CCS/INV/I000563,2026-08-22,inter,47388.0,0.0,0.0,8529.84,0.0,55917.84,bill_no_unusual,bill number CCS/INV/I000563 does not match this vendor's usual format | vendor GSTIN could not be read on the bill (filled from vendor master),testset/final/bills/BILL-034.jpg
+BILL-035,ready for Tally,Krishna Agro Traders,36AAEFK5512R1ZX,KAT/2026-27/521,2026-07-09,intra,4500.0,112.5,112.5,0.0,0.0,4725.0,,,testset/final/bills/BILL-035.pdf
+BILL-036,ready for Tally,Sahyadri Chemicals,27AATFS6623J1ZJ,SC-616,2026-03-05,inter,28566.0,0.0,0.0,5141.88,0.0,33707.88,,,testset/final/bills/BILL-036.pdf
+BILL-037,ready for Tally,Sai Ram Transport Co.,36BQRPS6614H1Z9,SRT-222,2026-04-12,intra,1114.0,100.26,100.26,0.0,0.48,1315.0,,,testset/final/bills/BILL-037.pdf
+BILL-038,needs review,Mysore Label Works,29ABMFM3306D1ZD,MLW-2026-0443,2026-10-05,inter,2275.0,0.0,0.0,409.5,0.0,2684.5,wrong_buyer,buyer GSTIN 36AAGFK7310Q1ZX vs client 36AAKCK4821M1Z5,testset/final/bills/BILL-038.jpg
+BILL-039,ready for Tally,Guntur Mirchi Traders,37AAPFG8812E1Z6,GMT/2026-27/980,2026-05-16,inter,205575.0,0.0,0.0,10278.75,0.25,215854.0,,,testset/final/bills/BILL-039.pdf
+BILL-040,ready for Tally,Banjara Stationery Mart,36CNXPB8851L1Z5,BSM747,2026-06-29,intra,20676.0,1860.84,1860.84,0.0,0.32,24398.0,,,testset/final/bills/BILL-040.jpg
+BILL-041,ready for Tally,Chettinad Chillies Exporters,33AAKFC4417P1Z7,CCE00274,2026-03-03,inter,44250.0,0.0,0.0,2212.5,0.5,46463.0,,,testset/final/bills/BILL-041.pdf
+BILL-042,ready for Tally,Deccan Packaging Industries,36AAHFD3127K1ZG,DPI/2026-27/0555,2026-04-27,intra,13170.0,1185.3,1185.3,0.0,0.4,15541.0,,,testset/final/bills/BILL-042.jpg
+BILL-043,ready for Tally,Nandi Polymers Pvt Ltd,29AADCN7741F1ZA,NP/26-27/470,2026-06-04,inter,151800.0,0.0,0.0,27324.0,0.0,179124.0,,,testset/final/bills/BILL-043.pdf
+BILL-044,needs review,Nashik Pallet Works,27AAMFN2264W1Z8,NPW-2026-648,2026-06-28,inter,13986.0,0.0,0.0,2517.48,-0.48,16503.0,new_vendor,not in vendor master,testset/final/bills/BILL-044.jpg
+BILL-045,ready for Tally,Golconda Electricals,36AAJFG2290B1ZO,169,2026-11-15,intra,3100.0,279.0,279.0,0.0,0.0,3658.0,,,testset/final/bills/BILL-045.pdf
+BILL-046,needs review,Coimbatore Machine Tools,33AACFC9902N1ZB,CMT/357/25-26,2026-02-24,inter,1876.0,0.0,0.0,337.68,0.32,2214.0,lines_mismatch,qty x rate != amount on line(s) [1],testset/final/bills/BILL-046.jpg
+BILL-047,ready for Tally,Guntur Mirchi Traders,37AAPFG8812E1Z6,GMT/2025-26/996,2026-01-07,inter,75300.0,0.0,0.0,3765.0,0.0,79065.0,,,testset/final/bills/BILL-047.pdf
+BILL-048,ready for Tally,Krishna Agro Traders,36AAEFK5512R1ZX,KAT/2026-27/558,2026-11-07,intra,86400.0,2160.0,2160.0,0.0,0.0,90720.0,,,testset/final/bills/BILL-048.pdf
+BILL-049,ready for Tally,Western Ghats Logistics LLP,27AAGFW1180C1ZD,WGL/2025-26/00639,2026-03-18,inter,10850.0,0.0,0.0,542.5,0.5,11393.0,,,testset/final/bills/BILL-049.pdf
+BILL-050,ready for Tally,Deccan Packaging Industries,36AAHFD3127K1ZG,DPI/2026-27/0595,2026-10-30,intra,1497.5,134.78,134.78,0.0,-0.06,1767.0,,,testset/final/bills/BILL-050.jpg

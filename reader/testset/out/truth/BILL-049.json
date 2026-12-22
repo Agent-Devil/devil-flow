@@ -1,0 +1,33 @@
+{
+  "id": "BILL-049",
+  "file": "bills/BILL-049.pdf",
+  "format": "pdf_digital",
+  "layout": "service",
+  "vendor_name": "Western Ghats Logistics LLP",
+  "vendor_gstin": "27AAGFW1180C1ZD",
+  "vendor_state_code": "27",
+  "buyer_name": "Kaveri Spice Works Pvt Ltd",
+  "buyer_gstin": "36AAKCK4821M1Z5",
+  "invoice_number": "WGL/2026-27/00414",
+  "invoice_date": "2026-10-15",
+  "supply_type": "inter",
+  "line_items": [
+    {
+      "description": "Loading and unloading charges",
+      "hsn": "996719",
+      "qty": 1,
+      "unit": "TRIP",
+      "rate": 2096.0,
+      "gst_rate": 18,
+      "taxable_value": 2096.0
+    }
+  ],
+  "taxable_value": 2096.0,
+  "cgst": 0.0,
+  "sgst": 0.0,
+  "igst": 377.28,
+  "round_off": -0.28,
+  "total": 2473.0,
+  "expected_flags": [],
+  "note": ""
+}

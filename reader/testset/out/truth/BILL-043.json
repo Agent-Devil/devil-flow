@@ -1,0 +1,42 @@
+{
+  "id": "BILL-043",
+  "file": "bills/BILL-043.pdf",
+  "format": "pdf_digital",
+  "layout": "modern",
+  "vendor_name": "Nandi Polymers Pvt Ltd",
+  "vendor_gstin": "29AADCN7741F1ZA",
+  "vendor_state_code": "29",
+  "buyer_name": "Kaveri Spice Works Pvt Ltd",
+  "buyer_gstin": "36AAKCK4821M1Z5",
+  "invoice_number": "NP/26-27/366",
+  "invoice_date": "2026-07-09",
+  "supply_type": "inter",
+  "line_items": [
+    {
+      "description": "LDPE Printed Pouch 500g",
+      "hsn": "3923",
+      "qty": 2500,
+      "unit": "NOS",
+      "rate": 2.38,
+      "gst_rate": 18,
+      "taxable_value": 5950.0
+    },
+    {
+      "description": "Laminated Roll 12mic PET",
+      "hsn": "3920",
+      "qty": 25,
+      "unit": "KG",
+      "rate": 218.0,
+      "gst_rate": 18,
+      "taxable_value": 5450.0
+    }
+  ],
+  "taxable_value": 11400.0,
+  "cgst": 0.0,
+  "sgst": 0.0,
+  "igst": 2052.0,
+  "round_off": 0.0,
+  "total": 13452.0,
+  "expected_flags": [],
+  "note": ""
+}

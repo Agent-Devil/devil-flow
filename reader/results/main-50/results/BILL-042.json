@@ -1,0 +1,124 @@
+{
+  "schema_version": "reader.vendor_bill.v1",
+  "bill_id": "BILL-042",
+  "source": {
+    "file": "testset/out/bills/BILL-042.jpg",
+    "method": "ocr",
+    "ocr_confidence": 0.935,
+    "engine": "rules"
+  },
+  "vendor": {
+    "name": "Deccan Packaging Industries",
+    "gstin": "36AAHFD3127K1ZG",
+    "state_code": "36",
+    "in_master": true
+  },
+  "buyer": {
+    "name": "Kaveri Spice Works Pvt Ltd",
+    "gstin": "36AAKCK4821M1Z5"
+  },
+  "invoice_number": "DPI/2025-26/0184",
+  "invoice_date": "2026-01-13",
+  "supply_type": "intra",
+  "line_items": [
+    {
+      "description": "Kraft Paper Bag 1kg",
+      "hsn": "4819",
+      "qty": 500.0,
+      "unit": "NOS",
+      "rate": 6.91,
+      "gst_rate": null,
+      "taxable_value": 3455.0
+    },
+    {
+      "description": "Carton Sealing Tape 2in",
+      "hsn": "3919",
+      "qty": 50.0,
+      "unit": "ROLL",
+      "rate": 34.0,
+      "gst_rate": null,
+      "taxable_value": 1700.0
+    },
+    {
+      "description": "Corrugated Box 5-Ply 18x12x10",
+      "hsn": "4819",
+      "qty": 200.0,
+      "unit": "NOS",
+      "rate": 45.58,
+      "gst_rate": null,
+      "taxable_value": 9116.0
+    }
+  ],
+  "amounts": {
+    "taxable_value": 14271.0,
+    "cgst": 1284.39,
+    "sgst": 1284.39,
+    "igst": 0.0,
+    "round_off": 0.22,
+    "total": 16840.0
+  },
+  "checks": [
+    {
+      "id": "required_fields",
+      "ok": true,
+      "detail": "all present"
+    },
+    {
+      "id": "vendor_gstin_valid",
+      "ok": true,
+      "detail": "36AAHFD3127K1ZG checksum ok"
+    },
+    {
+      "id": "vendor_in_master",
+      "ok": true,
+      "detail": "found in vendor master"
+    },
+    {
+      "id": "bill_no_usual_shape",
+      "ok": true,
+      "detail": "bill number DPI/2025-26/0184 matches this vendor's usual format"
+    },
+    {
+      "id": "buyer_is_client",
+      "ok": true,
+      "detail": "buyer GSTIN 36AAKCK4821M1Z5 vs client 36AAKCK4821M1Z5"
+    },
+    {
+      "id": "tax_type",
+      "ok": true,
+      "detail": "same state: expect CGST+SGST"
+    },
+    {
+      "id": "cgst_equals_sgst",
+      "ok": true,
+      "detail": "CGST 1284.39 vs SGST 1284.39"
+    },
+    {
+      "id": "total_adds_up",
+      "ok": true,
+      "detail": "taxable + taxes + round off = 16840.00, printed total = 16840.00"
+    },
+    {
+      "id": "lines_add_up",
+      "ok": true,
+      "detail": "lines agree"
+    },
+    {
+      "id": "not_duplicate",
+      "ok": true,
+      "detail": "first time seen"
+    },
+    {
+      "id": "date_sensible",
+      "ok": true,
+      "detail": "bill date 2026-01-13"
+    }
+  ],
+  "flags": [],
+  "needs_human": false,
+  "human_reasons": [],
+  "guesses": [
+    "bill number prefix corrected to this vendor's usual 'DPI/' (OCR read 'DP1I/')"
+  ],
+  "seconds": 1.5
+}

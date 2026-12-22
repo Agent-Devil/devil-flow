@@ -1,0 +1,53 @@
+{
+  "id": "BILL-046",
+  "file": "bills/BILL-046.jpg",
+  "format": "photo_whatsapp",
+  "layout": "service",
+  "vendor_name": "Coimbatore Machine Tools",
+  "vendor_gstin": "33AACFC9902N1ZB",
+  "vendor_state_code": "33",
+  "buyer_name": "Kaveri Spice Works Pvt Ltd",
+  "buyer_gstin": "36AAKCK4821M1Z5",
+  "invoice_number": "CMT/838/26-27",
+  "invoice_date": "2026-09-03",
+  "supply_type": "inter",
+  "line_items": [
+    {
+      "description": "Annual maintenance of grinders",
+      "hsn": "998719",
+      "qty": 1,
+      "unit": "JOB",
+      "rate": 20064.0,
+      "gst_rate": 18,
+      "taxable_value": 20314.0
+    },
+    {
+      "description": "Pulverizer Blade Set SS",
+      "hsn": "8208",
+      "qty": 10,
+      "unit": "SET",
+      "rate": 4425.0,
+      "gst_rate": 18,
+      "taxable_value": 44250.0
+    },
+    {
+      "description": "Sieve Mesh 40 No. SS",
+      "hsn": "7314",
+      "qty": 26,
+      "unit": "NOS",
+      "rate": 1215.0,
+      "gst_rate": 18,
+      "taxable_value": 31590.0
+    }
+  ],
+  "taxable_value": 96154.0,
+  "cgst": 0.0,
+  "sgst": 0.0,
+  "igst": 17307.72,
+  "round_off": 0.28,
+  "total": 113462.0,
+  "expected_flags": [
+    "lines_mismatch"
+  ],
+  "note": "One line's amount does not equal qty x rate; taxable value uses the printed lines"
+}

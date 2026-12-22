@@ -1,0 +1,42 @@
+{
+  "id": "BILL-029",
+  "file": "bills/BILL-029.pdf",
+  "format": "pdf_scanned",
+  "layout": "classic",
+  "vendor_name": "Deccan Packaging Industries",
+  "vendor_gstin": "36AAHFD3127K1ZG",
+  "vendor_state_code": "36",
+  "buyer_name": "Kaveri Spice Works Pvt Ltd",
+  "buyer_gstin": "36AAKCK4821M1Z5",
+  "invoice_number": "DPI/2026-27/0164",
+  "invoice_date": "2026-07-07",
+  "supply_type": "intra",
+  "line_items": [
+    {
+      "description": "Carton Sealing Tape 2in",
+      "hsn": "3919",
+      "qty": 50,
+      "unit": "ROLL",
+      "rate": 47.0,
+      "gst_rate": 18,
+      "taxable_value": 2350.0
+    },
+    {
+      "description": "Kraft Paper Bag 1kg",
+      "hsn": "4819",
+      "qty": 50,
+      "unit": "NOS",
+      "rate": 5.85,
+      "gst_rate": 18,
+      "taxable_value": 292.5
+    }
+  ],
+  "taxable_value": 2642.5,
+  "cgst": 237.83,
+  "sgst": 237.83,
+  "igst": 0.0,
+  "round_off": -0.16,
+  "total": 3118.0,
+  "expected_flags": [],
+  "note": ""
+}

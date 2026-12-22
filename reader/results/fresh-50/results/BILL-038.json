@@ -1,0 +1,103 @@
+{
+  "schema_version": "reader.vendor_bill.v1",
+  "bill_id": "BILL-038",
+  "source": {
+    "file": "testset/final/bills/BILL-038.jpg",
+    "method": "ocr",
+    "ocr_confidence": 0.924,
+    "engine": "rules"
+  },
+  "vendor": {
+    "name": "Mysore Label Works",
+    "gstin": "29ABMFM3306D1ZD",
+    "state_code": "29",
+    "in_master": true
+  },
+  "buyer": {
+    "name": "Kaveri Foods & Beverages",
+    "gstin": "36AAGFK7310Q1ZX"
+  },
+  "invoice_number": "MLW-2026-0443",
+  "invoice_date": "2026-10-05",
+  "supply_type": "inter",
+  "line_items": [
+    {
+      "description": "Printed Labels 50x75mm",
+      "hsn": "4821",
+      "qty": 2500.0,
+      "unit": "NOS",
+      "rate": 0.91,
+      "gst_rate": 18.0,
+      "taxable_value": 2275.0
+    }
+  ],
+  "amounts": {
+    "taxable_value": 2275.0,
+    "cgst": 0.0,
+    "sgst": 0.0,
+    "igst": 409.5,
+    "round_off": 0.0,
+    "total": 2684.5
+  },
+  "checks": [
+    {
+      "id": "required_fields",
+      "ok": true,
+      "detail": "all present"
+    },
+    {
+      "id": "vendor_gstin_valid",
+      "ok": true,
+      "detail": "29ABMFM3306D1ZD checksum ok"
+    },
+    {
+      "id": "vendor_in_master",
+      "ok": true,
+      "detail": "found in vendor master"
+    },
+    {
+      "id": "bill_no_usual_shape",
+      "ok": true,
+      "detail": "bill number MLW-2026-0443 matches this vendor's usual format"
+    },
+    {
+      "id": "buyer_is_client",
+      "ok": false,
+      "detail": "buyer GSTIN 36AAGFK7310Q1ZX vs client 36AAKCK4821M1Z5"
+    },
+    {
+      "id": "tax_type",
+      "ok": true,
+      "detail": "other state: expect IGST"
+    },
+    {
+      "id": "total_adds_up",
+      "ok": true,
+      "detail": "taxable + taxes + round off = 2684.50, printed total = 2684.50"
+    },
+    {
+      "id": "lines_add_up",
+      "ok": true,
+      "detail": "lines agree"
+    },
+    {
+      "id": "not_duplicate",
+      "ok": true,
+      "detail": "first time seen"
+    },
+    {
+      "id": "date_sensible",
+      "ok": true,
+      "detail": "bill date 2026-10-05"
+    }
+  ],
+  "flags": [
+    "wrong_buyer"
+  ],
+  "needs_human": true,
+  "human_reasons": [
+    "buyer GSTIN 36AAGFK7310Q1ZX vs client 36AAKCK4821M1Z5"
+  ],
+  "guesses": [],
+  "seconds": 0.84
+}

@@ -1,0 +1,7 @@
+__pycache__/
+*.pyc
+.env
+live-results/
+testset/holdout/
+testset/final/
+testset/fresh/

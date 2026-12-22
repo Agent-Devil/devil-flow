@@ -1,0 +1,35 @@
+{
+  "id": "BILL-027",
+  "file": "bills/BILL-027.pdf",
+  "format": "pdf_digital",
+  "layout": "classic",
+  "vendor_name": "Hubli Jute Bags",
+  "vendor_gstin": "29AAOFH9103K1ZW",
+  "vendor_state_code": "29",
+  "buyer_name": "Kaveri Spice Works Pvt Ltd",
+  "buyer_gstin": "36AAKCK4821M1Z5",
+  "invoice_number": "HJB/91",
+  "invoice_date": "2026-02-13",
+  "supply_type": "inter",
+  "line_items": [
+    {
+      "description": "Jute Bag 50kg HDPE lined",
+      "hsn": "6305",
+      "qty": 100,
+      "unit": "NOS",
+      "rate": 53.0,
+      "gst_rate": 5,
+      "taxable_value": 5300.0
+    }
+  ],
+  "taxable_value": 5300.0,
+  "cgst": 0.0,
+  "sgst": 0.0,
+  "igst": 265.0,
+  "round_off": 0.0,
+  "total": 5565.0,
+  "expected_flags": [
+    "new_vendor"
+  ],
+  "note": "Vendor is not in the client's vendor master yet"
+}

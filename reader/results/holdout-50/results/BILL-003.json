@@ -1,0 +1,104 @@
+{
+  "schema_version": "reader.vendor_bill.v1",
+  "bill_id": "BILL-003",
+  "source": {
+    "file": "testset/holdout/bills/BILL-003.pdf",
+    "method": "pdf_text",
+    "ocr_confidence": null,
+    "engine": "rules"
+  },
+  "vendor": {
+    "name": "Golconda Electricals",
+    "gstin": "36AAJFG2290B1ZO",
+    "state_code": "36",
+    "in_master": true
+  },
+  "buyer": {
+    "name": "Kaveri Spice Works Pvt Ltd",
+    "gstin": "36AAKCK4821M1Z5"
+  },
+  "invoice_number": "508",
+  "invoice_date": "2026-11-13",
+  "supply_type": "intra",
+  "line_items": [
+    {
+      "description": "MCB 32A Double Pole",
+      "hsn": "8536",
+      "qty": 18.0,
+      "unit": null,
+      "rate": 539.0,
+      "gst_rate": 18.0,
+      "taxable_value": 9702.0
+    }
+  ],
+  "amounts": {
+    "taxable_value": 9702.0,
+    "cgst": 873.18,
+    "sgst": 873.18,
+    "igst": 0.0,
+    "round_off": -0.36,
+    "total": 11448.0
+  },
+  "checks": [
+    {
+      "id": "required_fields",
+      "ok": true,
+      "detail": "all present"
+    },
+    {
+      "id": "vendor_gstin_valid",
+      "ok": true,
+      "detail": "36AAJFG2290B1ZO checksum ok"
+    },
+    {
+      "id": "vendor_in_master",
+      "ok": true,
+      "detail": "found in vendor master"
+    },
+    {
+      "id": "bill_no_usual_shape",
+      "ok": true,
+      "detail": "bill number 508 matches this vendor's usual format"
+    },
+    {
+      "id": "buyer_is_client",
+      "ok": true,
+      "detail": "buyer GSTIN 36AAKCK4821M1Z5 vs client 36AAKCK4821M1Z5"
+    },
+    {
+      "id": "tax_type",
+      "ok": true,
+      "detail": "same state: expect CGST+SGST"
+    },
+    {
+      "id": "cgst_equals_sgst",
+      "ok": true,
+      "detail": "CGST 873.18 vs SGST 873.18"
+    },
+    {
+      "id": "total_adds_up",
+      "ok": true,
+      "detail": "taxable + taxes + round off = 11448.00, printed total = 11448.00"
+    },
+    {
+      "id": "lines_add_up",
+      "ok": true,
+      "detail": "lines agree"
+    },
+    {
+      "id": "not_duplicate",
+      "ok": true,
+      "detail": "first time seen"
+    },
+    {
+      "id": "date_sensible",
+      "ok": true,
+      "detail": "bill date 2026-11-13"
+    }
+  ],
+  "flags": [],
+  "needs_human": false,
+  "human_reasons": [],
+  "guesses": [],
+  "seconds": 0.0
+}

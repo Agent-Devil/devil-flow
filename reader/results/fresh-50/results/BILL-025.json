@@ -1,0 +1,117 @@
+{
+  "schema_version": "reader.vendor_bill.v1",
+  "bill_id": "BILL-025",
+  "source": {
+    "file": "testset/final/bills/BILL-025.pdf",
+    "method": "pdf_text",
+    "ocr_confidence": null,
+    "engine": "rules"
+  },
+  "vendor": {
+    "name": "Coimbatore Machine Tools",
+    "gstin": "33AACFC9902N1ZB",
+    "state_code": "33",
+    "in_master": true
+  },
+  "buyer": {
+    "name": "GSTIN/UIN: 33AACFC9902N1ZB | State Code: 33",
+    "gstin": "36AAKCK4821M1Z5"
+  },
+  "invoice_number": "CMT/352/26-27",
+  "invoice_date": "2026-10-13",
+  "supply_type": "inter",
+  "line_items": [
+    {
+      "description": "Pulverizer Blade Set SS",
+      "hsn": "8208",
+      "qty": 27.0,
+      "unit": "SET",
+      "rate": 6755.0,
+      "gst_rate": 18.0,
+      "taxable_value": 182385.0
+    },
+    {
+      "description": "Sieve Mesh 40 No. SS",
+      "hsn": "7314",
+      "qty": 9.0,
+      "unit": "NOS",
+      "rate": 1690.0,
+      "gst_rate": 18.0,
+      "taxable_value": 15210.0
+    },
+    {
+      "description": "Annual maintenance of grinders",
+      "hsn": "998719",
+      "qty": 1.0,
+      "unit": "JOB",
+      "rate": 14513.0,
+      "gst_rate": 18.0,
+      "taxable_value": 14513.0
+    }
+  ],
+  "amounts": {
+    "taxable_value": 212108.0,
+    "cgst": 0.0,
+    "sgst": 0.0,
+    "igst": 38179.44,
+    "round_off": -0.44,
+    "total": 250287.0
+  },
+  "checks": [
+    {
+      "id": "required_fields",
+      "ok": true,
+      "detail": "all present"
+    },
+    {
+      "id": "vendor_gstin_valid",
+      "ok": true,
+      "detail": "33AACFC9902N1ZB checksum ok"
+    },
+    {
+      "id": "vendor_in_master",
+      "ok": true,
+      "detail": "found in vendor master"
+    },
+    {
+      "id": "bill_no_usual_shape",
+      "ok": true,
+      "detail": "bill number CMT/352/26-27 matches this vendor's usual format"
+    },
+    {
+      "id": "buyer_is_client",
+      "ok": true,
+      "detail": "buyer GSTIN 36AAKCK4821M1Z5 vs client 36AAKCK4821M1Z5"
+    },
+    {
+      "id": "tax_type",
+      "ok": true,
+      "detail": "other state: expect IGST"
+    },
+    {
+      "id": "total_adds_up",
+      "ok": true,
+      "detail": "taxable + taxes + round off = 250287.00, printed total = 250287.00"
+    },
+    {
+      "id": "lines_add_up",
+      "ok": true,
+      "detail": "lines agree"
+    },
+    {
+      "id": "not_duplicate",
+      "ok": true,
+      "detail": "first time seen"
+    },
+    {
+      "id": "date_sensible",
+      "ok": true,
+      "detail": "bill date 2026-10-13"
+    }
+  ],
+  "flags": [],
+  "needs_human": false,
+  "human_reasons": [],
+  "guesses": [],
+  "seconds": 0.0
+}

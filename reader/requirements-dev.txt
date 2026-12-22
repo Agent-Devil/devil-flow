@@ -1,0 +1,3 @@
+-r requirements.txt
+reportlab>=4     # only to regenerate the test bills
+httpx>=0.27      # live test runner

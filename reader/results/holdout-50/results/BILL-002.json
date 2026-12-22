@@ -1,0 +1,105 @@
+{
+  "schema_version": "reader.vendor_bill.v1",
+  "bill_id": "BILL-002",
+  "source": {
+    "file": "testset/holdout/bills/BILL-002.jpg",
+    "method": "ocr",
+    "ocr_confidence": 0.903,
+    "engine": "rules"
+  },
+  "vendor": {
+    "name": "Sahyadri Chemicals",
+    "gstin": "27AATFS6623IZZ1",
+    "state_code": "27",
+    "in_master": false
+  },
+  "buyer": {
+    "name": "Kaveri Spice Works Pvt Ltd",
+    "gstin": "36AAKCK4821M1Z5"
+  },
+  "invoice_number": "SC-120",
+  "invoice_date": "2026-06-01",
+  "supply_type": "inter",
+  "line_items": [
+    {
+      "description": "Food Grade Sanitizer 5L",
+      "hsn": "3808",
+      "qty": 10.0,
+      "unit": "CAN",
+      "rate": 815.0,
+      "gst_rate": 18.0,
+      "taxable_value": 8150.0
+    },
+    {
+      "description": "Floor Cleaner Concentrate 5L",
+      "hsn": "3402",
+      "qty": 27.0,
+      "unit": "CAN",
+      "rate": 526.0,
+      "gst_rate": 18.0,
+      "taxable_value": 14202.0
+    }
+  ],
+  "amounts": {
+    "taxable_value": 22352.0,
+    "cgst": 0.0,
+    "sgst": 0.0,
+    "igst": 4023.36,
+    "round_off": 0.0,
+    "total": 26375.36
+  },
+  "checks": [
+    {
+      "id": "required_fields",
+      "ok": true,
+      "detail": "all present"
+    },
+    {
+      "id": "vendor_gstin_valid",
+      "ok": false,
+      "detail": "27AATFS6623IZZ1 checksum FAILS"
+    },
+    {
+      "id": "buyer_is_client",
+      "ok": true,
+      "detail": "buyer GSTIN 36AAKCK4821M1Z5 vs client 36AAKCK4821M1Z5"
+    },
+    {
+      "id": "tax_type",
+      "ok": true,
+      "detail": "other state: expect IGST"
+    },
+    {
+      "id": "total_adds_up",
+      "ok": true,
+      "detail": "taxable + taxes + round off = 26375.36, printed total = 26375.36"
+    },
+    {
+      "id": "lines_add_up",
+      "ok": true,
+      "detail": "lines agree"
+    },
+    {
+      "id": "not_duplicate",
+      "ok": true,
+      "detail": "first time seen"
+    },
+    {
+      "id": "date_sensible",
+      "ok": true,
+      "detail": "bill date 2026-06-01"
+    }
+  ],
+  "flags": [
+    "gstin_invalid"
+  ],
+  "needs_human": true,
+  "human_reasons": [
+    "27AATFS6623IZZ1 checksum FAILS"
+  ],
+  "guesses": [
+    "bill date taken from an unlabelled date near the top",
+    "invoice_number taken from a second OCR pass"
+  ],
+  "seconds": 2.0
+}

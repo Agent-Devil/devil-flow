@@ -1,0 +1,33 @@
+{
+  "id": "BILL-021",
+  "file": "bills/BILL-021.pdf",
+  "format": "pdf_digital",
+  "layout": "classic",
+  "vendor_name": "Deccan Packaging Industries",
+  "vendor_gstin": "36AAHFD3127K1ZG",
+  "vendor_state_code": "36",
+  "buyer_name": "Kaveri Spice Works Pvt Ltd",
+  "buyer_gstin": "36AAKCK4821M1Z5",
+  "invoice_number": "DPI/2026-27/0152",
+  "invoice_date": "2026-09-08",
+  "supply_type": "intra",
+  "line_items": [
+    {
+      "description": "Corrugated Box 5-Ply 18x12x10",
+      "hsn": "4819",
+      "qty": 250,
+      "unit": "NOS",
+      "rate": 31.29,
+      "gst_rate": 18,
+      "taxable_value": 7822.5
+    }
+  ],
+  "taxable_value": 7822.5,
+  "cgst": 704.03,
+  "sgst": 704.03,
+  "igst": 0.0,
+  "round_off": 0.44,
+  "total": 9231.0,
+  "expected_flags": [],
+  "note": ""
+}

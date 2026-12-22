@@ -1,0 +1,51 @@
+{
+  "id": "BILL-024",
+  "file": "bills/BILL-024.jpg",
+  "format": "photo_whatsapp",
+  "layout": "memo",
+  "vendor_name": "Golconda Electricals",
+  "vendor_gstin": "36AAJFG2290B1ZO",
+  "vendor_state_code": "36",
+  "buyer_name": "Kaveri Spice Works Pvt Ltd",
+  "buyer_gstin": "36AAKCK4821M1Z5",
+  "invoice_number": "468",
+  "invoice_date": "2026-01-17",
+  "supply_type": "intra",
+  "line_items": [
+    {
+      "description": "Copper Wire 2.5 sqmm FR",
+      "hsn": "8544",
+      "qty": 250,
+      "unit": "MTR",
+      "rate": 28.86,
+      "gst_rate": 18,
+      "taxable_value": 7215.0
+    },
+    {
+      "description": "MCB 32A Double Pole",
+      "hsn": "8536",
+      "qty": 2,
+      "unit": "NOS",
+      "rate": 586.0,
+      "gst_rate": 18,
+      "taxable_value": 1172.0
+    },
+    {
+      "description": "LED Tube Light 20W",
+      "hsn": "8539",
+      "qty": 6,
+      "unit": "NOS",
+      "rate": 255.0,
+      "gst_rate": 18,
+      "taxable_value": 1530.0
+    }
+  ],
+  "taxable_value": 9917.0,
+  "cgst": 892.53,
+  "sgst": 892.53,
+  "igst": 0.0,
+  "round_off": -0.06,
+  "total": 11702.0,
+  "expected_flags": [],
+  "note": ""
+}

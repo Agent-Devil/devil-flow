@@ -1,0 +1,33 @@
+{
+  "id": "BILL-016",
+  "file": "bills/BILL-016.jpg",
+  "format": "photo_whatsapp",
+  "layout": "service",
+  "vendor_name": "Sai Ram Transport Co.",
+  "vendor_gstin": "36BQRPS6614H1Z9",
+  "vendor_state_code": "36",
+  "buyer_name": "Kaveri Spice Works Pvt Ltd",
+  "buyer_gstin": "36AAKCK4821M1Z5",
+  "invoice_number": "SRT-360",
+  "invoice_date": "2026-05-26",
+  "supply_type": "intra",
+  "line_items": [
+    {
+      "description": "Loading and unloading charges",
+      "hsn": "996719",
+      "qty": 1,
+      "unit": "TRIP",
+      "rate": 1621.0,
+      "gst_rate": 18,
+      "taxable_value": 1621.0
+    }
+  ],
+  "taxable_value": 1621.0,
+  "cgst": 145.89,
+  "sgst": 145.89,
+  "igst": 0.0,
+  "round_off": 0.22,
+  "total": 1913.0,
+  "expected_flags": [],
+  "note": ""
+}

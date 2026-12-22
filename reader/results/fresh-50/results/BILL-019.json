@@ -1,0 +1,107 @@
+{
+  "schema_version": "reader.vendor_bill.v1",
+  "bill_id": "BILL-019",
+  "source": {
+    "file": "testset/final/bills/BILL-019.pdf",
+    "method": "pdf_text",
+    "ocr_confidence": null,
+    "engine": "rules"
+  },
+  "vendor": {
+    "name": "Banjara Stationery Mart",
+    "gstin": "36CNXPB8851L1Z7",
+    "state_code": "36",
+    "in_master": false
+  },
+  "buyer": {
+    "name": "Kaveri Spice Works Pvt Ltd",
+    "gstin": "36AAKCK4821M1Z5"
+  },
+  "invoice_number": "BSM707",
+  "invoice_date": "2026-05-23",
+  "supply_type": "intra",
+  "line_items": [
+    {
+      "description": "Box File Foolscap",
+      "hsn": "4820",
+      "qty": 50.0,
+      "unit": null,
+      "rate": 85.0,
+      "gst_rate": 18.0,
+      "taxable_value": 4250.0
+    },
+    {
+      "description": "A4 Copier Paper 75 GSM Rea",
+      "hsn": "4802",
+      "qty": 6.0,
+      "unit": null,
+      "rate": 246.0,
+      "gst_rate": 18.0,
+      "taxable_value": 1476.0
+    }
+  ],
+  "amounts": {
+    "taxable_value": 5726.0,
+    "cgst": 515.34,
+    "sgst": 515.34,
+    "igst": 0.0,
+    "round_off": 0.32,
+    "total": 6757.0
+  },
+  "checks": [
+    {
+      "id": "required_fields",
+      "ok": true,
+      "detail": "all present"
+    },
+    {
+      "id": "vendor_gstin_valid",
+      "ok": false,
+      "detail": "36CNXPB8851L1Z7 checksum FAILS"
+    },
+    {
+      "id": "buyer_is_client",
+      "ok": true,
+      "detail": "buyer GSTIN 36AAKCK4821M1Z5 vs client 36AAKCK4821M1Z5"
+    },
+    {
+      "id": "tax_type",
+      "ok": true,
+      "detail": "same state: expect CGST+SGST"
+    },
+    {
+      "id": "cgst_equals_sgst",
+      "ok": true,
+      "detail": "CGST 515.34 vs SGST 515.34"
+    },
+    {
+      "id": "total_adds_up",
+      "ok": true,
+      "detail": "taxable + taxes + round off = 6757.00, printed total = 6757.00"
+    },
+    {
+      "id": "lines_add_up",
+      "ok": true,
+      "detail": "lines agree"
+    },
+    {
+      "id": "not_duplicate",
+      "ok": true,
+      "detail": "first time seen"
+    },
+    {
+      "id": "date_sensible",
+      "ok": true,
+      "detail": "bill date 2026-05-23"
+    }
+  ],
+  "flags": [
+    "gstin_invalid"
+  ],
+  "needs_human": true,
+  "human_reasons": [
+    "36CNXPB8851L1Z7 checksum FAILS"
+  ],
+  "guesses": [],
+  "seconds": 0.0
+}

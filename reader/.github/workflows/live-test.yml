@@ -1,0 +1,33 @@
+# On every push: build the same Docker image Render uses, start it, and run the live test against it.
+# The report is attached to the run (Actions > the run > Artifacts > live-report).
+name: build-and-live-test
+on:
+  push:
+  workflow_dispatch:
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build image
+        run: docker build -t devil-reader .
+      - name: Start the service
+        run: |
+          docker run -d -p 8000:8000 -e READER_TOKEN=ci-token --name reader devil-reader
+          for i in $(seq 1 30); do curl -sf localhost:8000/health && break; sleep 2; done
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install test tools
+        run: pip install -r requirements-dev.txt
+      - name: Live test (rules engine, 50 bills)
+        run: python3 evals/live_test.py http://localhost:8000 --token ci-token --engine rules --concurrency 2
+      - name: Show report
+        if: always()
+        run: cat live-results/*/report.md >> "$GITHUB_STEP_SUMMARY"; docker logs reader | tail -50
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: live-report
+          path: live-results/

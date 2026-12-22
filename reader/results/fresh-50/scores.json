@@ -1,0 +1,888 @@
+{
+  "scores": {
+    "engine": "rules",
+    "bills": 50,
+    "seconds_total": 39.7,
+    "field_accuracy": {
+      "vendor_name": 1.0,
+      "vendor_gstin": 1.0,
+      "buyer_gstin": 1.0,
+      "invoice_number": 0.94,
+      "invoice_date": 0.96,
+      "taxable_value": 1.0,
+      "cgst": 0.98,
+      "sgst": 1.0,
+      "igst": 1.0,
+      "round_off": 1.0,
+      "total": 1.0,
+      "line_items": 1.0
+    },
+    "by_format": {
+      "pdf_digital": {
+        "bills": 21,
+        "all_fields_right": 21,
+        "field_accuracy": 1.0
+      },
+      "pdf_scanned": {
+        "bills": 6,
+        "all_fields_right": 6,
+        "field_accuracy": 1.0
+      },
+      "photo_whatsapp": {
+        "bills": 23,
+        "all_fields_right": 18,
+        "field_accuracy": 0.978
+      }
+    },
+    "bills_all_fields_right": 45,
+    "problems_caught": "9/9",
+    "false_flags": 2,
+    "auto_passed": 36,
+    "sent_to_human": 14,
+    "silent_errors": 0,
+    "problem_bills_wrongly_auto_passed": 0
+  },
+  "bills": [
+    {
+      "id": "BILL-001",
+      "format": "pdf_digital",
+      "layout": "modern",
+      "wrong": [],
+      "expected_flags": [],
+      "raised_flags": [],
+      "missed_flags": [],
+      "false_flags": [],
+      "needs_human": false,
+      "silent_error": false,
+      "should_stop": false,
+      "seconds": 0.01,
+      "detail": {}
+    },
+    {
+      "id": "BILL-002",
+      "format": "photo_whatsapp",
+      "layout": "modern",
+      "wrong": [],
+      "expected_flags": [],
+      "raised_flags": [
+        "lines_mismatch"
+      ],
+      "missed_flags": [],
+      "false_flags": [
+        "lines_mismatch"
+      ],
+      "needs_human": true,
+      "silent_error": false,
+      "should_stop": false,
+      "seconds": 0.89,
+      "detail": {}
+    },
+    {
+      "id": "BILL-003",
+      "format": "pdf_digital",
+      "layout": "memo",
+      "wrong": [],
+      "expected_flags": [],
+      "raised_flags": [],
+      "missed_flags": [],
+      "false_flags": [],
+      "needs_human": false,
+      "silent_error": false,
+      "should_stop": false,
+      "seconds": 0.0,
+      "detail": {}
+    },
+    {
+      "id": "BILL-004",
+      "format": "photo_whatsapp",
+      "layout": "service",
+      "wrong": [
+        "invoice_number"
+      ],
+      "expected_flags": [],
+      "raised_flags": [
+        "missing_fields"
+      ],
+      "missed_flags": [],
+      "false_flags": [],
+      "needs_human": true,
+      "silent_error": false,
+      "should_stop": false,
+      "seconds": 2.1,
+      "detail": {
+        "invoice_number": {
+          "want": "CMT/348/25-26",
+          "got": null
+        }
+      }
+    },
+    {
+      "id": "BILL-005",
+      "format": "pdf_digital",
+      "layout": "classic",
+      "wrong": [],
+      "expected_flags": [],
+      "raised_flags": [],
+      "missed_flags": [],
+      "false_flags": [],
+      "needs_human": false,
+      "silent_error": false,
+      "should_stop": false,
+      "seconds": 0.0,
+      "detail": {}
+    },
+    {
+      "id": "BILL-006",
+      "format": "photo_whatsapp",
+      "layout": "classic",
+      "wrong": [],
+      "expected_flags": [],
+      "raised_flags": [],
+      "missed_flags": [],
+      "false_flags": [],
+      "needs_human": false,
+      "silent_error": false,
+      "should_stop": false,
+      "seconds": 1.2,
+      "detail": {}
+    },
+    {
+      "id": "BILL-007",
+      "format": "pdf_digital",
+      "layout": "service",
+      "wrong": [],
+      "expected_flags": [
+        "total_mismatch"
+      ],
+      "raised_flags": [
+        "total_mismatch"
+      ],
+      "missed_flags": [],
+      "false_flags": [],
+      "needs_human": true,
+      "silent_error": false,
+      "should_stop": true,
+      "seconds": 0.0,
+      "detail": {}
+    },
+    {
+      "id": "BILL-008",
+      "format": "photo_whatsapp",
+      "layout": "classic",
+      "wrong": [],
+      "expected_flags": [],
+      "raised_flags": [],
+      "missed_flags": [],
+      "false_flags": [],
+      "needs_human": false,
+      "silent_error": false,
+      "should_stop": false,
+      "seconds": 1.05,
+      "detail": {}
+    },
+    {
+      "id": "BILL-009",
+      "format": "pdf_scanned",
+      "layout": "modern",
+      "wrong": [],
+      "expected_flags": [],
+      "raised_flags": [],
+      "missed_flags": [],
+      "false_flags": [],
+      "needs_human": false,
+      "silent_error": false,
+      "should_stop": false,
+      "seconds": 2.16,
+      "detail": {}
+    },
+    {
+      "id": "BILL-010",
+      "format": "photo_whatsapp",
+      "layout": "memo",
+      "wrong": [],
+      "expected_flags": [],
+      "raised_flags": [],
+      "missed_flags": [],
+      "false_flags": [],
+      "needs_human": false,
+      "silent_error": false,
+      "should_stop": false,
+      "seconds": 0.93,
+      "detail": {}
+    },
+    {
+      "id": "BILL-011",
+      "format": "pdf_digital",
+      "layout": "memo",
+      "wrong": [],
+      "expected_flags": [],
+      "raised_flags": [],
+      "missed_flags": [],
+      "false_flags": [],
+      "needs_human": false,
+      "silent_error": false,
+      "should_stop": false,
+      "seconds": 0.0,
+      "detail": {}
+    },
+    {
+      "id": "BILL-012",
+      "format": "photo_whatsapp",
+      "layout": "memo",
+      "wrong": [
+        "cgst"
+      ],
+      "expected_flags": [
+        "new_vendor"
+      ],
+      "raised_flags": [
+        "new_vendor",
+        "total_mismatch"
+      ],
+      "missed_flags": [],
+      "false_flags": [
+        "total_mismatch"
+      ],
+      "needs_human": true,
+      "silent_error": false,
+      "should_stop": true,
+      "seconds": 0.9,
+      "detail": {
+        "cgst": {
+          "want": 1090.08,
+          "got": 1090.68
+        }
+      }
+    },
+    {
+      "id": "BILL-013",
+      "format": "pdf_digital",
+      "layout": "modern",
+      "wrong": [],
+      "expected_flags": [],
+      "raised_flags": [],
+      "missed_flags": [],
+      "false_flags": [],
+      "needs_human": false,
+      "silent_error": false,
+      "should_stop": false,
+      "seconds": 0.0,
+      "detail": {}
+    },
+    {
+      "id": "BILL-014",
+      "format": "photo_whatsapp",
+      "layout": "classic",
+      "wrong": [],
+      "expected_flags": [],
+      "raised_flags": [],
+      "missed_flags": [],
+      "false_flags": [],
+      "needs_human": false,
+      "silent_error": false,
+      "should_stop": false,
+      "seconds": 1.24,
+      "detail": {}
+    },
+    {
+      "id": "BILL-015",
+      "format": "pdf_digital",
+      "layout": "modern",
+      "wrong": [],
+      "expected_flags": [],
+      "raised_flags": [],
+      "missed_flags": [],
+      "false_flags": [],
+      "needs_human": false,
+      "silent_error": false,
+      "should_stop": false,
+      "seconds": 0.0,
+      "detail": {}
+    },
+    {
+      "id": "BILL-016",
+      "format": "photo_whatsapp",
+      "layout": "service",
+      "wrong": [],
+      "expected_flags": [],
+      "raised_flags": [],
+      "missed_flags": [],
+      "false_flags": [],
+      "needs_human": false,
+      "silent_error": false,
+      "should_stop": false,
+      "seconds": 0.97,
+      "detail": {}
+    },
+    {
+      "id": "BILL-017",
+      "format": "pdf_digital",
+      "layout": "modern",
+      "wrong": [],
+      "expected_flags": [],
+      "raised_flags": [],
+      "missed_flags": [],
+      "false_flags": [],
+      "needs_human": false,
+      "silent_error": false,
+      "should_stop": false,
+      "seconds": 0.0,
+      "detail": {}
+    },
+    {
+      "id": "BILL-018",
+      "format": "pdf_scanned",
+      "layout": "classic",
+      "wrong": [],
+      "expected_flags": [],
+      "raised_flags": [],
+      "missed_flags": [],
+      "false_flags": [],
+      "needs_human": false,
+      "silent_error": false,
+      "should_stop": false,
+      "seconds": 2.42,
+      "detail": {}
+    },
+    {
+      "id": "BILL-019",
+      "format": "pdf_digital",
+      "layout": "memo",
+      "wrong": [],
+      "expected_flags": [
+        "gstin_invalid"
+      ],
+      "raised_flags": [
+        "gstin_invalid"
+      ],
+      "missed_flags": [],
+      "false_flags": [],
+      "needs_human": true,
+      "silent_error": false,
+      "should_stop": true,
+      "seconds": 0.0,
+      "detail": {}
+    },
+    {
+      "id": "BILL-020",
+      "format": "photo_whatsapp",
+      "layout": "classic",
+      "wrong": [],
+      "expected_flags": [],
+      "raised_flags": [],
+      "missed_flags": [],
+      "false_flags": [],
+      "needs_human": false,
+      "silent_error": false,
+      "should_stop": false,
+      "seconds": 0.96,
+      "detail": {}
+    },
+    {
+      "id": "BILL-021",
+      "format": "pdf_digital",
+      "layout": "classic",
+      "wrong": [],
+      "expected_flags": [],
+      "raised_flags": [],
+      "missed_flags": [],
+      "false_flags": [],
+      "needs_human": false,
+      "silent_error": false,
+      "should_stop": false,
+      "seconds": 0.0,
+      "detail": {}
+    },
+    {
+      "id": "BILL-022",
+      "format": "photo_whatsapp",
+      "layout": "modern",
+      "wrong": [
+        "invoice_number",
+        "invoice_date"
+      ],
+      "expected_flags": [],
+      "raised_flags": [
+        "missing_fields"
+      ],
+      "missed_flags": [],
+      "false_flags": [],
+      "needs_human": true,
+      "silent_error": false,
+      "should_stop": false,
+      "seconds": 1.69,
+      "detail": {
+        "invoice_number": {
+          "want": "NP/26-27/457",
+          "got": "NP/26-27/45"
+        },
+        "invoice_date": {
+          "want": "2026-11-01",
+          "got": null
+        }
+      }
+    },
+    {
+      "id": "BILL-023",
+      "format": "photo_whatsapp",
+      "layout": "service",
+      "wrong": [],
+      "expected_flags": [
+        "duplicate"
+      ],
+      "raised_flags": [
+        "duplicate"
+      ],
+      "missed_flags": [],
+      "false_flags": [],
+      "needs_human": true,
+      "silent_error": false,
+      "should_stop": true,
+      "seconds": 1.14,
+      "detail": {}
+    },
+    {
+      "id": "BILL-024",
+      "format": "photo_whatsapp",
+      "layout": "memo",
+      "wrong": [],
+      "expected_flags": [],
+      "raised_flags": [],
+      "missed_flags": [],
+      "false_flags": [],
+      "needs_human": false,
+      "silent_error": false,
+      "should_stop": false,
+      "seconds": 1.01,
+      "detail": {}
+    },
+    {
+      "id": "BILL-025",
+      "format": "pdf_digital",
+      "layout": "service",
+      "wrong": [],
+      "expected_flags": [],
+      "raised_flags": [],
+      "missed_flags": [],
+      "false_flags": [],
+      "needs_human": false,
+      "silent_error": false,
+      "should_stop": false,
+      "seconds": 0.0,
+      "detail": {}
+    },
+    {
+      "id": "BILL-026",
+      "format": "photo_whatsapp",
+      "layout": "classic",
+      "wrong": [],
+      "expected_flags": [],
+      "raised_flags": [],
+      "missed_flags": [],
+      "false_flags": [],
+      "needs_human": false,
+      "silent_error": false,
+      "should_stop": false,
+      "seconds": 1.1,
+      "detail": {}
+    },
+    {
+      "id": "BILL-027",
+      "format": "pdf_digital",
+      "layout": "classic",
+      "wrong": [],
+      "expected_flags": [
+        "new_vendor"
+      ],
+      "raised_flags": [
+        "new_vendor"
+      ],
+      "missed_flags": [],
+      "false_flags": [],
+      "needs_human": true,
+      "silent_error": false,
+      "should_stop": true,
+      "seconds": 0.0,
+      "detail": {}
+    },
+    {
+      "id": "BILL-028",
+      "format": "photo_whatsapp",
+      "layout": "service",
+      "wrong": [],
+      "expected_flags": [],
+      "raised_flags": [],
+      "missed_flags": [],
+      "false_flags": [],
+      "needs_human": false,
+      "silent_error": false,
+      "should_stop": false,
+      "seconds": 1.03,
+      "detail": {}
+    },
+    {
+      "id": "BILL-029",
+      "format": "pdf_scanned",
+      "layout": "classic",
+      "wrong": [],
+      "expected_flags": [],
+      "raised_flags": [],
+      "missed_flags": [],
+      "false_flags": [],
+      "needs_human": false,
+      "silent_error": false,
+      "should_stop": false,
+      "seconds": 2.44,
+      "detail": {}
+    },
+    {
+      "id": "BILL-030",
+      "format": "photo_whatsapp",
+      "layout": "modern",
+      "wrong": [],
+      "expected_flags": [],
+      "raised_flags": [],
+      "missed_flags": [],
+      "false_flags": [],
+      "needs_human": false,
+      "silent_error": false,
+      "should_stop": false,
+      "seconds": 0.96,
+      "detail": {}
+    },
+    {
+      "id": "BILL-031",
+      "format": "pdf_digital",
+      "layout": "classic",
+      "wrong": [],
+      "expected_flags": [
+        "tax_type_mismatch"
+      ],
+      "raised_flags": [
+        "tax_type_mismatch"
+      ],
+      "missed_flags": [],
+      "false_flags": [],
+      "needs_human": true,
+      "silent_error": false,
+      "should_stop": true,
+      "seconds": 0.0,
+      "detail": {}
+    },
+    {
+      "id": "BILL-032",
+      "format": "photo_whatsapp",
+      "layout": "memo",
+      "wrong": [
+        "invoice_date"
+      ],
+      "expected_flags": [],
+      "raised_flags": [
+        "date_suspicious"
+      ],
+      "missed_flags": [],
+      "false_flags": [],
+      "needs_human": true,
+      "silent_error": false,
+      "should_stop": false,
+      "seconds": 0.99,
+      "detail": {
+        "invoice_date": {
+          "want": "2026-07-01",
+          "got": "2022-01-04"
+        }
+      }
+    },
+    {
+      "id": "BILL-033",
+      "format": "pdf_digital",
+      "layout": "classic",
+      "wrong": [],
+      "expected_flags": [],
+      "raised_flags": [],
+      "missed_flags": [],
+      "false_flags": [],
+      "needs_human": false,
+      "silent_error": false,
+      "should_stop": false,
+      "seconds": 0.0,
+      "detail": {}
+    },
+    {
+      "id": "BILL-034",
+      "format": "photo_whatsapp",
+      "layout": "modern",
+      "wrong": [
+        "invoice_number"
+      ],
+      "expected_flags": [],
+      "raised_flags": [
+        "bill_no_unusual"
+      ],
+      "missed_flags": [],
+      "false_flags": [],
+      "needs_human": true,
+      "silent_error": false,
+      "should_stop": false,
+      "seconds": 0.98,
+      "detail": {
+        "invoice_number": {
+          "want": "CCS/INV/000563",
+          "got": "CCS/INV/I000563"
+        }
+      }
+    },
+    {
+      "id": "BILL-035",
+      "format": "pdf_digital",
+      "layout": "classic",
+      "wrong": [],
+      "expected_flags": [],
+      "raised_flags": [],
+      "missed_flags": [],
+      "false_flags": [],
+      "needs_human": false,
+      "silent_error": false,
+      "should_stop": false,
+      "seconds": 0.0,
+      "detail": {}
+    },
+    {
+      "id": "BILL-036",
+      "format": "pdf_scanned",
+      "layout": "modern",
+      "wrong": [],
+      "expected_flags": [],
+      "raised_flags": [],
+      "missed_flags": [],
+      "false_flags": [],
+      "needs_human": false,
+      "silent_error": false,
+      "should_stop": false,
+      "seconds": 2.23,
+      "detail": {}
+    },
+    {
+      "id": "BILL-037",
+      "format": "pdf_digital",
+      "layout": "service",
+      "wrong": [],
+      "expected_flags": [],
+      "raised_flags": [],
+      "missed_flags": [],
+      "false_flags": [],
+      "needs_human": false,
+      "silent_error": false,
+      "should_stop": false,
+      "seconds": 0.0,
+      "detail": {}
+    },
+    {
+      "id": "BILL-038",
+      "format": "photo_whatsapp",
+      "layout": "modern",
+      "wrong": [],
+      "expected_flags": [
+        "wrong_buyer"
+      ],
+      "raised_flags": [
+        "wrong_buyer"
+      ],
+      "missed_flags": [],
+      "false_flags": [],
+      "needs_human": true,
+      "silent_error": false,
+      "should_stop": true,
+      "seconds": 0.84,
+      "detail": {}
+    },
+    {
+      "id": "BILL-039",
+      "format": "pdf_digital",
+      "layout": "classic",
+      "wrong": [],
+      "expected_flags": [],
+      "raised_flags": [],
+      "missed_flags": [],
+      "false_flags": [],
+      "needs_human": false,
+      "silent_error": false,
+      "should_stop": false,
+      "seconds": 0.0,
+      "detail": {}
+    },
+    {
+      "id": "BILL-040",
+      "format": "photo_whatsapp",
+      "layout": "memo",
+      "wrong": [],
+      "expected_flags": [],
+      "raised_flags": [],
+      "missed_flags": [],
+      "false_flags": [],
+      "needs_human": false,
+      "silent_error": false,
+      "should_stop": false,
+      "seconds": 1.15,
+      "detail": {}
+    },
+    {
+      "id": "BILL-041",
+      "format": "pdf_scanned",
+      "layout": "classic",
+      "wrong": [],
+      "expected_flags": [],
+      "raised_flags": [],
+      "missed_flags": [],
+      "false_flags": [],
+      "needs_human": false,
+      "silent_error": false,
+      "should_stop": false,
+      "seconds": 2.36,
+      "detail": {}
+    },
+    {
+      "id": "BILL-042",
+      "format": "photo_whatsapp",
+      "layout": "classic",
+      "wrong": [],
+      "expected_flags": [],
+      "raised_flags": [],
+      "missed_flags": [],
+      "false_flags": [],
+      "needs_human": false,
+      "silent_error": false,
+      "should_stop": false,
+      "seconds": 1.24,
+      "detail": {}
+    },
+    {
+      "id": "BILL-043",
+      "format": "pdf_digital",
+      "layout": "modern",
+      "wrong": [],
+      "expected_flags": [],
+      "raised_flags": [],
+      "missed_flags": [],
+      "false_flags": [],
+      "needs_human": false,
+      "silent_error": false,
+      "should_stop": false,
+      "seconds": 0.0,
+      "detail": {}
+    },
+    {
+      "id": "BILL-044",
+      "format": "photo_whatsapp",
+      "layout": "service",
+      "wrong": [],
+      "expected_flags": [
+        "new_vendor"
+      ],
+      "raised_flags": [
+        "new_vendor"
+      ],
+      "missed_flags": [],
+      "false_flags": [],
+      "needs_human": true,
+      "silent_error": false,
+      "should_stop": true,
+      "seconds": 1.05,
+      "detail": {}
+    },
+    {
+      "id": "BILL-045",
+      "format": "pdf_digital",
+      "layout": "memo",
+      "wrong": [],
+      "expected_flags": [],
+      "raised_flags": [],
+      "missed_flags": [],
+      "false_flags": [],
+      "needs_human": false,
+      "silent_error": false,
+      "should_stop": false,
+      "seconds": 0.0,
+      "detail": {}
+    },
+    {
+      "id": "BILL-046",
+      "format": "photo_whatsapp",
+      "layout": "service",
+      "wrong": [],
+      "expected_flags": [
+        "lines_mismatch"
+      ],
+      "raised_flags": [
+        "lines_mismatch"
+      ],
+      "missed_flags": [],
+      "false_flags": [],
+      "needs_human": true,
+      "silent_error": false,
+      "should_stop": true,
+      "seconds": 0.95,
+      "detail": {}
+    },
+    {
+      "id": "BILL-047",
+      "format": "pdf_digital",
+      "layout": "classic",
+      "wrong": [],
+      "expected_flags": [],
+      "raised_flags": [],
+      "missed_flags": [],
+      "false_flags": [],
+      "needs_human": false,
+      "silent_error": false,
+      "should_stop": false,
+      "seconds": 0.0,
+      "detail": {}
+    },
+    {
+      "id": "BILL-048",
+      "format": "pdf_scanned",
+      "layout": "classic",
+      "wrong": [],
+      "expected_flags": [],
+      "raised_flags": [],
+      "missed_flags": [],
+      "false_flags": [],
+      "needs_human": false,
+      "silent_error": false,
+      "should_stop": false,
+      "seconds": 2.35,
+      "detail": {}
+    },
+    {
+      "id": "BILL-049",
+      "format": "pdf_digital",
+      "layout": "service",
+      "wrong": [],
+      "expected_flags": [],
+      "raised_flags": [],
+      "missed_flags": [],
+      "false_flags": [],
+      "needs_human": false,
+      "silent_error": false,
+      "should_stop": false,
+      "seconds": 0.0,
+      "detail": {}
+    },
+    {
+      "id": "BILL-050",
+      "format": "photo_whatsapp",
+      "layout": "classic",
+      "wrong": [],
+      "expected_flags": [],
+      "raised_flags": [],
+      "missed_flags": [],
+      "false_flags": [],
+      "needs_human": false,
+      "silent_error": false,
+      "should_stop": false,
+      "seconds": 1.28,
+      "detail": {}
+    }
+  ]
+}

@@ -1,0 +1,35 @@
+{
+  "id": "BILL-012",
+  "file": "bills/BILL-012.jpg",
+  "format": "photo_whatsapp",
+  "layout": "memo",
+  "vendor_name": "Charminar Hardware Stores",
+  "vendor_gstin": "36BKLPC4471T1ZF",
+  "vendor_state_code": "36",
+  "buyer_name": "Kaveri Spice Works Pvt Ltd",
+  "buyer_gstin": "36AAKCK4821M1Z5",
+  "invoice_number": "CHS629",
+  "invoice_date": "2026-10-31",
+  "supply_type": "intra",
+  "line_items": [
+    {
+      "description": "Stainless Steel Scoop 500ml",
+      "hsn": "7323",
+      "qty": 18,
+      "unit": "NOS",
+      "rate": 97.0,
+      "gst_rate": 18,
+      "taxable_value": 1746.0
+    }
+  ],
+  "taxable_value": 1746.0,
+  "cgst": 157.14,
+  "sgst": 157.14,
+  "igst": 0.0,
+  "round_off": -0.28,
+  "total": 2060.0,
+  "expected_flags": [
+    "new_vendor"
+  ],
+  "note": "Vendor is not in the client's vendor master yet"
+}

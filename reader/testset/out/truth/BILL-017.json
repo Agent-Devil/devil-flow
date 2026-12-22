@@ -1,0 +1,33 @@
+{
+  "id": "BILL-017",
+  "file": "bills/BILL-017.pdf",
+  "format": "pdf_digital",
+  "layout": "modern",
+  "vendor_name": "Mysore Label Works",
+  "vendor_gstin": "29ABMFM3306D1ZD",
+  "vendor_state_code": "29",
+  "buyer_name": "Kaveri Spice Works Pvt Ltd",
+  "buyer_gstin": "36AAKCK4821M1Z5",
+  "invoice_number": "MLW-2026-0251",
+  "invoice_date": "2026-08-08",
+  "supply_type": "inter",
+  "line_items": [
+    {
+      "description": "Barcode Ribbon 110mm",
+      "hsn": "9612",
+      "qty": 4,
+      "unit": "ROLL",
+      "rate": 279.0,
+      "gst_rate": 18,
+      "taxable_value": 1116.0
+    }
+  ],
+  "taxable_value": 1116.0,
+  "cgst": 0.0,
+  "sgst": 0.0,
+  "igst": 200.88,
+  "round_off": 0.0,
+  "total": 1316.88,
+  "expected_flags": [],
+  "note": ""
+}

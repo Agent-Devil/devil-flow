@@ -1,0 +1,112 @@
+{
+  "schema_version": "reader.vendor_bill.v1",
+  "bill_id": "BILL-002",
+  "source": {
+    "file": "testset/final/bills/BILL-002.jpg",
+    "method": "ocr",
+    "ocr_confidence": 0.904,
+    "engine": "rules"
+  },
+  "vendor": {
+    "name": "Sahyadri Chemicals",
+    "gstin": "27AATFS6623J1ZJ",
+    "state_code": "27",
+    "in_master": true
+  },
+  "buyer": {
+    "name": "Kaveri Spice Works Pvt Ltd",
+    "gstin": "36AAKCK4821M1Z5"
+  },
+  "invoice_number": "SC-551",
+  "invoice_date": "2026-08-21",
+  "supply_type": "inter",
+  "line_items": [
+    {
+      "description": "Floor Cleaner Concentrate 5L",
+      "hsn": "3402",
+      "qty": 40.0,
+      "unit": null,
+      "rate": 40.0,
+      "gst_rate": 18.0,
+      "taxable_value": 5940.0
+    },
+    {
+      "description": "Food Grade Sanitizer 5L",
+      "hsn": "3808",
+      "qty": 17.0,
+      "unit": "CAN",
+      "rate": 761.0,
+      "gst_rate": 18.0,
+      "taxable_value": 12937.0
+    }
+  ],
+  "amounts": {
+    "taxable_value": 18877.0,
+    "cgst": 0.0,
+    "sgst": 0.0,
+    "igst": 3397.86,
+    "round_off": 0.0,
+    "total": 22274.86
+  },
+  "checks": [
+    {
+      "id": "required_fields",
+      "ok": true,
+      "detail": "all present"
+    },
+    {
+      "id": "vendor_gstin_valid",
+      "ok": true,
+      "detail": "27AATFS6623J1ZJ checksum ok"
+    },
+    {
+      "id": "vendor_in_master",
+      "ok": true,
+      "detail": "found in vendor master"
+    },
+    {
+      "id": "bill_no_usual_shape",
+      "ok": true,
+      "detail": "bill number SC-551 matches this vendor's usual format"
+    },
+    {
+      "id": "buyer_is_client",
+      "ok": true,
+      "detail": "buyer GSTIN 36AAKCK4821M1Z5 vs client 36AAKCK4821M1Z5"
+    },
+    {
+      "id": "tax_type",
+      "ok": true,
+      "detail": "other state: expect IGST"
+    },
+    {
+      "id": "total_adds_up",
+      "ok": true,
+      "detail": "taxable + taxes + round off = 22274.86, printed total = 22274.86"
+    },
+    {
+      "id": "lines_add_up",
+      "ok": false,
+      "detail": "qty x rate != amount on line(s) [1]"
+    },
+    {
+      "id": "not_duplicate",
+      "ok": true,
+      "detail": "first time seen"
+    },
+    {
+      "id": "date_sensible",
+      "ok": true,
+      "detail": "bill date 2026-08-21"
+    }
+  ],
+  "flags": [
+    "lines_mismatch"
+  ],
+  "needs_human": true,
+  "human_reasons": [
+    "qty x rate != amount on line(s) [1]"
+  ],
+  "guesses": [],
+  "seconds": 0.89
+}

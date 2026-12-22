@@ -1,0 +1,51 @@
+{
+  "id": "BILL-010",
+  "file": "bills/BILL-010.jpg",
+  "format": "photo_whatsapp",
+  "layout": "memo",
+  "vendor_name": "Unjha Seeds & Spices Co.",
+  "vendor_gstin": "24AAEFU2205G1ZN",
+  "vendor_state_code": "24",
+  "buyer_name": "Kaveri Spice Works Pvt Ltd",
+  "buyer_gstin": "36AAKCK4821M1Z5",
+  "invoice_number": "U642",
+  "invoice_date": "2026-10-07",
+  "supply_type": "inter",
+  "line_items": [
+    {
+      "description": "Turmeric Fingers Salem",
+      "hsn": "0910",
+      "qty": 500,
+      "unit": "KG",
+      "rate": 150.0,
+      "gst_rate": 5,
+      "taxable_value": 75000.0
+    },
+    {
+      "description": "Cumin Seeds Singapore Grade",
+      "hsn": "0909",
+      "qty": 500,
+      "unit": "KG",
+      "rate": 306.0,
+      "gst_rate": 5,
+      "taxable_value": 153000.0
+    },
+    {
+      "description": "Dry Red Chilli Teja Stemless",
+      "hsn": "0904",
+      "qty": 25,
+      "unit": "KG",
+      "rate": 213.0,
+      "gst_rate": 5,
+      "taxable_value": 5325.0
+    }
+  ],
+  "taxable_value": 233325.0,
+  "cgst": 0.0,
+  "sgst": 0.0,
+  "igst": 11666.25,
+  "round_off": -0.25,
+  "total": 244991.0,
+  "expected_flags": [],
+  "note": ""
+}

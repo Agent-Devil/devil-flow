@@ -1,0 +1,126 @@
+{
+  "schema_version": "reader.vendor_bill.v1",
+  "bill_id": "BILL-026",
+  "source": {
+    "file": "testset/final/bills/BILL-026.jpg",
+    "method": "ocr",
+    "ocr_confidence": 0.941,
+    "engine": "rules"
+  },
+  "vendor": {
+    "name": "Guntur Mirchi Traders",
+    "gstin": "37AAPFG8812E1Z6",
+    "state_code": "37",
+    "in_master": true
+  },
+  "buyer": {
+    "name": "Kaveri Spice Works Pvt Ltd",
+    "gstin": "36AAKCK4821M1Z5"
+  },
+  "invoice_number": "GMT/2026-27/967",
+  "invoice_date": "2026-06-08",
+  "supply_type": "inter",
+  "line_items": [
+    {
+      "description": "Cumin Seeds Singapore Grade",
+      "hsn": "0909",
+      "qty": 25.0,
+      "unit": "KG",
+      "rate": 320.0,
+      "gst_rate": null,
+      "taxable_value": 8000.0
+    },
+    {
+      "description": "Turmeric Fingers Salem",
+      "hsn": "0910",
+      "qty": 500.0,
+      "unit": "KG",
+      "rate": 165.0,
+      "gst_rate": null,
+      "taxable_value": 82500.0
+    },
+    {
+      "description": "Coriander Seeds Eagle",
+      "hsn": "0909",
+      "qty": 25.0,
+      "unit": "KG",
+      "rate": 140.0,
+      "gst_rate": null,
+      "taxable_value": 3500.0
+    },
+    {
+      "description": "Dry Red Chilli Teja Stemless",
+      "hsn": "0904",
+      "qty": 50.0,
+      "unit": "KG",
+      "rate": 254.0,
+      "gst_rate": null,
+      "taxable_value": 12700.0
+    }
+  ],
+  "amounts": {
+    "taxable_value": 106700.0,
+    "cgst": 0.0,
+    "sgst": 0.0,
+    "igst": 5335.0,
+    "round_off": 0.0,
+    "total": 112035.0
+  },
+  "checks": [
+    {
+      "id": "required_fields",
+      "ok": true,
+      "detail": "all present"
+    },
+    {
+      "id": "vendor_gstin_valid",
+      "ok": true,
+      "detail": "37AAPFG8812E1Z6 checksum ok"
+    },
+    {
+      "id": "vendor_in_master",
+      "ok": true,
+      "detail": "found in vendor master"
+    },
+    {
+      "id": "bill_no_usual_shape",
+      "ok": true,
+      "detail": "bill number GMT/2026-27/967 matches this vendor's usual format"
+    },
+    {
+      "id": "buyer_is_client",
+      "ok": true,
+      "detail": "buyer GSTIN 36AAKCK4821M1Z5 vs client 36AAKCK4821M1Z5"
+    },
+    {
+      "id": "tax_type",
+      "ok": true,
+      "detail": "other state: expect IGST"
+    },
+    {
+      "id": "total_adds_up",
+      "ok": true,
+      "detail": "taxable + taxes + round off = 112035.00, printed total = 112035.00"
+    },
+    {
+      "id": "lines_add_up",
+      "ok": true,
+      "detail": "lines agree"
+    },
+    {
+      "id": "not_duplicate",
+      "ok": true,
+      "detail": "first time seen"
+    },
+    {
+      "id": "date_sensible",
+      "ok": true,
+      "detail": "bill date 2026-06-08"
+    }
+  ],
+  "flags": [],
+  "needs_human": false,
+  "human_reasons": [],
+  "guesses": [],
+  "seconds": 1.1
+}

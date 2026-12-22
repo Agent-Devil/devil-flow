@@ -1,0 +1,33 @@
+{
+  "id": "BILL-001",
+  "file": "bills/BILL-001.pdf",
+  "format": "pdf_digital",
+  "layout": "modern",
+  "vendor_name": "Nandi Polymers Pvt Ltd",
+  "vendor_gstin": "29AADCN7741F1ZA",
+  "vendor_state_code": "29",
+  "buyer_name": "Kaveri Spice Works Pvt Ltd",
+  "buyer_gstin": "36AAKCK4821M1Z5",
+  "invoice_number": "NP/25-26/323",
+  "invoice_date": "2026-03-04",
+  "supply_type": "inter",
+  "line_items": [
+    {
+      "description": "Laminated Roll 12mic PET",
+      "hsn": "3920",
+      "qty": 50,
+      "unit": "KG",
+      "rate": 272.0,
+      "gst_rate": 18,
+      "taxable_value": 13600.0
+    }
+  ],
+  "taxable_value": 13600.0,
+  "cgst": 0.0,
+  "sgst": 0.0,
+  "igst": 2448.0,
+  "round_off": 0.0,
+  "total": 16048.0,
+  "expected_flags": [],
+  "note": ""
+}
