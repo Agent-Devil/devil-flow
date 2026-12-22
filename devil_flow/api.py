@@ -3,6 +3,8 @@
 Admin routes need "Authorization: Bearer $DEVIL_FLOW_API_TOKEN".
 
   POST /flows                              publish a flow document            -> {flow, version}
+                                           (refused if it gets a past correction wrong)
+  /savings, /corrections, /flows/check     see devil_flow/insights.py
   POST /flows/dry-run                      {flow: {...}, triggers: [...], config} -> results
   POST /cases                              {flow, trigger, tenant?, config?}  -> {case_id, created}
   GET  /cases?status=                      list cases
@@ -33,7 +35,7 @@ import re
 import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-from . import audit
+from . import audit, insights
 from .channels import handle_whatsapp_replies, verify_meta_signature
 from .errors import ApprovalError, FlowInvalid
 from .security import verify
@@ -158,8 +160,11 @@ class Api:
                     if not self._admin():
                         return self._send(401, {"error": "missing or wrong API token"})
                     body = self._json(raw) if method == "POST" else {}
+                    ours = insights.route(eng, method, path, q, body)
+                    if ours:
+                        return self._send(*ours)
                     if path == "/flows" and method == "POST":
-                        fid, ver = eng.publish(body, by=body.get("_published_by"))
+                        fid, ver = insights.release(eng, body, by=body.get("_published_by"))
                         return self._send(201, {"flow": fid, "version": ver})
                     if path == "/flows/dry-run" and method == "POST":
                         return self._send(200, {"results": eng.dry_run(body["flow"], body.get("triggers") or [], config=body.get("config"))})

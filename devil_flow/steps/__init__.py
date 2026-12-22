@@ -3,12 +3,14 @@ from .core import (ApprovalGateStep, ClaimKeyStep, FailStep, HttpGetStep, HttpPo
                    SetStep)
 from .india import (GstChecksStep, NotifyStep, PayablesPlanStep, PayoutStep, ReaderStep, TallyVoucherStep,
                     gstin_valid)
+from .learn import RecallStep, RememberStep
 
 
 def default_registry() -> Registry:
     r = Registry()
     for cls in (SetStep, FailStep, ClaimKeyStep, HumanTaskStep, ApprovalGateStep, HttpGetStep, HttpPostStep,
-                ReaderStep, GstChecksStep, PayablesPlanStep, TallyVoucherStep, PayoutStep, NotifyStep):
+                ReaderStep, GstChecksStep, PayablesPlanStep, TallyVoucherStep, PayoutStep, NotifyStep,
+                RecallStep, RememberStep):
         r.add(cls())
     return r
 

@@ -1,0 +1,61 @@
+{
+  "flow": "ticket_routing",
+  "name": "Support ticket: send it to the right team, learn from every fix",
+  "description": "One case per customer message. First looks for a fix a person already made for the same product and problem. If there is none, simple word rules pick a team. If the rules are unsure, a person picks, and the choice is saved for this client's next ticket like it.",
+  "case_key": "=trigger.ticket_id",
+  "steps": {
+    "recall": {
+      "type": "learn.recall",
+      "params": {
+        "skill": "ticket_team",
+        "about": {"product": "=trigger.product", "problem": "=trigger.subject"},
+        "for": "classify"
+      }
+    },
+    "classify": {
+      "type": "core.set",
+      "params": {
+        "team": "=if(contains(lower(trigger.subject), 'refund') or contains(lower(trigger.subject), 'charged'), 'payments', if(contains(lower(trigger.subject), 'late') or contains(lower(trigger.subject), 'not delivered'), 'delivery', if(contains(lower(trigger.subject), 'broken'), 'repairs', null)))"
+      }
+    },
+    "person": {
+      "type": "human.task",
+      "params": {
+        "assignee": "=config.support.lead",
+        "title": "Which team should handle ticket {{ trigger.ticket_id }}?",
+        "instructions": "Enter the team and a short reason. The next ticket like this will go there by itself.",
+        "data": {"ticket": "=trigger", "similar_fixes": "=recall.hints"}
+      }
+    },
+    "remember": {
+      "type": "learn.remember",
+      "params": {"recall": "recall", "from": "person", "answer": {"team": "=person.team"},
+                 "was": "=classify", "why": "=person.why"}
+    },
+    "route": {
+      "type": "core.set",
+      "join": "any",
+      "params": {
+        "team": "=coalesce(recall.answer.team, person.team, classify.team)",
+        "decided_by": "=if(recall.found, 'saved fix', if(person.team, 'person', 'rules'))"
+      }
+    },
+    "assign": {
+      "type": "http.post",
+      "params": {
+        "url": "=config.helpdesk.assign_url",
+        "auth_secret": "helpdesk_token",
+        "json": {"ticket": "=trigger.ticket_id", "team": "=route.team"}
+      }
+    }
+  },
+  "edges": [
+    {"from": "recall", "to": "route", "when": "=recall.found"},
+    {"from": "recall", "to": "classify", "when": "=not recall.found"},
+    {"from": "classify", "to": "route", "when": "=classify.team != null"},
+    {"from": "classify", "to": "person", "when": "=classify.team == null"},
+    {"from": "person", "to": "remember"},
+    {"from": "remember", "to": "route"},
+    {"from": "route", "to": "assign"}
+  ]
+}
