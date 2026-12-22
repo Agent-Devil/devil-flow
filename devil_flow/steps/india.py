@@ -53,14 +53,12 @@ class ReaderStep(StepType):
         "bill_id": {"type": "string"},
     }
     description = "Read a vendor bill (PDF or photo) into fixed JSON with checks (the Reader agent)."
-    def __init__(self):
-        # One Reader per tenant and settings. The Reader remembers bills it has seen (to flag duplicates),
-        # so it must never be shared between clients or between engines.
-        self._readers: dict = {}
 
-    def _reader(self, tenant: str, reader_dir: str, config_path: str, engine: str, today: dt.date):
-        key = (tenant, reader_dir, config_path, engine, today)
-        r = self._readers.get(key)
+    def _reader(self, memory: dict, reader_dir: str, config_path: str, engine: str, today: dt.date):
+        # The Reader remembers bills it has seen (to flag duplicates), so each client has its own.
+        readers = memory.setdefault("readers", {})
+        key = (reader_dir, config_path, engine, today)
+        r = readers.get(key)
         if r is None:
             if reader_dir not in sys.path:
                 sys.path.insert(0, reader_dir)
@@ -69,7 +67,7 @@ class ReaderStep(StepType):
             except ImportError as e:
                 raise PermanentError(f"Reader is not installed at {reader_dir}: {e}")
             r = Reader(load_config(config_path), engine=engine, today=today)
-            self._readers[key] = r
+            readers[key] = r
         return r
 
     def run(self, ctx, p):
@@ -77,7 +75,7 @@ class ReaderStep(StepType):
         config_path = p.get("reader_config") or ctx.config.get("reader_config") or os.path.join(reader_dir, "config", "client.json")
         if not os.path.exists(p["path"]):
             raise DataError(f"bill file not found: {p['path']}")
-        reader = self._reader(ctx.tenant, reader_dir, config_path, p.get("engine") or "rules", ctx.now.date())
+        reader = self._reader(ctx.memory, reader_dir, config_path, p.get("engine") or "rules", ctx.now.date())
         try:
             result = reader.read(p["path"], bill_id=p.get("bill_id"))
         except (OSError, RuntimeError) as e:
@@ -325,17 +323,18 @@ class SandboxPayouts:
     """A pretend payout provider that stores payouts in our own database. No money moves.
     A real provider (a licensed payout API) implements the same two methods."""
 
-    def __init__(self, store, clock):
+    def __init__(self, store, clock, tenant: str = "default"):
         self.store = store
         self.clock = clock
+        self.tenant = tenant
 
     def pay(self, idem_key: str, payee: dict, amount: float, purpose: str) -> dict:
         with self.store.tx():
             row = self.store.one("SELECT * FROM sandbox_payouts WHERE idem_key = ?", (idem_key,))
             if row is None:
                 pid = "sbx_" + hashlib.sha256(idem_key.encode()).hexdigest()[:16]
-                self.store.run("INSERT INTO sandbox_payouts (idem_key, payout_id, payee, amount, created_at) VALUES (?, ?, ?, ?, ?)",
-                               (idem_key, pid, json.dumps(payee, sort_keys=True), amount, self.clock.now()))
+                self.store.run("INSERT INTO sandbox_payouts (tenant, idem_key, payout_id, payee, amount, created_at) VALUES (?, ?, ?, ?, ?, ?)",
+                               (self.tenant, idem_key, pid, json.dumps(payee, sort_keys=True), amount, self.clock.now()))
                 row = {"payout_id": pid}
         return {"provider": "sandbox", "payout_id": row["payout_id"], "status": "processed", "amount": amount}
 
@@ -365,7 +364,7 @@ class PayoutStep(StepType):
     def _provider(self, ctx, name):
         if name != "sandbox":
             raise PermanentError(f"payout provider '{name}' is not installed")
-        return SandboxPayouts(ctx.engine.store, ctx.engine.clock)
+        return SandboxPayouts(ctx.engine.store, ctx.engine.clock, ctx.tenant)
 
     def _checked(self, p):
         amount = round(float(p["amount"]), 2)
@@ -384,7 +383,7 @@ class PayoutStep(StepType):
         return ctx.effect("payout", lambda key: prov.pay(key, payee, amount, p.get("purpose") or ""))
 
     def reconcile(self, ctx, idem_key, effect):
-        return SandboxPayouts(ctx.engine.store, ctx.engine.clock).lookup(idem_key)
+        return SandboxPayouts(ctx.engine.store, ctx.engine.clock, ctx.tenant).lookup(idem_key)
 
     def simulate(self, ctx, p):
         amount, payee = self._checked(p)

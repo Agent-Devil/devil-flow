@@ -39,6 +39,10 @@ class Suspend(Exception):
         self.details = details
 
 
+class TenantBreach(Exception):
+    """Code working for one client tried to touch another client's data. Always a bug or an attack, never retried."""
+
+
 class FlowInvalid(Exception):
     def __init__(self, problems: list[str]):
         super().__init__("flow is not valid:\n- " + "\n- ".join(problems))

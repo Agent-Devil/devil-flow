@@ -41,17 +41,19 @@ from .store import loads
 
 
 def bridge_jobs(engine, tenant: str) -> list[dict]:
-    rows = engine.store.all("SELECT msg_id, case_id, body FROM outbox WHERE channel = 'tally_bridge' AND recipient = ? "
-                            "AND status = 'pending' ORDER BY created_at", (tenant,))
+    engine = engine.for_tenant(tenant)
+    rows = engine.store.all("SELECT msg_id, case_id, body FROM outbox WHERE channel = 'tally_bridge' AND recipient = ? AND tenant = ? "
+                            "AND status = 'pending' ORDER BY created_at", (tenant, tenant))
     return [{"msg_id": r["msg_id"], "case_id": r["case_id"], **{k: v for k, v in loads(r["body"]).items() if k in ("remote_id", "xml", "step")}}
             for r in rows]
 
 
 def bridge_report(engine, tenant: str, msg_id: str, result: dict) -> dict:
     """The bridge says what Tally answered. Success resumes the waiting tally step; errors go to a person."""
+    engine = engine.for_tenant(tenant)
     with engine.store.tx():
-        row = engine.store.one("SELECT * FROM outbox WHERE msg_id = ? AND channel = 'tally_bridge' AND recipient = ?",
-                               (msg_id, tenant))
+        row = engine.store.one("SELECT * FROM outbox WHERE msg_id = ? AND channel = 'tally_bridge' AND recipient = ? AND tenant = ?",
+                               (msg_id, tenant, tenant))
         if row is None:
             raise KeyError("no such job for this tenant")
         if row["status"] != "pending":

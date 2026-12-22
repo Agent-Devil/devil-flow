@@ -1,0 +1,15 @@
+Metadata-Version: 2.4
+Name: devil-flow
+Version: 0.1.0
+Summary: Devil.ai workflow engine for any business operation: journal-first, approval gates, exactly-once side effects
+Requires-Python: >=3.11
+Requires-Dist: cryptography>=42
+Provides-Extra: postgres
+Requires-Dist: psycopg[binary]>=3.1; extra == "postgres"
+Provides-Extra: reader
+Requires-Dist: pymupdf>=1.24; extra == "reader"
+Requires-Dist: pytesseract>=0.3; extra == "reader"
+Requires-Dist: pillow>=10; extra == "reader"
+Requires-Dist: numpy>=1.26; extra == "reader"
+Provides-Extra: dev
+Requires-Dist: pytest>=8; extra == "dev"

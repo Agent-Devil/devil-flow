@@ -15,6 +15,9 @@ import os
 import re
 from typing import Any
 
+from .errors import TenantBreach
+from .store import check_tenant
+
 SECRET_KEY_PATTERN = re.compile(
     r"(secret|password|passwd|token|api[_-]?key|authorization|account_number|(^|_)(pin|otp|cvv)($|_))", re.I)
 MASK = "***"
@@ -56,12 +59,17 @@ class SecretStore:
         self.store = store
         self.clock = clock
 
+    def _own(self, tenant: str) -> None:
+        if self.store.tenant not in (None, tenant):
+            raise TenantBreach(f"work for client '{self.store.tenant}' asked for the secrets of client '{tenant}'")
+
     def _fernet(self, tenant: str):
         from cryptography.fernet import Fernet
 
         return Fernet(base64.urlsafe_b64encode(_tenant_key(tenant, "secrets")))
 
     def put(self, tenant: str, name: str, value: str) -> None:
+        self._own(check_tenant(tenant))
         ct = self._fernet(tenant).encrypt(value.encode()).decode()
         with self.store.tx():
             self.store.run("DELETE FROM secrets WHERE tenant = ? AND name = ?", (tenant, name))
@@ -69,12 +77,14 @@ class SecretStore:
                            (tenant, name, ct, self.clock.now()))
 
     def get(self, tenant: str, name: str) -> str | None:
+        self._own(tenant)
         row = self.store.one("SELECT ciphertext FROM secrets WHERE tenant = ? AND name = ?", (tenant, name))
         if row is None:
             return None
         return self._fernet(tenant).decrypt(row["ciphertext"].encode()).decode()
 
     def names(self, tenant: str) -> list[str]:
+        self._own(tenant)
         return [r["name"] for r in self.store.all("SELECT name FROM secrets WHERE tenant = ? ORDER BY name", (tenant,))]
 
 

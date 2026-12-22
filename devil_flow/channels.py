@@ -143,14 +143,11 @@ class Dispatcher:
         self.engine = engine
         self.printer = printer
 
-    def _whatsapp(self, case_id):
-        tenant = "default"
-        cfg = {}
-        if case_id:
-            c = self.engine.store.one("SELECT tenant, config FROM cases WHERE case_id = ?", (case_id,))
-            tenant, cfg = c["tenant"], loads(c["config"]) or {}
+    def _whatsapp(self, tenant, case_id):
+        engine = self.engine.for_tenant(tenant)
+        cfg = (engine.case(case_id)["config"] or {}) if case_id else {}
         wa = cfg.get("whatsapp") or {}
-        token = self.engine.secrets.get(tenant, "whatsapp_token")
+        token = engine.secrets.get(tenant, "whatsapp_token")
         if not token or not wa.get("phone_number_id"):
             raise RuntimeError(f"WhatsApp is not set up for tenant {tenant} (secret whatsapp_token, config.whatsapp.phone_number_id)")
         return WhatsAppCloud(token, wa["phone_number_id"], wa.get("approval_template"), wa.get("language", "en"))
@@ -167,9 +164,9 @@ class Dispatcher:
                 elif ch == "file":
                     path = os.environ.get("DEVIL_FLOW_OUTBOX_FILE", "outbox.jsonl")
                     with open(path, "a", encoding="utf-8") as fh:
-                        fh.write(dumps({"msg_id": m["msg_id"], "to": m["recipient"], **m["body"]}) + "\n")
+                        fh.write(dumps({"tenant": m["tenant"], "msg_id": m["msg_id"], "to": m["recipient"], **m["body"]}) + "\n")
                 elif ch == "whatsapp":
-                    self._whatsapp(m["case_id"]).send(m["recipient"], m["body"])
+                    self._whatsapp(m["tenant"], m["case_id"]).send(m["recipient"], m["body"])
                 else:
                     raise RuntimeError(f"unknown channel {ch}")
                 status, err = "sent", None
