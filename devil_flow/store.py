@@ -18,6 +18,7 @@ approvals  approval requests and decisions
 outbox     messages waiting to be sent (WhatsApp, email, alerts)
 breakers   circuit breaker state per connector
 business_keys  keys like (vendor GSTIN, bill no.) claimed by a case, to catch duplicates across cases
+users      people who can log in to one client, with their role (see access.py)
 
 Keeping clients apart
 ---------------------
@@ -62,6 +63,7 @@ CLIENT_TABLES = {
     "secrets": "SELECT, INSERT, UPDATE, DELETE",
     "business_keys": "SELECT, INSERT",
     "sandbox_payouts": "SELECT, INSERT",
+    "users": "SELECT",  # only Users (access.py) changes people, after checking the role
 }
 
 _TENANT_RE = re.compile(r"[a-z0-9][a-z0-9_-]{0,62}")
@@ -188,6 +190,15 @@ CREATE TABLE IF NOT EXISTS business_keys (
     step_id    TEXT NOT NULL,
     created_at DOUBLE PRECISION NOT NULL,
     PRIMARY KEY (tenant, namespace, bkey)
+);
+CREATE TABLE IF NOT EXISTS users (
+    tenant       TEXT NOT NULL,
+    user_id      TEXT NOT NULL,
+    role         TEXT NOT NULL,
+    token_hash   TEXT NOT NULL UNIQUE,
+    created_at   DOUBLE PRECISION NOT NULL,
+    expires_at   DOUBLE PRECISION NOT NULL,
+    PRIMARY KEY (tenant, user_id)
 );
 CREATE TABLE IF NOT EXISTS sandbox_payouts (
     tenant       TEXT NOT NULL,

@@ -18,7 +18,7 @@ import os
 import re
 from typing import Any
 
-from .errors import PermanentError, TenantBreach
+from .errors import AccessDenied, PermanentError, TenantBreach
 from .store import check_tenant
 
 SECRET_KEY_PATTERN = re.compile(
@@ -80,6 +80,21 @@ def scrub(obj: Any, values: set[str]) -> Any:
     if isinstance(obj, (list, tuple)):
         return [scrub(v, values) for v in obj]
     return obj
+
+
+def client_file(tenant: str, path: str, required: bool = False) -> str:
+    """The real path of a client's file. With DEVIL_FLOW_FILES_DIR set, a client can only use files under
+    <that folder>/<client>/, so a case cannot name another client's file or one of the server's own."""
+    root = os.environ.get("DEVIL_FLOW_FILES_DIR")
+    if not root:
+        if required:
+            raise AccessDenied("files need DEVIL_FLOW_FILES_DIR to be set on the server")
+        return path
+    home = os.path.realpath(os.path.join(root, check_tenant(tenant)))
+    real = os.path.realpath(os.path.join(home, path))
+    if os.path.commonpath([home, real]) != home:
+        raise AccessDenied("this file is not in the client's own folder")
+    return real
 
 
 class SecretStore:

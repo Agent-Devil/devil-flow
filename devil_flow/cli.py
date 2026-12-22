@@ -202,6 +202,19 @@ def cmd_secret(args):
         print(f"stored {args.name} for {args.tenant}")
 
 
+def cmd_user(args):
+    from .access import Users
+    users = Users(_engine(args))
+    if args.action == "add":
+        token = users.add(args.tenant, args.user, args.role, args.days)
+        print(f"{args.user} is {args.role} at {args.tenant}. Token (shown once, valid {args.days:g} days):\n{token}")
+    elif args.action == "remove":
+        print("removed" if users.remove(args.tenant, args.user) else "no such person")
+    else:
+        for u in users.list(args.tenant):
+            print(f"{u['user_id']:<20} {u['role']}")
+
+
 def cmd_rotate(args):
     print(f"encrypted {_engine(args).secrets.rotate()} secret(s) again with the current master key")
 
@@ -225,6 +238,9 @@ def _worker_loop(db: str, poll: float):  # pragma: no cover
 def cmd_serve(args):  # pragma: no cover
     from .api import Api
     eng = _engine(args)
+    if eng.store.kind == "sqlite" and eng.store.one("SELECT COUNT(DISTINCT tenant) AS n FROM cases")["n"] > 1:
+        print("note: several clients share this SQLite file. SQLite cannot enforce their separation; "
+              "use Postgres for real client data (see SECURITY.md)", flush=True)
     if args.with_worker:
         import threading
         threading.Thread(target=_worker_loop, args=(args.db, args.poll), daemon=True, name="worker").start()
@@ -310,6 +326,12 @@ def main(argv=None):
     sp.add_argument("name", nargs="?")
     sp.add_argument("value", nargs="?", help="better left out: you are then asked for it, so it stays out of your shell history")
     sp.add_argument("--delete", action="store_true")
+    sp = add("user", cmd_user, "add, remove or list the people of a client")
+    sp.add_argument("action", choices=["add", "remove", "list"])
+    sp.add_argument("tenant")
+    sp.add_argument("user", nargs="?")
+    sp.add_argument("--role", default="viewer")
+    sp.add_argument("--days", type=float, default=30)
     add("rotate-secrets", cmd_rotate, "after changing the master key, encrypt every secret with the new one")
     sp = add("serve", cmd_serve, "run the HTTP API")
     sp.add_argument("--host", default=os.environ.get("HOST", "127.0.0.1"))

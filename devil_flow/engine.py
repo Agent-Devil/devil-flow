@@ -31,7 +31,7 @@ from dataclasses import dataclass, field
 from typing import Any, Callable
 
 from . import expr
-from .errors import (ApprovalError, DataError, FlowInvalid, PermanentError, StepError, Suspend,
+from .errors import (AccessDenied, ApprovalError, DataError, FlowInvalid, PermanentError, StepError, Suspend,
                      TenantBreach, TransientError)
 from .flow import Flow, canonical, parse_flow, validate
 from .security import SecretStore, mask, scrub, sign, verify
@@ -519,11 +519,13 @@ class Engine:
         return self._stored_flow(c["flow_tenant"], c["flow_id"], c["version"])
 
     def _env(self, case: dict, state: CaseState) -> dict:
+        first = self.store.one("SELECT actor FROM journal WHERE case_id = ? AND n = 1", (case["case_id"],))
         env = {
             "trigger": case["trigger"],
             "config": case["config"],
             "case": {"id": case["case_id"], "key": case["case_key"], "tenant": case["tenant"],
-                     "flow": case["flow_id"], "version": case["version"], "dry_run": bool(case["dry_run"])},
+                     "flow": case["flow_id"], "version": case["version"], "dry_run": bool(case["dry_run"]),
+                     "started_by": first["actor"] if first else None},
         }
         env.update(state.outputs)
         return env
@@ -568,7 +570,7 @@ class Engine:
             return
         except LeaseLost:
             return
-        except TenantBreach as e:
+        except (TenantBreach, AccessDenied) as e:
             self._fail(task, st, PermanentError(str(e)))
             return
         except Exception as e:  # noqa: BLE001
@@ -913,6 +915,8 @@ class Engine:
     def complete_human(self, case_id: str, step_id: str, output: dict, actor: str) -> None:
         """Finish a waiting human.task step with the data the person entered."""
         self._own_case(case_id)
+        if self._case_flow(case_id).steps[step_id].type != "human.task":
+            raise ValueError(f"step '{step_id}' is not a task for a person")
         with self.store.tx():
             self._resume(case_id, step_id, output, actor)
 
@@ -935,6 +939,8 @@ class Engine:
                 raise ValueError(f"step '{step_id}' is not waiting for a person")
             flow = self._case_flow(case_id)
             st = self.registry.get(flow.steps[step_id].type)
+            if flow.steps[step_id].type == "approval.gate" and action in ("output", "confirm_effect"):
+                raise ValueError("an approval cannot be typed in by hand; use retry to ask the approvers again")
             self._append(case_id, "step_resolved", step_id, {"action": action, "note": note}, actor)
             if action == "retry":
                 self.store.run("UPDATE tasks SET status = 'ready', available_at = ? WHERE case_id = ? AND step_id = ?",
@@ -947,9 +953,10 @@ class Engine:
                 self._advance(case_id, flow, step_id)
                 self._refresh_case(case_id)
             elif action == "confirm_effect":
-                self.store.run("UPDATE effects SET status = 'committed', result = ?, updated_at = ? "
-                               "WHERE case_id = ? AND step_id = ? AND status = 'intent'",
-                               (dumps({**(output or {}), "confirmed_by": actor}), self.clock.now(), case_id, step_id))
+                if not self.store.run("UPDATE effects SET status = 'committed', result = ?, updated_at = ? "
+                                      "WHERE case_id = ? AND step_id = ? AND status = 'intent'",
+                                      (dumps({**(output or {}), "confirmed_by": actor}), self.clock.now(), case_id, step_id)):
+                    raise ValueError("this step never tried to change anything outside, so there is nothing to confirm")
                 self._resume(case_id, step_id, output or {}, actor)
             elif action == "clear_effect":
                 self.store.run("DELETE FROM effects WHERE case_id = ? AND step_id = ? AND status = 'intent'",
