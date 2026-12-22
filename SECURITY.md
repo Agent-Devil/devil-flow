@@ -77,7 +77,8 @@ lead anywhere else are refused. The Docker image sets it to `/data/files`.
 
 1. A new table with client data needs `tenant TEXT NOT NULL` and a line in `CLIENT_TABLES` (`store.py`).
 2. A step type must not remember anything on itself or in a global. Use `ctx.memory`.
-3. Model calls go through `ctx.ask_model`, or `ask_masked` outside a step.
+3. Model calls go through `ctx.ask_model`, or a `Masker` outside a step. The Architect (`architect/core.py`) and
+   Discovery (`ClaudeModel.hiding` in `discovery/llm.py`) each keep one `Masker` per conversation.
 4. Code for one client uses `engine.for_tenant(...)`; code for one person uses `Users(engine).login(token)`.
 5. A step that opens a file from a trigger uses `security.client_file(ctx.tenant, path)`.
 

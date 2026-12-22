@@ -101,9 +101,13 @@ def _is_document(obj: Any) -> bool:
 class Masker:
     """Masks one conversation with a model, and restores the replies. Use a new one for each conversation."""
 
-    def __init__(self, names: Iterable[str] = (), secrets: Iterable[str] = (), allow_documents: bool = False):
-        # Random, so text inside a document cannot guess a stand-in and have it filled in.
-        self._nonce = os.urandom(4).hex()
+    def __init__(self, names: Iterable[str] = (), secrets: Iterable[str] = (), allow_documents: bool = False,
+                 key: str | None = None):
+        # Random, so text inside a document cannot guess a stand-in and have it filled in. A conversation that is
+        # saved and picked up later passes its own random key (8 hex digits) again to get the same stand-ins.
+        if key is not None and not re.fullmatch(r"[0-9a-f]{8}", key):
+            raise ValueError("a stand-in key is 8 hex digits, made at random")
+        self._nonce = key or os.urandom(4).hex()
         self._by_value: dict[Any, str] = {}
         self._by_token: dict[str, Any] = {}
         self.counts: dict[str, int] = {}

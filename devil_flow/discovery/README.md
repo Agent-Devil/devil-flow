@@ -1,0 +1,66 @@
+# Discovery: from staff interviews to a ranked problem list
+
+Three agents, joined by plain code. The owner picks a problem at the end, and the Architect gets a brief for it.
+
+```
+staff ──► Interviewer ──► record ──► Mapper ──► company map ──► Diagnoser ──► problem list ──► owner picks ──► Architect
+          one person        fixed      joins, flags                 formula for time and cost,
+          at a time         format     contradictions               AI for fit and risk
+```
+
+**Status:** the code is tested on a made-up company with a stand-in for the AI. **It has not run with real Claude**
+(no API key yet) and not with real staff. The stand-in replays written interviews and matches by word overlap, so
+its perfect score on the answer key shows that the plumbing works, not that the AI is good.
+
+## Try it
+
+```bash
+python -m devil_flow.discovery demo --out demo_out            # no key needed
+pip install -e ".[ai]"
+ant auth login   # or set ANTHROPIC_API_KEY, ant CLI: https://platform.claude.com/docs/en/cli-sdks-libraries/cli/quickstart
+python -m devil_flow.discovery demo --claude --out demo_out   # real Claude plays both sides; costs money
+python -m devil_flow.discovery talk --as anita                # be interviewed yourself
+```
+
+Both demos print a score against the answer key in `sample.py`. The model is `claude-opus-5-6`
+(`DEVIL_DISCOVERY_MODEL` changes it). It needs 30-day data retention at Anthropic: decide on that, and on consent,
+before interviewing real staff.
+
+## What the AI does and what code does
+
+| | AI | Code |
+| --- | --- | --- |
+| Interviewer | picks the next question, writes the record | sends the opening promise word for word, removes secrets, blocks unsafe questions, ends on time, removes numbers and quotes nobody said |
+| Mapper | decides if two people described the same work or step | joins them, compares numbers, limits, channels and by-hand against automatic, links handoffs |
+| Diagnoser | fit for automation, risk, where to keep a person | hours, cost, ranking; can raise the risk but never lower it |
+
+**The formula:** hours a month = (runs × minutes × people at once + runs × share that goes wrong × minutes to fix) / 60.
+Cost = hours × the department's average hourly cost + money staff said is lost. A month is 26 days of 8 hours. Waiting time
+is shown but not priced.
+
+When staff disagree, both answers stay as a range, the low one sets the rank, and the question goes to a person
+(`settle`). A missing number is listed as missing, never counted as zero.
+
+## Who sees what
+
+| | Team | Owner | Department head |
+| --- | --- | --- | --- |
+| Full conversations, records, who said what | yes | no | no |
+| Map, pain points, disagreements, problem list | yes | yes, without names | own department, without names |
+| Safety, fraud or harassment reports | yes | after the team releases them | no |
+| Picks what to automate | no | yes | no |
+
+If only one person does a job, a pain point about it can still give them away. The interview says so at the start, and
+the team's view marks those operations (`may_reveal_who`).
+
+`service.Discovery` trusts the viewer it is given; it has no login of its own.
+
+## Not done yet
+
+- Real Claude, real staff, languages other than English (the opening message is English only).
+- Voice, WhatsApp and a screen. Interviews go through `Discovery.answer(session, text)`; nothing is connected to it.
+- Names are removed by matching the staff list, so a nickname or a misspelt name would stay. The team should read the owner's
+  view before sharing it.
+
+Rows are kept apart per client by the engine's database rules, and staff names and private details are swapped for
+stand-ins before Claude sees them ([SECURITY.md](../../SECURITY.md)). Names and facts not on the staff list are not found.

@@ -47,6 +47,9 @@ WhatsApp, a CRM, a shop, a courier, S3-style storage, a database and Claude
 check tokens, honour `Idempotency-Key`, can be told to fail (`POST /_control/fail`) and can press WhatsApp buttons,
 so whole flows, approvals included, run end to end. The Claude stand-in counts keywords; it is not a model.
 
+Finding out **what to automate** is a separate part: [devil_flow/discovery/](devil_flow/discovery) interviews staff,
+maps how the company works and ranks its problems by cost. It is tested with a stand-in only, not yet with real Claude.
+
 ## The idea in one minute
 
 - **A flow** is a JSON file that lists **steps** and the **edges** between them.

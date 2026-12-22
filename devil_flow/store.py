@@ -68,6 +68,10 @@ CLIENT_TABLES = {
     "corrections": "SELECT, INSERT, UPDATE",
     "savings_baselines": "SELECT, INSERT",  # append-only
     "architect_proposals": "SELECT, INSERT, UPDATE",
+    "discovery_docs": "SELECT, INSERT",  # versions are kept
+    "discovery_interviews": "SELECT, INSERT, UPDATE",
+    "discovery_things": "SELECT, INSERT",
+    "discovery_links": "SELECT, INSERT",
     "users": "SELECT",  # only Users (access.py) changes people, after checking the role
 }
 
@@ -255,6 +259,26 @@ CREATE TABLE IF NOT EXISTS architect_proposals (
     body        TEXT NOT NULL,
     created_at  DOUBLE PRECISION NOT NULL,
     updated_at  DOUBLE PRECISION NOT NULL
+);
+CREATE TABLE IF NOT EXISTS discovery_docs (
+    tenant TEXT NOT NULL, kind TEXT NOT NULL, doc_id TEXT NOT NULL, version INTEGER NOT NULL,
+    doc TEXT NOT NULL, created_at DOUBLE PRECISION NOT NULL,
+    PRIMARY KEY (tenant, kind, doc_id, version)
+);
+CREATE TABLE IF NOT EXISTS discovery_interviews (
+    tenant TEXT NOT NULL, session_id TEXT NOT NULL, person_id TEXT NOT NULL, status TEXT NOT NULL,
+    state TEXT NOT NULL, setup TEXT NOT NULL, record TEXT, turn INTEGER NOT NULL,
+    started_at DOUBLE PRECISION NOT NULL,
+    updated_at DOUBLE PRECISION NOT NULL,
+    PRIMARY KEY (tenant, session_id)
+);
+CREATE TABLE IF NOT EXISTS discovery_things (
+    tenant TEXT NOT NULL, map_version INTEGER NOT NULL, thing_id TEXT NOT NULL, kind TEXT NOT NULL, name TEXT NOT NULL,
+    PRIMARY KEY (tenant, map_version, thing_id)
+);
+CREATE TABLE IF NOT EXISTS discovery_links (
+    tenant TEXT NOT NULL, map_version INTEGER NOT NULL, from_id TEXT NOT NULL, to_id TEXT NOT NULL, kind TEXT NOT NULL,
+    PRIMARY KEY (tenant, map_version, from_id, to_id, kind)
 );
 """
 
