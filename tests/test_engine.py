@@ -239,8 +239,8 @@ def test_unknown_effect_outcome_goes_to_a_person_unless_reconciled(store, regist
     cid, _ = eng.start_case(fid, {"id": "1"})
     # simulate: intent written, then crash before the call returned
     with store.tx():
-        store.run("INSERT INTO effects (idem_key, case_id, step_id, name, status, created_at, updated_at) "
-                  "SELECT ?, ?, 'p', 'post', 'intent', 0, 0", (_key(eng, cid, "p", "post"), cid))
+        store.run("INSERT INTO effects (tenant, idem_key, case_id, step_id, name, status, created_at, updated_at) "
+                  "SELECT 'default', ?, ?, 'p', 'post', 'intent', 0, 0", (_key(eng, cid, "p", "post"), cid))
     eng.run_until_idle()
     assert statuses(eng, cid)["p"] == "needs_human" and calls == []
     eng.resolve(cid, "p", "clear_effect", actor="ravi", note="checked Tally: voucher not there")
@@ -344,7 +344,7 @@ def test_money_step_refuses_to_run_without_approval_at_runtime(engine, registry)
                                config={"people": PEOPLE})
     engine.run_until_idle()
     with engine.store.tx():
-        engine.store.run("INSERT INTO tasks (case_id, step_id, status, attempt, available_at) VALUES (?, 'pay', 'ready', 0, 0)", (cid,))
+        engine.store.run("INSERT INTO tasks (tenant, case_id, step_id, status, attempt, available_at) VALUES ('default', ?, 'pay', 'ready', 0, 0)", (cid,))
     engine.run_until_idle()
     assert statuses(engine, cid)["pay"] == "blocked"
     assert engine.store.all("SELECT * FROM sandbox_payouts") == []

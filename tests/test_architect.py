@@ -166,6 +166,37 @@ def test_model_sees_no_contacts_addresses_or_secrets(company):
     assert "payout.transfer" not in brain.messages[0]  # not connected, so not offered
 
 
+def test_private_details_are_masked_for_the_model_and_restored_in_the_design(company, profile):
+    profile["people"]["asha"]["name"] = "Asha Deshpande"
+    company = Company(profile, default_registry())
+    j = sample("sales_lead")
+    extra = " Asha Deshpande on 98480 22338 knows more. The old login was hunter2-hunter2."
+    brain, sent = PracticeBrain([]), []
+
+    def complete(system, message, schema):  # quotes the masked text back, as the real model is told to
+        sent.append(message)
+        reply = copy.deepcopy(j["replies"][0])
+        job = message.split("<job>\n")[1].split("\n</job>")[0]
+        reply["brief"]["volume"]["quote"] = reply["summary"] = job[job.index("[[PERSON"):job.index(" knows more")]
+        return reply, {"model": "practice", "input_tokens": 0, "output_tokens": 0}
+
+    brain.complete = complete
+    d = Architect(brain).design(j["job"] + extra, company, j["answers"], secrets=["hunter2-hunter2"])
+    assert d["outcome"] == "draft" and d["summary"] == "Asha Deshpande on 98480 22338"
+    assert not any(v in sent[0] for v in ("Deshpande", "22338", "hunter2"))
+    assert '"auth_secret": "crm_token"' in sent[0]  # names of keys are needed for the design; their values never go
+
+
+def test_an_approved_flow_belongs_to_that_client_only(engine, company, desk_for):
+    engine.secrets.put("kaveri", "instagram_token", "x")
+    desk = desk_for("marketing_post")
+    p = ask(desk, "marketing_post", company)
+    flow = desk.approve("kaveri", p["proposal_id"], p["fingerprint"], company, "farhan")["published"]["flow"]
+    assert engine.for_tenant("kaveri").flow(flow).version == 1
+    with pytest.raises(KeyError):
+        engine.flow(flow, tenant="other")
+
+
 def test_company_profile_mistakes_are_explained(profile):
     profile["go_live_approvers"] = ["nobody"]
     profile["systems"]["crm"]["actions"]["add_lead"]["step"] = "crm.magic"

@@ -4,6 +4,7 @@ from __future__ import annotations
 import json
 import re
 
+from ..privacy import Masker
 from . import checks
 from .company import Company
 from .prompt import BRIEF, SCHEMA, SYSTEM, user_message
@@ -26,8 +27,11 @@ class Architect:
         self.max_attempts = max_attempts
 
     def design(self, job: str, company: Company, answers: list[dict] | None = None, feedback: list[str] | None = None,
-               last: dict | None = None, settle_first: list[str] | None = None, prefix: str = "") -> dict:
+               last: dict | None = None, settle_first: list[str] | None = None, prefix: str = "",
+               secrets: list[str] | None = None) -> dict:
         """answers: [{question, answer}]. feedback/last: a person's change requests and the reply they are about.
+        secrets: the client's stored secret values, so none can reach the model. Private details are masked before
+        each call and put back in the reply, so everything after the call works on the real text.
 
         Returns a dict whose ``outcome`` is questions | cannot_build | draft | failed. "failed" means the model's
         design still broke a rule after every attempt; its problems are listed and it can never be approved.
@@ -46,9 +50,11 @@ class Architect:
         attempts: list[dict] = []
         problems: list[str] | None = None
         result = None
+        masker = _masker(company, secrets or [])
         for n in range(1, self.max_attempts + 1):
             reply, used = self.brain.complete(
-                SYSTEM, user_message(job, answers, company, last, problems, feedback), SCHEMA)
+                SYSTEM, user_message(job, answers, company, masker, last, problems, feedback), SCHEMA)
+            reply = masker.unmask(reply)
             usage = {"model": used["model"], **{k: usage[k] + used[k] for k in ("input_tokens", "output_tokens")}}
             result = self._judge(reply, said, company, prefix)
             problems = result["problems"]
@@ -95,6 +101,13 @@ class Architect:
         except (KeyError, TypeError, AttributeError) as e:
             return _result("draft", problems=[f"the answer did not have the agreed shape: {type(e).__name__}: {e}"],
                            reply=reply)
+
+
+def _masker(company: Company, secrets: list[str]) -> Masker:
+    """Everyone's name and address is hidden. Ids and roles stay: the model must be able to name an approver."""
+    people = {pid: {k: v for k, v in p.items() if str(v).lower() not in company.people}
+              for pid, p in company.people.items()}
+    return Masker.for_client({"people": people}, secrets)
 
 
 def inspect(doc: dict, company: Company, trigger: dict, person_enters: dict) -> dict:

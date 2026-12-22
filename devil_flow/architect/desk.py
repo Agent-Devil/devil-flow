@@ -5,18 +5,9 @@ import hashlib
 import uuid
 
 from ..flow import canonical
-from ..store import dumps, loads
+from ..store import SHARED, dumps, loads
 from .company import Company
 from .core import Architect, inspect
-
-SCHEMA = """CREATE TABLE IF NOT EXISTS architect_proposals (
-    proposal_id TEXT PRIMARY KEY,
-    tenant      TEXT NOT NULL,
-    status      TEXT NOT NULL,
-    body        TEXT NOT NULL,
-    created_at  DOUBLE PRECISION NOT NULL,
-    updated_at  DOUBLE PRECISION NOT NULL
-)"""
 
 # outcome of a design -> status of the proposal
 STATUS = {"questions": "needs_answers", "cannot_build": "cannot_build", "draft": "ready_for_approval",
@@ -35,8 +26,6 @@ class ArchitectDesk:
     def __init__(self, engine, architect: Architect):
         self.engine = engine
         self.architect = architect
-        with engine.store.tx():
-            engine.store.run(SCHEMA)
 
     # ------------------------------------------------------------------------------------ making proposals
 
@@ -65,19 +54,20 @@ class ArchitectDesk:
 
     def _design(self, p: dict, company: Company, what: str, by: str, last: dict | None) -> dict:
         d = self.architect.design(p["job"], company, p["answers"], p["feedback"], last, p["settle_first"],
-                                  prefix=p["tenant"])
+                                  prefix=p["tenant"], secrets=self.engine.secrets.values(p["tenant"]))
         if d["outcome"] == "draft":
-            d["flow"]["flow"] = self._free_id(d["flow"]["flow"])
+            d["flow"]["flow"] = self._free_id(p["tenant"], d["flow"]["flow"])
         p["design"] = d
         p["status"] = STATUS[d["outcome"]]
         p["fingerprint"] = fingerprint(d["flow"]) if d["outcome"] == "draft" else None
         p["setup_needed"] = company.setup_needed(set(d["uses"]), self.engine.secrets.names(p["tenant"]))
         return self._save(p, what, by)
 
-    def _free_id(self, flow_id: str) -> str:
-        """Never the id of a published flow: approving a draft must not replace something already running."""
+    def _free_id(self, tenant: str, flow_id: str) -> str:
+        """Never the id of a flow this client can already run: a draft must not replace something running."""
         n, candidate = 1, flow_id
-        while self.engine.store.one("SELECT 1 AS x FROM flows WHERE flow_id = ?", (candidate,)):
+        while self.engine.store.scoped(tenant).one(
+                "SELECT 1 AS x FROM flows WHERE flow_id = ? AND tenant IN (?, ?)", (candidate, tenant, SHARED)):
             n += 1
             candidate = f"{flow_id[:44]}_{n}"
         return candidate
@@ -85,7 +75,7 @@ class ArchitectDesk:
     # ------------------------------------------------------------------------------------ deciding
 
     def approve(self, tenant: str, proposal_id: str, seen: str, company: Company, by: str, note: str = "") -> dict:
-        """Publish the draft. ``seen`` is the fingerprint of the draft the person looked at.
+        """Publish the draft as this client's own private flow. ``seen`` is the fingerprint of the draft the person looked at.
 
         The caller must already know that ``by`` is who they say they are (login is the app's job).
         """
@@ -104,10 +94,11 @@ class ArchitectDesk:
         problems = inspect(flow, company, d["trigger_example"], d["person_enters"])["problems"]
         if problems:
             raise DeskError("the draft no longer passes the checks: " + "; ".join(problems))
-        with self.engine.store.tx():
-            if self._free_id(flow["flow"]) != flow["flow"]:
+        own = self.engine.for_tenant(tenant)
+        with own.store.tx():
+            if self._free_id(tenant, flow["flow"]) != flow["flow"]:
                 raise DeskError("another flow with this name went live meanwhile; ask for the draft again")
-            fid, version = self.engine.publish(flow, by=by)
+            fid, version = own.publish(flow, by=by)
             p["status"], p["published"], p["setup_needed"] = "live", {"flow": fid, "version": version}, []
             return self._save(p, "approved" + (f": {note}" if note else ""), by)
 
@@ -119,7 +110,7 @@ class ArchitectDesk:
     # ------------------------------------------------------------------------------------ storage
 
     def get(self, tenant: str, proposal_id: str) -> dict:
-        row = self.engine.store.one(
+        row = self.engine.store.scoped(tenant).one(
             "SELECT status, body FROM architect_proposals WHERE tenant = ? AND proposal_id = ?", (tenant, proposal_id))
         if row is None:
             raise DeskError("no such proposal")
@@ -129,7 +120,7 @@ class ArchitectDesk:
         sql, params = "SELECT body FROM architect_proposals WHERE tenant = ?", (tenant,)
         if status:
             sql, params = sql + " AND status = ?", params + (status,)
-        return [loads(r["body"]) for r in self.engine.store.all(sql + " ORDER BY created_at DESC", params)]
+        return [loads(r["body"]) for r in self.engine.store.scoped(tenant).all(sql + " ORDER BY created_at DESC", params)]
 
     def _open(self, tenant, proposal_id, allowed: set[str]) -> dict:
         p = self.get(tenant, proposal_id)
@@ -140,7 +131,7 @@ class ArchitectDesk:
     def _save(self, p: dict, what: str, by: str) -> dict:
         now = self.engine.clock.now()
         p["events"].append({"at": now, "by": by, "what": what, "status": p["status"]})
-        store = self.engine.store
+        store = self.engine.store.scoped(p["tenant"])
         with store.tx():
             n = store.run("UPDATE architect_proposals SET status = ?, body = ?, updated_at = ? "
                           "WHERE tenant = ? AND proposal_id = ?",

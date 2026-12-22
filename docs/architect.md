@@ -49,7 +49,8 @@ instead; the model that answered is saved with the draft.
 5. **Repair.** Problems go back to Claude, at most twice. A draft that still fails is shown as failed and cannot be
    approved.
 6. **Approve.** Someone on `go_live_approvers`, other than the person who asked, approves the exact draft they saw. All
-   checks run again, and it is refused if a system is not connected. It never replaces a flow that is already live.
+   checks run again, and it is refused if a system is not connected. It goes live as that client's own private flow, which
+   no other client can see or run, and never replaces a flow that is already live.
 
 ## What the design checks refuse
 
@@ -64,7 +65,9 @@ instead; the model that answered is saved with the draft.
 [examples/architect/company.json](../examples/architect/company.json) is a full example; the fields are explained in
 [company.py](../devil_flow/architect/company.py). Each connected action says what it does, which step type performs it,
 and whether it needs approval first (yes, unless the profile says otherwise). Claude sees people's ids and roles, never
-their phone numbers, and never system addresses, config values or secrets. The job text and answers are sent as written.
+their phone numbers, and never system addresses, config values or secrets. Phone numbers, account numbers,
+email addresses, stored secrets and the names in the company profile are swapped for stand-ins in the job and answers
+before the call, and put back in the reply. Other names and private facts written in ordinary sentences are not found.
 
 ## From Python
 

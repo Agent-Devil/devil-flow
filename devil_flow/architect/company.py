@@ -111,10 +111,10 @@ class Company:
         """The config a real case of an approved flow is started with."""
         return {**self.config, "people": self.people}
 
-    def for_model(self) -> dict:
+    def for_model(self, masker) -> dict:
         """What the AI model may see: no phone numbers, addresses, system URLs, config values or secrets."""
         return {
-            "name": self.name, "about": self.about,
+            "name": masker.text(self.name), "about": masker.text(self.about),
             "people": {pid: p.get("role", "") for pid, p in sorted(self.people.items())},
             "message_channels": self.channels,
             "connected_actions": {
@@ -122,7 +122,7 @@ class Company:
                        **({"url_param": f"=config.{a['url']}"} if a.get("url") else {}),
                        **({"auth_secret": a["secret"]} if a.get("secret") else {}),
                        **({"accepts_fields": a["sends"]} if a.get("sends") else {}),
-                       **({"sample_answer": a["returns"]} if a.get("returns") is not None else {}),
+                       **({"sample_answer": masker.mask(a["returns"])} if a.get("returns") is not None else {}),
                        "needs_approval_first": a["needs_approval"]}
                 for name, a in sorted(self.actions.items())},
             "other_config_available": sorted(k for k in _leaf_paths(self.config)

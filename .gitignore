@@ -10,3 +10,4 @@ live-results/
 outbox.jsonl
 tally_out/
 *.egg-info/
+build/

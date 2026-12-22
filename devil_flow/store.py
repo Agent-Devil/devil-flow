@@ -18,27 +18,79 @@ approvals  approval requests and decisions
 outbox     messages waiting to be sent (WhatsApp, email, alerts)
 breakers   circuit breaker state per connector
 business_keys  keys like (vendor GSTIN, bill no.) claimed by a case, to catch duplicates across cases
+users      people who can log in to one client, with their role (see access.py)
+
+Keeping clients apart
+---------------------
+Every table that holds client data has a ``tenant`` column and is listed in ``CLIENT_TABLES``.
+
+``store.scoped("kaveri")`` gives a store that works for one client only:
+
+* Postgres enforces it. Each transaction switches to the ``devil_flow_tenant`` role and row-level security
+  hides every other client's rows, so even a query with no WHERE clause returns one client's data. That role
+  also cannot change or delete journal events.
+* SQLite has no row-level security. There the engine's own ownership checks do the work, and the scoped store
+  refuses a result row that names another client. A careless raw query (a COUNT, or one that does not select
+  the tenant column) is NOT stopped on SQLite. Use Postgres when more than one real client shares a database.
+
+The plain, unscoped store sees everything. Only the worker's queue, the scheduler and Devil.ai's own
+operator tools use it.
 """
 from __future__ import annotations
 
 import contextlib
 import json
+import re
 import sqlite3
 import threading
 from typing import Any, Iterator
 
+from .errors import TenantBreach
+
+SHARED = "*"  # the tenant of flows that are in Devil.ai's shared library, readable by every client
+PG_ROLE = "devil_flow_tenant"
+
+# What a client-scoped connection may do to each table. A new table with client data must be added here.
+CLIENT_TABLES = {
+    "flows": "SELECT, INSERT",
+    "cases": "SELECT, INSERT, UPDATE",
+    "tasks": "SELECT, INSERT, UPDATE",
+    "journal": "SELECT, INSERT",  # append-only
+    "effects": "SELECT, INSERT, UPDATE, DELETE",
+    "approvals": "SELECT, INSERT, UPDATE",
+    "outbox": "SELECT, INSERT, UPDATE",
+    "breakers": "SELECT, INSERT, UPDATE",
+    "secrets": "SELECT, INSERT, UPDATE, DELETE",
+    "business_keys": "SELECT, INSERT",
+    "sandbox_payouts": "SELECT, INSERT",
+    "architect_proposals": "SELECT, INSERT, UPDATE",
+    "users": "SELECT",  # only Users (access.py) changes people, after checking the role
+}
+
+_TENANT_RE = re.compile(r"[a-z0-9][a-z0-9_-]{0,62}")
+
+
+def check_tenant(tenant: Any) -> str:
+    """Client names are plain lower-case ids, so they are safe in file names, keys and logs."""
+    if not isinstance(tenant, str) or not _TENANT_RE.fullmatch(tenant):
+        raise ValueError(f"bad tenant name {tenant!r}: use lower-case letters, digits, - and _ (at most 63)")
+    return tenant
+
+
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS flows (
+    tenant       TEXT NOT NULL,
     flow_id      TEXT NOT NULL,
     version      INTEGER NOT NULL,
     doc          TEXT NOT NULL,
     doc_hash     TEXT NOT NULL,
     published_at DOUBLE PRECISION NOT NULL,
     published_by TEXT,
-    PRIMARY KEY (flow_id, version)
+    PRIMARY KEY (tenant, flow_id, version)
 );
 CREATE TABLE IF NOT EXISTS cases (
     case_id     TEXT PRIMARY KEY,
+    flow_tenant TEXT NOT NULL,
     flow_id     TEXT NOT NULL,
     version     INTEGER NOT NULL,
     tenant      TEXT NOT NULL,
@@ -54,6 +106,7 @@ CREATE TABLE IF NOT EXISTS cases (
     UNIQUE (tenant, flow_id, case_key)
 );
 CREATE TABLE IF NOT EXISTS tasks (
+    tenant       TEXT NOT NULL,
     case_id      TEXT NOT NULL,
     step_id      TEXT NOT NULL,
     status       TEXT NOT NULL,
@@ -66,6 +119,7 @@ CREATE TABLE IF NOT EXISTS tasks (
 );
 CREATE INDEX IF NOT EXISTS tasks_ready ON tasks (status, available_at);
 CREATE TABLE IF NOT EXISTS journal (
+    tenant       TEXT NOT NULL,
     case_id   TEXT NOT NULL,
     n         INTEGER NOT NULL,
     ts        DOUBLE PRECISION NOT NULL,
@@ -78,6 +132,7 @@ CREATE TABLE IF NOT EXISTS journal (
     PRIMARY KEY (case_id, n)
 );
 CREATE TABLE IF NOT EXISTS effects (
+    tenant       TEXT NOT NULL,
     idem_key   TEXT PRIMARY KEY,
     case_id    TEXT NOT NULL,
     step_id    TEXT NOT NULL,
@@ -88,6 +143,7 @@ CREATE TABLE IF NOT EXISTS effects (
     updated_at DOUBLE PRECISION NOT NULL
 );
 CREATE TABLE IF NOT EXISTS approvals (
+    tenant       TEXT NOT NULL,
     approval_id TEXT PRIMARY KEY,
     case_id     TEXT NOT NULL,
     step_id     TEXT NOT NULL,
@@ -101,6 +157,7 @@ CREATE TABLE IF NOT EXISTS approvals (
     note        TEXT
 );
 CREATE TABLE IF NOT EXISTS outbox (
+    tenant       TEXT NOT NULL,
     msg_id     TEXT PRIMARY KEY,
     case_id    TEXT,
     channel    TEXT NOT NULL,
@@ -112,10 +169,12 @@ CREATE TABLE IF NOT EXISTS outbox (
     error      TEXT
 );
 CREATE TABLE IF NOT EXISTS breakers (
-    connector    TEXT PRIMARY KEY,
+    tenant       TEXT NOT NULL,
+    connector    TEXT NOT NULL,
     failures     INTEGER NOT NULL DEFAULT 0,
     window_start DOUBLE PRECISION NOT NULL DEFAULT 0,
-    open_until   DOUBLE PRECISION NOT NULL DEFAULT 0
+    open_until   DOUBLE PRECISION NOT NULL DEFAULT 0,
+    PRIMARY KEY (tenant, connector)
 );
 CREATE TABLE IF NOT EXISTS secrets (
     tenant     TEXT NOT NULL,
@@ -133,12 +192,30 @@ CREATE TABLE IF NOT EXISTS business_keys (
     created_at DOUBLE PRECISION NOT NULL,
     PRIMARY KEY (tenant, namespace, bkey)
 );
+CREATE TABLE IF NOT EXISTS users (
+    tenant       TEXT NOT NULL,
+    user_id      TEXT NOT NULL,
+    role         TEXT NOT NULL,
+    token_hash   TEXT NOT NULL UNIQUE,
+    created_at   DOUBLE PRECISION NOT NULL,
+    expires_at   DOUBLE PRECISION NOT NULL,
+    PRIMARY KEY (tenant, user_id)
+);
 CREATE TABLE IF NOT EXISTS sandbox_payouts (
+    tenant       TEXT NOT NULL,
     idem_key   TEXT PRIMARY KEY,
     payout_id  TEXT NOT NULL,
     payee      TEXT NOT NULL,
     amount     DOUBLE PRECISION NOT NULL,
     created_at DOUBLE PRECISION NOT NULL
+);
+CREATE TABLE IF NOT EXISTS architect_proposals (
+    proposal_id TEXT PRIMARY KEY,
+    tenant      TEXT NOT NULL,
+    status      TEXT NOT NULL,
+    body        TEXT NOT NULL,
+    created_at  DOUBLE PRECISION NOT NULL,
+    updated_at  DOUBLE PRECISION NOT NULL
 );
 """
 
@@ -155,6 +232,66 @@ class Store:
     """Thin wrapper: ``tx()`` gives a transaction; ``one``/``all``/``run`` run SQL written with ``?``."""
 
     kind = "base"
+    tenant: str | None = None
+
+    def scoped(self, tenant: str) -> "ScopedStore":
+        """A store that can only work with one client's data."""
+        return ScopedStore(self, check_tenant(tenant))
+
+    # The client the current thread is working for. ScopedStore sets it around every call.
+    @property
+    def _scope(self) -> str | None:
+        return getattr(self._scopes, "tenant", None)
+
+    @contextlib.contextmanager
+    def _as_tenant(self, tenant: str) -> Iterator[None]:
+        current = self._scope
+        if current == tenant:
+            yield
+            return
+        if current is not None:
+            raise TenantBreach(f"work for client '{current}' tried to use the data of client '{tenant}'")
+        self._scopes.tenant = tenant
+        try:
+            self._scope_changed()
+            yield
+        finally:
+            self._scopes.tenant = None
+            self._scope_changed()
+
+    def _scope_changed(self) -> None:
+        """Hook: tell an open transaction that the client changed."""
+
+    def _create_tables(self, real: str) -> None:
+        self._migrate()
+        for stmt in SCHEMA.split(";"):
+            if stmt.strip():
+                self.run(stmt.replace("DOUBLE PRECISION", real))
+
+    def columns(self, table: str) -> set[str]:
+        raise NotImplementedError
+
+    def _migrate(self) -> None:
+        """Bring a database made before tables had a tenant column up to date, keeping its data."""
+        old = self.columns("tasks")
+        if not old or "tenant" in old:
+            return
+        add = "ALTER TABLE {} ADD COLUMN {} TEXT NOT NULL DEFAULT ''"
+        self.run(add.format("cases", "flow_tenant"))
+        self.run("UPDATE cases SET flow_tenant = ?", (SHARED,))
+        for t in ("tasks", "journal", "effects", "approvals", "outbox"):
+            self.run(add.format(t, "tenant"))
+            self.run(f"UPDATE {t} SET tenant = COALESCE((SELECT c.tenant FROM cases c WHERE c.case_id = {t}.case_id), 'default')")
+        self.run(add.format("sandbox_payouts", "tenant"))
+        self.run("UPDATE sandbox_payouts SET tenant = COALESCE((SELECT e.tenant FROM effects e "
+                 "WHERE e.idem_key = sandbox_payouts.idem_key), 'default')")
+        self.run("DROP TABLE breakers")  # only holds the last few minutes of failure counts
+        self.run("CREATE TABLE flows_new (tenant TEXT NOT NULL, flow_id TEXT NOT NULL, version INTEGER NOT NULL, "
+                 "doc TEXT NOT NULL, doc_hash TEXT NOT NULL, published_at DOUBLE PRECISION NOT NULL, published_by TEXT, "
+                 "PRIMARY KEY (tenant, flow_id, version))")
+        self.run("INSERT INTO flows_new SELECT ?, flow_id, version, doc, doc_hash, published_at, published_by FROM flows", (SHARED,))
+        self.run("DROP TABLE flows")
+        self.run("ALTER TABLE flows_new RENAME TO flows")
 
     @contextlib.contextmanager
     def tx(self) -> Iterator["Store"]:
@@ -179,10 +316,50 @@ class Store:
         )
 
     def lock_case_sql(self) -> str:
-        return "SELECT last_n, last_hash FROM cases WHERE case_id = ?"
+        return "SELECT tenant, last_n, last_hash FROM cases WHERE case_id = ?"
 
     def close(self) -> None:
         pass
+
+
+class ScopedStore(Store):
+    """The same database, limited to one client. See "Keeping clients apart" at the top of this file."""
+
+    def __init__(self, base: Store, tenant: str):
+        self._base = base
+        self.tenant = tenant
+        self.kind = base.kind
+
+    def scoped(self, tenant):
+        if tenant != self.tenant:
+            raise TenantBreach(f"a store for client '{self.tenant}' cannot be used for client '{tenant}'")
+        return self
+
+    @contextlib.contextmanager
+    def tx(self):
+        with self._base._as_tenant(self.tenant), self._base.tx():
+            yield self
+
+    def run(self, sql, params=()):
+        with self._base._as_tenant(self.tenant):
+            return self._base.run(sql, params)
+
+    def all(self, sql, params=()):
+        with self._base._as_tenant(self.tenant):
+            rows = self._base.all(sql, params)
+        for r in rows:
+            if r.get("tenant", self.tenant) not in (self.tenant, SHARED):
+                raise TenantBreach(f"a query for client '{self.tenant}' returned another client's row")
+        return rows
+
+    def columns(self, table):
+        return self._base.columns(table)
+
+    def claim_sql(self):
+        raise TenantBreach("the work queue is shared by all clients; claim steps with the unscoped store")
+
+    def lock_case_sql(self):
+        return self._base.lock_case_sql()
 
 
 class SQLiteStore(Store):
@@ -190,6 +367,7 @@ class SQLiteStore(Store):
 
     def __init__(self, path: str = ":memory:"):
         self.path = path
+        self._scopes = threading.local()
         self._local = threading.local()
         self._shared = None
         if path == ":memory:":
@@ -199,9 +377,10 @@ class SQLiteStore(Store):
             self._lock = threading.RLock()
         self._depth = threading.local()
         with self.tx():
-            for stmt in SCHEMA.split(";"):
-                if stmt.strip():
-                    self.run(stmt.replace("DOUBLE PRECISION", "REAL"))
+            self._create_tables("REAL")
+
+    def columns(self, table):
+        return {r["name"] for r in self.all(f"PRAGMA table_info({table})")}
 
     @property
     def conn(self) -> sqlite3.Connection:
@@ -268,10 +447,59 @@ class PostgresStore(Store):
         self._psycopg = psycopg
         self._dict_row = dict_row
         self._local = threading.local()
+        self._scopes = threading.local()
         with self.tx():
-            for stmt in SCHEMA.split(";"):
-                if stmt.strip():
-                    self.run(stmt)
+            self.all("SELECT pg_advisory_xact_lock(727274)")  # one process at a time sets the tables up
+            self._create_tables("DOUBLE PRECISION")
+            self._enforce_row_security()
+
+    def columns(self, table):
+        return {r["column_name"] for r in self.all(
+            "SELECT column_name FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = ?", (table,))}
+
+    def _enforce_row_security(self) -> None:
+        """Create the restricted role and one policy per client table. Does nothing once they exist."""
+        if not self.one("SELECT 1 AS x FROM pg_roles WHERE rolname = ?", (PG_ROLE,)):
+            try:
+                self.run(f"CREATE ROLE {PG_ROLE} NOLOGIN NOSUPERUSER NOBYPASSRLS")
+            except self._psycopg.errors.InsufficientPrivilege as e:
+                raise RuntimeError(
+                    f"this database user may not create the role that keeps clients apart. Ask the database admin to run: "
+                    f"CREATE ROLE {PG_ROLE} NOLOGIN; GRANT {PG_ROLE} TO <this user>;") from e
+        role = self.one("SELECT rolsuper OR rolbypassrls AS unsafe FROM pg_roles WHERE rolname = ?", (PG_ROLE,))
+        if role["unsafe"]:
+            raise RuntimeError(f"the database role {PG_ROLE} can bypass row-level security; client data would not be kept apart")
+        may_switch = "SET" if self.conn.info.server_version >= 160000 else "MEMBER"
+        if not self.one("SELECT rolsuper OR pg_has_role(current_user, ?, ?) AS ok FROM pg_roles WHERE rolname = current_user",
+                        (PG_ROLE, may_switch))["ok"]:
+            self.run(f"GRANT {PG_ROLE} TO CURRENT_USER")
+        schema = self.one("SELECT quote_ident(current_schema()) AS s")["s"]
+        if not self.one("SELECT has_schema_privilege(?, current_schema(), 'USAGE') AS ok", (PG_ROLE,))["ok"]:
+            self.run(f"GRANT USAGE ON SCHEMA {schema} TO {PG_ROLE}")
+        have = {r["tablename"] for r in self.all(
+            "SELECT tablename FROM pg_policies WHERE schemaname = current_schema() AND policyname = 'one_client'")}
+        for table, rights in CLIENT_TABLES.items():
+            if table in have:
+                continue
+            mine = "tenant = current_setting('devil.tenant', true)"
+            readable = f"{mine} OR tenant = '{SHARED}'" if table == "flows" else mine
+            self.run(f"ALTER TABLE {table} ENABLE ROW LEVEL SECURITY")
+            self.run(f"CREATE POLICY one_client ON {table} TO {PG_ROLE} USING ({readable}) WITH CHECK ({mine})")
+            self.run(f"REVOKE ALL ON {table} FROM {PG_ROLE}")
+            self.run(f"GRANT {rights} ON {table} TO {PG_ROLE}")
+
+    def _scope_changed(self):
+        if getattr(self._local, "depth", 0):
+            self._apply_scope()
+
+    def _apply_scope(self) -> None:
+        """Set the role and client for the open transaction only; both vanish at commit or rollback."""
+        if self.conn.info.transaction_status == self._psycopg.pq.TransactionStatus.INERROR:
+            return  # nothing more can run in this transaction; the rollback clears it
+        scope = self._scope
+        with self.conn.cursor() as cur:
+            cur.execute("SELECT set_config('role', %s, true), set_config('devil.tenant', %s, true)",
+                        (PG_ROLE if scope else "none", scope or ""))
 
     @property
     def conn(self):
@@ -294,6 +522,8 @@ class PostgresStore(Store):
             return
         self._local.depth = 1
         try:
+            if self._scope is not None:
+                self._apply_scope()
             yield self
         except BaseException:
             conn.rollback()
@@ -307,13 +537,14 @@ class PostgresStore(Store):
     def _q(sql: str) -> str:
         return sql.replace("?", "%s")
 
+    # Outside tx() each statement is its own transaction, so it always runs with the right client set.
     def run(self, sql, params=()):
-        with self.conn.cursor() as cur:
+        with self.tx(), self.conn.cursor() as cur:
             cur.execute(self._q(sql), params)
             return cur.rowcount
 
     def all(self, sql, params=()):
-        with self.conn.cursor() as cur:
+        with self.tx(), self.conn.cursor() as cur:
             cur.execute(self._q(sql), params)
             return list(cur.fetchall()) if cur.description else []
 

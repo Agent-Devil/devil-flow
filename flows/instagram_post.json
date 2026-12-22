@@ -1,7 +1,7 @@
 {
   "flow": "instagram_post",
   "name": "Marketing post: check, approve, publish to Instagram",
-  "description": "One case per draft post from the content team. Drafts that break the basic rules go back to the writer. Nothing is published until the brand manager approves, and a post is published once even if the step is retried.",
+  "description": "One case per draft post from the content team. Drafts that break the basic rules go back to the writer. Nothing is published until the brand manager approves. Publishing is two calls, as on Instagram: make a draft container, then publish it; each happens once even if a step is retried.",
   "case_key": "=trigger.post_id",
   "steps": {
     "check": {
@@ -34,37 +34,101 @@
       "params": {
         "amount": 0,
         "message": "Publish this post to Instagram? {{ post.caption }}",
-        "facts": {"post": "=trigger.post_id", "image": "=post.image_url", "written_by": "=trigger.submitted_by"},
+        "facts": {
+          "post": "=trigger.post_id",
+          "image": "=post.image_url",
+          "written_by": "=trigger.submitted_by"
+        },
         "maker": "=trigger.submitted_by",
         "timeout_hours": 24,
-        "escalate_to": ["marketing_head"],
-        "policy": {"bands": [{"up_to": null, "approvers": ["brand_manager"], "quorum": 1}]}
+        "escalate_to": [
+          "marketing_head"
+        ],
+        "policy": {
+          "bands": [
+            {
+              "up_to": null,
+              "approvers": [
+                "brand_manager"
+              ],
+              "quorum": 1
+            }
+          ]
+        }
+      }
+    },
+    "container": {
+      "type": "http.post",
+      "params": {
+        "url": "{{ config.instagram.api_base }}/{{ config.instagram.account_id }}/media",
+        "auth_secret": "instagram_token",
+        "json": {
+          "caption": "=post.caption",
+          "image_url": "=post.image_url"
+        }
       }
     },
     "publish": {
       "type": "http.post",
       "params": {
-        "url": "=config.instagram.publish_url",
+        "url": "{{ config.instagram.api_base }}/{{ config.instagram.account_id }}/media_publish",
         "auth_secret": "instagram_token",
-        "json": {"caption": "=post.caption", "image_url": "=post.image_url"}
+        "json": {
+          "creation_id": "=container.json.id"
+        }
       }
     },
     "tell_done": {
       "type": "notify.message",
-      "params": {"to": "=trigger.submitted_by", "text": "Your post {{ trigger.post_id }} is live on Instagram."}
+      "params": {
+        "to": "=trigger.submitted_by",
+        "text": "Your post {{ trigger.post_id }} is live on Instagram (media {{ publish.json.id }})."
+      }
     },
     "tell_rejected": {
       "type": "notify.message",
-      "params": {"to": "=trigger.submitted_by", "text": "Post {{ trigger.post_id }} was not approved by {{ gate.rejected_by }}: {{ gate.note }}"}
+      "params": {
+        "to": "=trigger.submitted_by",
+        "text": "Post {{ trigger.post_id }} was not approved by {{ gate.rejected_by }}: {{ gate.note }}"
+      }
     }
   },
   "edges": [
-    {"from": "check", "to": "fix", "when": "=not check.ok"},
-    {"from": "check", "to": "post", "when": "=check.ok"},
-    {"from": "fix", "to": "post"},
-    {"from": "post", "to": "gate"},
-    {"from": "gate", "to": "publish", "when": "=gate.approved"},
-    {"from": "gate", "to": "tell_rejected", "when": "=not gate.approved"},
-    {"from": "publish", "to": "tell_done"}
+    {
+      "from": "check",
+      "to": "fix",
+      "when": "=not check.ok"
+    },
+    {
+      "from": "check",
+      "to": "post",
+      "when": "=check.ok"
+    },
+    {
+      "from": "fix",
+      "to": "post"
+    },
+    {
+      "from": "post",
+      "to": "gate"
+    },
+    {
+      "from": "gate",
+      "to": "container",
+      "when": "=gate.approved"
+    },
+    {
+      "from": "container",
+      "to": "publish"
+    },
+    {
+      "from": "gate",
+      "to": "tell_rejected",
+      "when": "=not gate.approved"
+    },
+    {
+      "from": "publish",
+      "to": "tell_done"
+    }
   ]
 }
