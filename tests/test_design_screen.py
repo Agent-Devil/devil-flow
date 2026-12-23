@@ -89,6 +89,13 @@ def test_what_is_not_connected_is_named(site):
     assert "crm_token" in d["connect_first"][0] and press("farhan", "approve", d)[0] == 400
 
 
+def test_a_client_without_a_company_profile_yet(site):
+    _, h, see, press, draft = site
+    d = {"proposal_id": draft()["proposal_id"], "seen": "x"}
+    h.discovery._put("handover", {})
+    assert see("farhan") == [] and press("farhan", "approve", d)[0] == 400
+
+
 def test_plain_words():
     assert _plain('**ravi does by hand:** Call {{ lead.full_name }}') == "ravi does by hand: Call [full name]"
     assert _would({"system": "CRM", "does": "Add a lead", "with": {"email": "a@b.c", "source": "web"}}) == \

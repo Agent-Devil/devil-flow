@@ -24,8 +24,8 @@ from .flow import parse_flow, topo_order
 
 def _open(session) -> tuple[ArchitectDesk, Company | None]:
     engine = session.engine_for("approve")
-    saved = Discovery(engine.store, session.user.tenant, None, engine.clock)._get("handover")
-    return ArchitectDesk(engine, Architect(None)), Company(saved["profile"], engine.registry) if saved else None
+    profile = (Discovery(engine.store, session.user.tenant, None, engine.clock)._get("handover") or {}).get("profile")
+    return ArchitectDesk(engine, Architect(None)), Company(profile, engine.registry) if profile else None
 
 
 def data(session) -> list[dict]:
