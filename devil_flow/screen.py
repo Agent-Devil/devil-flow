@@ -3,6 +3,7 @@
   GET /app         the page. It holds no data, so it needs no login
   GET /app/data    what the page shows, for the logged-in person's own client (access.py)
   POST /app/submit a form the client's people can fill in to start work (intake.py)
+  POST /app/company/... the owner's pick and our team's steps while a client is being set up (company_screen.py)
 
 Answers go through the ordinary routes (/approvals/{id}/decide, /cases/{id}/steps/{step}/finish and /resolve), so
 the screen has no power of its own.
@@ -16,7 +17,7 @@ from __future__ import annotations
 import base64
 import hashlib
 
-from . import asks, intake
+from . import asks, company_screen, intake
 from .store import loads
 
 RECENT = 20      # finished cases shown
@@ -123,7 +124,8 @@ def data(session) -> dict:
                      "by": [no["approver"]] if no else [r["approver"] for r in rs]})
     working = len(session.engine_for("look").cases("running", limit=MAX_CASES))
     return {"me": {"tenant": session.user.tenant, "user_id": session.user.user_id, "can_approve": session.can("approve")},
-            "forms": intake.forms(session), "mine": mine, "others": others, "stuck": stuck, "done": done, "working": working}
+            "forms": intake.forms(session), "mine": mine, "others": others, "stuck": stuck, "done": done, "working": working,
+            "company": company_screen.data(session)}
 
 
 STYLE = """
@@ -146,6 +148,8 @@ button:disabled{opacity:.55;cursor:default}
 label{display:block;margin:.8rem 0 .3rem}
 input,textarea,select{font:inherit;width:100%;padding:.6rem;border:1px solid var(--soft);border-radius:8px;background:var(--bg);color:var(--ink)}
 .bad{font-weight:600}
+.part{margin:1.4rem 0 .6rem;color:var(--soft)}.tag{color:var(--go);font-weight:600;font-size:.9rem}
+.people{list-style:none;padding:0 1rem}.people li{padding:.7rem 0;border-top:1px solid var(--line)}.people li:first-child{border:0}.people span{display:block}
 summary{cursor:pointer;min-height:32px}
 [hidden]{display:none!important}
 """
@@ -305,6 +309,76 @@ function doneCard(d) {
   if (Object.keys(d.facts).length) c.append(more(d));
   return c;
 }
+const post = (what, body) => () => call('POST', '/app/company/' + what, body);
+const stages = {drafting: () => 'Devil.ai is designing it.', questions: p => p.questions_open ? 'Waiting for ' + p.questions_open + (p.questions_open > 1 ? ' answers' : ' answer') + ' about how the work is done.' : 'The answers are in. Devil.ai is working on them.',
+  approval: () => 'The design is ready and waits for approval. Nothing runs before that.', live: p => 'Running. ' + (p.cases ? 'Used ' + p.cases + (p.cases > 1 ? ' times' : ' time') + ' so far.' : 'Not used yet.'),
+  declined: () => 'The design was turned down.', cannot_build: () => 'It cannot be built with the tools the company has now.', failed_checks: () => 'The design did not pass our checks.', stuck: () => 'Held up. Devil.ai is looking at it.'};
+function part(box, title, items) { if (items.length) box.append(el('h3', title, 'part'), ...items); }
+function problemCard(p, co) {
+  const c = card({message: p.name});
+  if (p.suggested) c.append(el('p', 'We suggest starting here', 'tag'));
+  c.append(el('p', p.sum));
+  for (const s of p.says) c.append(el('p', '\u201c' + s + '\u201d', 'soft'));
+  c.append(more(p));
+  if (p.taken) c.append(el('p', 'Being worked on.', 'soft'));
+  else if (!co.team && co.up_to_date) actions(c, [{label: 'Fix this one', go: true, fields: [], help: 'Devil.ai starts designing it and may ask your staff a few questions. Nothing runs until the design is approved.', send: post('pick', {problem_id: p.id}), done: 'Picked. Devil.ai is starting on it.'}]);
+  return c;
+}
+function pickedCard(p, co) {
+  const c = card({message: p.name});
+  c.append(el('p', stages[p.stage](p)));
+  for (const q of p.questions || []) {
+    if (q.status === 'answered') continue;
+    c.append(el('h4', q.question));
+    if (q.status !== 'team') { c.append(el('p', 'With staff now.', 'soft')); continue; }
+    if (q.why) c.append(el('p', 'It came to us: ' + q.why + '.', 'soft'));
+    actions(c, [{label: 'Answer it', go: true, fields: [{name: 'answer', label: 'Answer', kind: 'long', required: true}], send: v => call('POST', '/app/company/answer', {question_id: q.question_id, answer: v.answer}), done: 'Saved. It goes into the design in about ten minutes.'}]);
+  }
+  return c;
+}
+function listCard(co) {
+  const c = el('article', null, 'card'), i = co.interviews, waiting = i.finished - i.records_written, list = [];
+  c.append(el('p', i.finished + ' finished, ' + i.records_written + ' written up.' + (waiting ? ' The rest follow by themselves.' : '')));
+  if (!co.ready) c.append(el('p', 'The automatic steps are off for this client, so no list can be made yet.', 'bad'));
+  else if (co.making) c.append(el('p', 'The problem list is being made. This takes a few minutes.'));
+  else if (i.records_written) {
+    if (co.problems.length && !co.up_to_date) c.append(el('p', 'The problem list is out of date, so the owner cannot pick from it.', 'bad'));
+    else if (co.problems.length) c.append(el('p', co.new_records ? co.new_records + ' written up since the list was made.' : 'The list covers every interview so far.', 'soft'));
+    const again = co.problems.length > 0, fresh = again && co.up_to_date;
+    if (fresh && !co.shown) list.push({label: 'Show the list to the owner', go: true, fields: [], help: 'Staff were promised that a person reads this first. Read every problem below, and check that nothing in it points to one person.', send: post('show_list', {version: co.version}), done: 'The owner can see the list now.'});
+    if (!fresh || co.new_records) list.push({label: again ? 'Make the list again' : 'Make the problem list', go: !fresh, fields: [], help: again ? 'The owner will not see the new list until you have read it.' : 'It uses every interview written up so far. The owner sees nothing until you have read it.', send: post('make_list', {}), done: 'Started. It takes a few minutes.'});
+  }
+  if (co.shown) c.append(el('p', 'The owner can see the list.', 'soft'));
+  if (list.length) actions(c, list);
+  return c;
+}
+function personRow(p) {
+  const li = el('li'), t = el('span', p.status + (p.time ? ': ' + p.time : '') + (p.why ? ': ' + p.why : ''), p.help ? 'bad' : 'soft');
+  li.append(el('strong', p.name), t);
+  if (p.last_words) li.append(el('span', 'Last message: \u201c' + p.last_words + '\u201d', 'soft'));
+  if (p.send_error) li.append(el('span', 'A message did not arrive: ' + p.send_error, 'bad'));
+  return li;
+}
+function company(co) {
+  const box = $('company'); box.replaceChildren(); box.hidden = !co;
+  if (!co) return;
+  if (co.team) {
+    box.append(el('h2', 'Setting up this company'));
+    part(box, 'Held up', co.stuck.map(s => { const c = card({message: s.what}); c.append(el('p', s.error)); actions(c, [{label: 'Try again', go: true, fields: [], help: 'Use this once the cause is fixed.', send: post('try_again', {job: s.job}), done: 'Trying again.'}]); return c; }));
+    part(box, 'Interviews', [listCard(co)]);
+    if (co.people.length) { const ul = el('ul', null, 'card people'); ul.append(...co.people.map(personRow)); box.append(ul); }
+    part(box, 'Picked by the owner', co.picked.map(p => pickedCard(p, co)));
+    if (co.care.length) { const c = el('article', null, 'card'); c.append(...co.care.map(t => el('p', t))); part(box, 'Look at this first', [c]); }
+    part(box, 'Problem list', co.problems.map(p => problemCard(p, co)));
+    return;
+  }
+  box.append(el('h2', 'What Devil.ai found'));
+  part(box, 'What you picked', co.picked.map(p => pickedCard(p, co)));
+  if (co.problems.length) {
+    if (!co.up_to_date) box.append(el('p', 'We are updating this list with new interviews. You can pick again when it is ready.'));
+    part(box, 'What costs the most', [el('p', 'These are estimates from what your staff told us. Pick the one to fix first.', 'soft'), ...co.problems.map(p => problemCard(p, co))]);
+  } else box.append(el('p', (co.people.agreed ? co.people.finished + ' of ' + co.people.agreed + ' interviews finished. ' : '') + 'The list of problems shows up here once our team has checked it.', 'soft'));
+}
 function fill(id, items, make, empty) {
   const box = $(id); box.replaceChildren(...(items.length ? items.map(make) : [el('p', empty, 'soft')]));
   $(id + '-n').textContent = items.length;
@@ -330,9 +404,10 @@ async function load(force) {
   fill('others', d.others, othersCard, 'Nothing is waiting for anyone else.');
   fill('stuck', d.stuck, stuckCard, 'No tasks, and nothing is stuck.');
   fill('done', d.done, doneCard, 'Nothing has finished yet.');
+  company(d.company);
   $('working').textContent = d.working ? d.working + ' in progress now.' : '';
 }
-function out() { key = ''; last = ''; busy = false; sessionStorage.removeItem('key'); $('login').hidden = false; $('app').hidden = true; $('leave').hidden = true; $('who').textContent = ''; for (const i of ['new', 'mine', 'others', 'stuck', 'done']) $(i).replaceChildren(); }
+function out() { key = ''; last = ''; busy = false; sessionStorage.removeItem('key'); $('login').hidden = false; $('app').hidden = true; $('leave').hidden = true; $('who').textContent = ''; for (const i of ['new', 'mine', 'others', 'stuck', 'done', 'company']) $(i).replaceChildren(); }
 $('login').onsubmit = e => { e.preventDefault(); key = $('key').value.trim(); $('key').value = ''; sessionStorage.setItem('key', key); say(''); load(true); };
 $('leave').onclick = () => { out(); say('You are signed out.'); };
 if (key) load(true); else $('login').hidden = false;
@@ -352,7 +427,7 @@ PAGE = f"""<!doctype html>
 <form id="login" class="card" hidden><label for="key">Your access key</label>
 <input id="key" type="password" autocomplete="off" required><p class="soft">You get this key from the person who set up your account.</p>
 <div class="row"><button class="go">Open</button></div></form>
-<div id="app" hidden><div id="new"></div>{_section("mine", "To approve")}{_section("stuck", "Tasks and problems")}{_section("others", "Waiting for others")}{_section("done", "Recently finished")}
+<div id="app" hidden><div id="new"></div>{_section("mine", "To approve")}{_section("stuck", "Tasks and problems")}{_section("others", "Waiting for others")}<section id="company" hidden></section>{_section("done", "Recently finished")}
 <p id="working" class="soft"></p></div>
 <noscript>This page needs JavaScript.</noscript></main><script>{SCRIPT}</script></body></html>"""
 

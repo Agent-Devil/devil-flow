@@ -46,6 +46,7 @@ ATTEMPTS = {
     "fix": lambda s: s.cancel("case_0", "r"), "secrets": lambda s: s.set_secret("k", "vvvv"),
     "people": lambda s: s.people(), "build": lambda s: s.publish(TASK),
     "savings": lambda s: s.engine_for("savings"),
+    "pick": lambda s: s.engine_for("pick"), "interviews": lambda s: s.engine_for("interviews"),
 }
 
 
