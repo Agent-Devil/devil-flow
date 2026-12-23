@@ -8,6 +8,8 @@ import base64
 import json
 import os
 
+from .agents import instructions
+
 MODEL = os.environ.get("READER_MODEL", "claude-opus-5-5")
 
 NUM = {"type": ["number", "null"]}
@@ -31,20 +33,6 @@ SCHEMA = {
                  "line_items", "taxable_value", "cgst", "sgst", "igst", "round_off", "total", "notes"],
     "additionalProperties": False,
 }
-
-SYSTEM = """You are the Reader agent of Devil.ai. Your one job: copy the fields of an Indian GST vendor bill
-exactly as printed, so an accountant can post it to Tally.
-
-Rules:
-- Copy, never fix. If the bill's own arithmetic is wrong, still return what is printed; checks run later.
-- Amounts are plain numbers in rupees (1,23,456.50 -> 123456.5). Round off is negative if printed with a minus.
-- Dates are day-first in India (05/11/2026 is 5 November 2026). Return YYYY-MM-DD.
-- GSTINs are 15 characters. Copy them character by character; do not correct a GSTIN that looks wrong.
-- The buyer is the party under Bill To / Billed To / Recipient / To. The vendor issued the bill.
-- If you sum several CGST (or SGST, IGST) lines at different rates, return the total of each tax.
-- If a field is missing or you cannot read it with confidence, return null and say why in notes.
-  A wrong value is far worse than a null: a null goes to a person, a wrong value may go straight to the books."""
-
 
 # Claude API image limits (platform.claude.com/docs/en/build-with-claude/vision, checked 2026-12-16):
 # 10 MB per image after base64, 8000x8000 px max; Opus 5.5 reads at most a 2,576 px long edge and
@@ -85,7 +73,7 @@ def build_request(path, client_profile):
     return dict(
         model=MODEL,
         max_tokens=8000,
-        system=SYSTEM,
+        system=instructions(),
         output_config={"effort": "medium", "format": {"type": "json_schema", "schema": SCHEMA}},
         betas=["server-side-fallback-2026-07-01"],
         fallbacks="default",

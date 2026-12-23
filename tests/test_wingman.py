@@ -303,6 +303,38 @@ def test_the_link_opens_our_interviewer(engine, world, web, capfd):
     assert url.rsplit("/", 1)[1] not in "".join(capfd.readouterr())  # links stay out of the server's log
 
 
+def leave(url, when):
+    """Answer until the Interviewer's message holds ``when``, then close the page."""
+    staff, talk = ScriptedStaff(sample.PEOPLE[0]), json.loads(http(url, "", Accept="application/json")[1])
+    staff.lines.pop(0)
+    while when not in talk["text"]:
+        talk = json.loads(http(url, staff.answer(talk["text"]), Accept="application/json")[1])
+        assert talk["open"]
+
+
+def test_leaving_before_the_last_questions_about_tools_still_counts(engine, world, web):
+    chat, url = connected(engine, world, web)
+    leave(url, "One last part")
+    http(url, "Only Excel")
+    chat.wait(days=3)
+    assert status(engine)["status"] == "connected" and "Where is the information" in http(url)[1]  # they can still come back
+    chat.wait(days=5)
+    assert status(engine)["status"] == "done" and "finished" in http(url)[1]
+    d = Discovery(engine.store, "kaveri", StandIn(), engine.clock)
+    [row] = engine.store.all("SELECT session_id FROM discovery_interviews")
+    record = d.write_record(row["session_id"])
+    assert record["status"] == "complete" and record["tech_asked"] == ["tools"]  # the Architect asks about the rest
+
+
+def test_leaving_in_the_middle_comes_to_us(engine, world, web):
+    chat, url = connected(engine, world, web)
+    http(url, "")
+    http(url, "Yes, happy to")
+    chat.wait(days=8)
+    assert status(engine)["status"] == "connected" and "did not finish" in status(engine)["why"]
+    assert Booking(engine, "kaveri").overview(OWNER)["finished"] == 0
+
+
 def test_bad_old_and_early_links(engine, world, web):
     chat, url = connected(engine, world, web)
     assert http(url[:-1] + ("0" if url[-1] != "0" else "1"))[0] == 404 and http(web + "/interview/x")[0] == 404

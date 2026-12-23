@@ -34,6 +34,8 @@ sample chat. Tested against the practice WhatsApp only: **there is no WhatsApp B
 1. The team writes down each person's yes to WhatsApp (`Booking.allow`) and invites them (`Booking.invite`).
 2. The person types a time ("tomorrow 4 pm", "kal 4 baje") or picks from a list. They can move it, put it off or say no.
 3. An hour before, a reminder. At the time, a Start button, then a private link to the interview (`call_page.py`).
+   The link works for a week. Someone who leaves during the last questions about tools still counts as finished then; someone
+   who leaves earlier comes to our team.
 4. After the interview, `Wingman.for_proposal` sends the Architect's questions to whoever told us about that work, and
    `Wingman.answers` returns what `ArchitectDesk.answer` needs. If staff disagree, the department's lead is asked.
    Unsafe questions, and ones nobody suitable can answer, go to our team.
