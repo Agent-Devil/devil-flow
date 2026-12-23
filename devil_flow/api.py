@@ -18,6 +18,8 @@ Admin routes need "Authorization: Bearer $DEVIL_FLOW_API_TOKEN".
 
 With a person's token (from `python -m devil_flow user add`) instead of the admin token, the same routes work
 for that person's own client only, limited by their role (access.py). Who acted is taken from the token.
+With DEVIL_FLOW_DEMO_KEY set, that key works like a person's token, but only in a made-up company with its own
+throwaway database (demo_login.py).
 These need a person's token:
   POST /cases/{id}/steps/{step}/finish     {output}  finish a task for a person
   GET  /secrets                            names of stored passwords and keys (never the values)
@@ -171,9 +173,10 @@ def person_route(s: Session, method: str, path: str, q: dict, body: dict) -> tup
 
 
 class Api:
-    def __init__(self, engine, token: str | None, insecure: bool = False, interviewer=None):
+    def __init__(self, engine, token: str | None, insecure: bool = False, interviewer=None, demo=None):
         self.engine = engine
         self.interviewer = interviewer  # the AI model for interviews; None: Claude if there is a key
+        self.demo = demo  # demo_login.DemoLogin, or None: no made-up company on this server
         self.token = token
         self.insecure = insecure
         if not token and not insecure:
@@ -270,7 +273,7 @@ class Api:
                     # ---------------- admin routes
                     if not self._admin():
                         got = (self.headers.get("Authorization") or "").removeprefix("Bearer ").strip()
-                        session = Users(eng).login(got)
+                        session = Users(eng).login(got) or (api.demo.login(got) if api.demo else None)
                         if session:
                             body = self._json(raw) if method == "POST" else {}
                             code, res, *ctype = person_route(session, method, path, q, body)
