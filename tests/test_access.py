@@ -102,18 +102,33 @@ def test_nobody_approves_what_they_started(users, engine):
     assert {a["approver"] for a in asha.approvals(cid)} == {"ravi"}
 
 
-def test_giving_another_name_does_not_let_you_approve_your_own_request(users, engine):
+@pytest.mark.parametrize("name", [{"asked_by": "mira"}, {"asked_by": "ASHA"}, {"asked_by": ""}, {"asked_by": None}, {}], ids=str)
+def test_giving_another_name_or_none_does_not_let_you_approve_your_own_request(users, engine, name):
     """The requester's name came from what the person typed, not from their login."""
     gate = {**PAY["steps"]["gate"]["params"], "maker": "=trigger.asked_by", "timeout_hours": 1, "escalate_to": ["asha", "ravi"]}
     engine.publish({**PAY, "flow": "ask", "steps": {"gate": {"type": "approval.gate", "params": gate}}, "edges": []})
     asha = session(users, A, "asha", "manager")
-    cid, _ = asha.start_case("ask", {"id": "1", "amount": 50, "asked_by": "mira"})
+    cid, _ = asha.start_case("ask", {"id": "1", "amount": 50, **name})
     engine.run_until_idle()
     assert [a["approver"] for a in asha.approvals(cid)] == ["ravi"]
     engine.clock.advance(2 * 3600)
     engine.tick()  # nobody answered, so it goes to the stand-ins: still not to asha
     assert {a["approver"] for a in asha.approvals(cid)} == {"ravi"}
     assert len(asha.approvals(cid)) == 2
+    # and the answer itself is refused, should a request ever reach asha
+    engine.store.run("UPDATE approvals SET approver = 'asha' WHERE case_id = ? AND status = 'pending'", (cid,))
+    (mine,) = asha.approvals(cid, "pending")
+    with pytest.raises(ApprovalError, match="cannot approve"):
+        asha.decide(mine["approval_id"], "approve")
+
+
+def test_a_step_without_a_maker_lets_the_person_who_started_it_approve(users, engine):
+    gate = {k: v for k, v in PAY["steps"]["gate"]["params"].items() if k != "maker"}
+    engine.publish({**PAY, "flow": "open", "steps": {"gate": {"type": "approval.gate", "params": gate}}, "edges": []})
+    asha = session(users, A, "asha", "manager")
+    cid, _ = asha.start_case("open", {"id": "1", "amount": 50})
+    engine.run_until_idle()
+    assert {a["approver"] for a in asha.approvals(cid)} == {"asha", "ravi"}
 
 
 def test_only_the_person_with_the_task_finishes_it(users, engine):

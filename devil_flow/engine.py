@@ -789,10 +789,9 @@ class Engine:
     # ------------------------------------------------------------------ approvals
 
     def _open_approval(self, ctx: Ctx, approvers: list[dict], quorum: int, timeout_s: float, message: str,
-                       facts: dict, maker: str | None = None, escalate_to: list[dict] | None = None,
+                       facts: dict, maker: str | None = None, not_by: list[str] | None = None, escalate_to: list[dict] | None = None,
                        channel: str = "console", round_: int = 1) -> None:
-        # The maker can be a name someone typed, so whoever started the case may not approve it either.
-        own = {maker, ctx.env["case"]["started_by"]} if maker else set()
+        own = not_by or []
         eligible = [a for a in approvers if a["id"] not in own]
         if len(eligible) < len(approvers):
             ctx.note("maker removed from approvers (maker-checker)", maker=maker,
@@ -800,7 +799,7 @@ class Engine:
         if len(eligible) < quorum:
             raise DataError(f"only {len(eligible)} eligible approver(s) for a quorum of {quorum}", maker=maker)
         deadline = self.clock.now() + timeout_s
-        request = {"quorum": quorum, "timeout_s": timeout_s, "message": message, "facts": facts, "maker": maker,
+        request = {"quorum": quorum, "timeout_s": timeout_s, "message": message, "facts": facts, "maker": maker, "not_by": own,
                    "escalate_to": escalate_to or [], "channel": channel}
         with self.store.tx():
             for a in eligible:
@@ -850,7 +849,7 @@ class Engine:
             if row["approver"] != approver:
                 raise ApprovalError("this approval was sent to someone else")
             req = loads(row["request"])
-            if req.get("maker") and req["maker"] == approver:
+            if approver in (req.get("not_by") or [req.get("maker")]):
                 raise ApprovalError("the person who made this request cannot approve it")
             if row["status"] != "pending":
                 raise ApprovalError(f"this approval is already {row['status']}")
@@ -920,7 +919,7 @@ class Engine:
             try:
                 self._open_approval(ctx, req["escalate_to"], min(req["quorum"], len(req["escalate_to"])),
                                     req["timeout_s"], "[Escalated] " + req["message"], req["facts"],
-                                    maker=req.get("maker"), channel=req.get("channel", "console"), round_=2)
+                                    maker=req.get("maker"), not_by=req.get("not_by"), channel=req.get("channel", "console"), round_=2)
                 return {"case_id": case_id, "step": step_id, "action": "escalated"}
             except DataError:
                 pass

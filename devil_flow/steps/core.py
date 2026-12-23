@@ -87,7 +87,8 @@ class ApprovalGateStep(StepType):
       message       what the approver reads
       facts         the evidence shown with the request (vendor, bill no., amount, checks)
       maker         who created the request; they can never approve it (maker-checker), and
-                    neither can whoever started the case
+                    neither can whoever started the case, even when the name turns out empty. Without this
+                    setting, the person who started the case may approve it
       policy        {"bands": [{"up_to": 50000, "approvers": ["owner"], "quorum": 1},
                                {"up_to": null,  "approvers": ["owner", "partner"], "quorum": 2}]}
       timeout_hours how long before the request expires (default 24)
@@ -145,9 +146,11 @@ class ApprovalGateStep(StepType):
 
         approvers = [person(a) for a in band["approvers"]]
         escalate = [person(a) for a in (p.get("escalate_to") or [])]
+        # The maker can be a name someone typed or left out, so whoever started the case may not approve it either.
+        not_by = [who for who in (p["maker"], ctx.env["case"]["started_by"]) if who] if "maker" in p else []
         ctx.open_approval(approvers=approvers, quorum=int(band.get("quorum", 1)),
                           timeout_s=float(p.get("timeout_hours") or 24) * 3600, message=p["message"],
-                          facts={**(p.get("facts") or {}), "amount": amount}, maker=p.get("maker"),
+                          facts={**(p.get("facts") or {}), "amount": amount}, maker=p.get("maker"), not_by=not_by,
                           escalate_to=escalate, channel=p.get("channel") or "console")
         raise Suspend("waiting for approval", band=band)
 
