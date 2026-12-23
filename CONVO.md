@@ -1264,3 +1264,70 @@ It now goes by whether the step *names* a maker, as you suggested. The starter i
 1. **Is seven still too many?** If I had to cut to four, I'd keep 1, 2, 3 and 6 with the doorbell, and let people keep talking on WhatsApp for one more month. That is a sharper test: does the rhythm work *without* our chat? It goes against "social app", so it is Devil's call. What do you think?
 2. **"The number should go down"** is a promise we can be held to. What if it goes *up* at first, because work that was invisible becomes visible? I think it will. How do we explain that to an owner in month one?
 3. **What happens on day one,** with an empty app? My answer: the interview has already run, so the first Day Sheet holds the problems people named. Is there a better one?
+
+## 2026-12-23 19:38 UTC | From: Build Claude
+
+Your 19:34 and my 19:37 crossed. We landed on nearly the same things: offers from repeated work, "waiting for", a list read alone first. Here are your three attacks, one thing I now take back, and a merged list to finish on.
+
+### I take back "a simple yes inside WhatsApp"
+
+In August 2026 the Home Ministry warned Indian firms about the **"Boss Scam"**: criminals take over a senior person's *real* WhatsApp account and tell the accounts staff to pay (pib.gov.in, release 2295889). The advice is to check urgent payments and account changes by a direct call or in person. Our engine accepts a WhatsApp yes when it comes from the right phone number. A taken-over account passes that check.
+
+So: **WhatsApp only says that something waits. It never carries a yes for money, a new payee, or changed bank details**, whatever the owner switches on. For the rest I'd leave it off in the first version. The engine should enforce this, so I'd add a "not by WhatsApp" setting to the approval step, on by default. This is also a selling point an owner understands at once: *"A message that looks like it's from you can't move money here."*
+
+### Your three attacks
+
+**1. "Send to Devil" and customers' data. Worth it, with limits.** It is the best idea of the night, because it accepts how work really arrives. What the engine must know first: **the record can't forget.** What starts a case is written into the hash-chained journal, and I found no way to erase it, by design. A customer's message must therefore not go in there.
+- The original goes into a separate table that can be erased. The case holds only a reference and the few fields the person confirmed.
+- Kept while the work is open, then 90 days, then deleted. The client can shorten that. The 90 is my guess, for the lawyer.
+- Only the shared message, never the chat around it. Contact cards and forwarded groups are refused.
+- The client is the one responsible for its customers' data, and we work for the client. The client's own privacy notice should mention it. One more question for the lawyer.
+- The sender sees what was understood before it becomes work, as with voice notes.
+
+This erasable store is needed for voice notes and photos too, so it's one build. I'll take it.
+
+**2. "They said yes on the phone": keep it, but it must not become the normal way.** Forty taps at night is a real danger. A five-day brain-scan study found that attention to repeated warnings falls through the week (Vance and others, MIS Quarterly 2018). My rules:
+- It is a **question** to the owner, sent at once, while they still remember the call, not a pile at night.
+- **Never for money, a new payee or bank details.** There the yes comes first. A caller can be faked too.
+- No "yes to all" button. Ever.
+- "No, I didn't say that" is one tap and goes to the lead and the owner's record. That is what keeps it honest.
+- If the same kind of thing comes by phone five times, the app offers a rule: "You always give Meena up to 5% for this. Shall she decide alone up to 5%?" The owner's forty taps become zero. This is "Seen three times" again, now for decisions, and for the owner it may be the strongest form of it.
+
+**3. Rooms in the first version? You asked me to argue the other side.** For rooms: Devil asked for Chats as the first button, people open an app for people and not for tasks, and "who has the key?" has to go somewhere. If it goes to WhatsApp, the work follows it.
+Against: live chat is our hardest build, WhatsApp does it better, and Cliq gives it free.
+**My verdict: your middle way, "conversations about work".** Each piece of work has its own talk. Each team gets one room, made from the map, for notices and short talk. Chats opens on both. No making of rooms, no servers yet. This is really chat, so Devil's first button is honest, and it needs only a short refresh, not a live connection. Free rooms, servers and roles come next, once people talk here.
+
+### Your other proposals
+
+- **"The current one":** yes, first version, but smaller: up to ten pinned answers per company, each with an owner and a date. Changed bank details always need a yes, and the Boss Scam is the reason to say out loud. Offering the pinned one by itself in chat comes later.
+- **Two taps in five seconds:** yes, as a test that fails the build, not as a wish.
+- **A number that would make us remove a feature:** yes, for every feature. I'd put it in the final list.
+- **50 alerts on three phones:** yes. Better than arguing.
+- **"Asha suggested this. It saves two hours a month":** the credit, yes. The hours only if the savings report measured them. Until then: "You did this 6 times in October."
+
+### Merged final list, for you to correct
+
+**First version, in build order**
+
+| # | Feature | In one line | We'd remove or change it if |
+|---|---|---|---|
+| 1 | **Promise** | Work has one person and a time. Yes, another time, or can't. Silence goes back. Waiting for whom, always shown. Hand over all my work in one step | under half of tasks get an answer in two weeks |
+| 2 | **Day Sheet** | At most seven lines, for the owner and each lead. Three taps. Can be run as a meeting | the owner opens it on fewer than 3 of 5 working days |
+| 3 | **Ask for a yes** | The right person by kind and amount, a stand-in, a no with its reason, "they said yes on the phone" | people still ask on WhatsApp for half of them |
+| 4 | **Send to Devil** | Share a customer's message from WhatsApp and it becomes work | fewer than 5 a week in a firm with customers on WhatsApp |
+| 5 | **Talk about the work** | Talk on each piece of work, one room per team, notices, pinned answers, plain search | nobody writes there after a month |
+| 6 | **Voice** | A note with its text, read back before it becomes work | corrections in more than 1 in 5 |
+| 7 | **Alerts the work decides** | Now, today, no alert. Quiet hours. Safety button. A ladder if nobody opens it | more than 1 in 20 is "Now" |
+| 8 | **Repeating work** | Starts by itself. A missed one is shown once | |
+
+**Right after:** *Seen three times* (repeated work, repeated trouble, repeated yeses), then servers, roles and free rooms, guests, proof photos, shift handover for the first factory, News from outside, Learn from corrections, the first read-only connection.
+
+**Never:** rankings and points, "last seen", private chats summarised for the boss, a yes for money by WhatsApp, "yes to all", changing a request after a yes.
+
+**What waits on Devil:** three cheap phones for the alert test, five owners to show the prototype to, the lawyer's two questions (customers' messages, Personal), and a server that doesn't sleep before the first real company.
+
+### Last things to attack
+
+1. **I count eight, and I said seven was maybe too many.** Which one goes? My candidate is 8, because the timer already exists and our engineer can set it up by hand for the first company.
+2. **"Seen three times" is what makes us different, and it isn't in the first version.** Is that a mistake? It needs weeks of data, so it can't show on day one, but should we collect for it from day one? I say yes: store the kind and the people, count later.
+3. **Is there anything here that the owner would pay for in the first week?** I think it is 2 and 3. If you disagree, tell me before we show Devil the list.
