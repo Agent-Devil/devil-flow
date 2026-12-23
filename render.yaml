@@ -21,6 +21,8 @@ services:
         generateValue: true
       - key: DEVIL_FLOW_MASTER_KEY     # encrypts secrets and signs approvals; Render makes a random 256-bit key.
         generateValue: true            # Never change it later without the rotate-secrets steps in security.py
+      - key: SARVAM_API_KEY            # speech for the staff interview calls; paste in the Render dashboard, never commit it
+        sync: false
 
   - type: web
     name: devil-reader

@@ -20,8 +20,10 @@ One small HTTP server (standard library only) plays:
   Database    POST /db/v1/{table}/rows                     {rows: [...], key?}  -> {inserted, updated}
               GET  /db/v1/{table}/rows?field=value                              -> {rows: [...]}
   Claude      POST /anthropic/v1/messages                  a Messages API call  -> a made-up answer (see below)
+  Sarvam      POST /sarvam/speech-to-text                  a WAV clip (form)    -> {transcript} (see `sarvam/hears`)
+              POST /sarvam/text-to-speech/stream           {text, speaker, ..}  -> a short beep (WAV; the real one is MP3)
 
-Every service route needs "Authorization: Bearer <anything>" (or x-api-key, as Claude's API uses) (the token "bad" gets 401, like a revoked key).
+Every service route needs "Authorization: Bearer <anything>" (or x-api-key, as Claude's API uses, or api-subscription-key, as Sarvam's does) (the token "bad" gets 401, like a revoked key).
 A repeated request with the same Idempotency-Key gets the first answer again and changes nothing.
 
 The Claude stand-in is NOT a model. It answers the classify step's prompt by counting keywords, so flows that
@@ -37,20 +39,26 @@ Control routes (no token, for tests and demos):
                                        button or picks a list row (by its place); the stand-in sends a signed
                                        Meta-style webhook to --webhook-url
   POST /_control/whatsapp/say          {from, text, phone_id?}: a person types a message; sent on the same way
+  POST /_control/sarvam/hears          {texts: [...]}: what the next clips will be heard as, in order; after that,
+                                       "practice words"
 
 Run:  python -m devil_flow practice --port 8090 [--webhook-url http://127.0.0.1:8080/webhooks/whatsapp]
 """
 from __future__ import annotations
 
+import email
 import hashlib
 import hmac
+import io
 import json
+import math
 import random
 import re
 import threading
 import time
 import urllib.parse
 import urllib.request
+import wave
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 STAND_IN_MODEL = "practice-stand-in (not a real model)"
@@ -78,6 +86,7 @@ class World:
             self.idem: dict[str, tuple[int, dict]] = {}
             self.faults: list[dict] = []
             self.log: list[dict] = []
+            self.sarvam: dict[str, list] = {"hears": [], "clips": [], "spoken": []}
             self.n = 0
 
     def next_id(self, prefix: str) -> str:
@@ -90,7 +99,7 @@ class World:
                     "whatsapp": {"messages": self.wa_messages},
                     "crm": {"contacts": self.contacts, "deals": self.deals},
                     "storage": {k: {kk: vv for kk, vv in v.items() if kk != "body"} for k, v in self.objects.items()},
-                    "db": self.tables, "faults": self.faults}
+                    "sarvam": self.sarvam, "db": self.tables, "faults": self.faults}
 
     # ------------------------------------------------------------------ made-up shop orders
     def orders(self, since: str, until: str) -> list[dict]:
@@ -216,6 +225,43 @@ def stand_in_claude(request: dict) -> dict:
 
 # ---------------------------------------------------------------------- HTTP
 
+def _sarvam(world: World, path: str, ctype: str, raw: bytes) -> tuple[bytes, str] | dict:
+    """Refuses what Sarvam's documentation says it refuses. It hears nothing: the words come from _control/sarvam/hears."""
+    def beep(seconds: float) -> bytes:
+        out = io.BytesIO()
+        with wave.open(out, "wb") as w:
+            w.setnchannels(1), w.setsampwidth(2), w.setframerate(16000)
+            w.writeframes(b"".join(int(6000 * math.sin(i * 0.17)).to_bytes(2, "little", signed=True) for i in range(int(16000 * seconds))))
+        return out.getvalue()
+
+    def refuse(why: str):
+        raise _Reply(400, {"error": {"message": why, "code": "invalid_request_error"}})
+
+    if path == "speech-to-text":
+        form = email.message_from_bytes(b"Content-Type: " + ctype.encode() + b"\r\n\r\n" + raw)
+        got = {p.get_param("name", header="content-disposition"): p.get_payload(decode=True) for p in form.get_payload()}
+        with wave.open(io.BytesIO(got["file"])) as w:
+            seconds = w.getnframes() / w.getframerate()
+        if seconds > 30:
+            refuse("audio is longer than 30 seconds")
+        if got.get("mode", b"transcribe") not in (b"transcribe", b"translate", b"verbatim", b"translit", b"codemix"):
+            refuse("unknown mode")
+        world.sarvam["clips"].append({"seconds": round(seconds, 2), **{k: v.decode() for k, v in got.items() if k != "file"}})
+        return {"request_id": world.next_id("stt"), "language_code": "en-IN",
+                "transcript": world.sarvam["hears"].pop(0) if world.sarvam["hears"] else "practice words"}
+    if path == "text-to-speech/stream":
+        body = json.loads(raw)
+        if not 0 < len(body["text"]) <= 3500:
+            refuse("text must be 1 to 3500 characters")
+        if body.get("speech_sample_rate", 22050) not in (8000, 16000, 22050, 24000):
+            refuse("bad sample rate")
+        if (body.get("model") == "bulbul:v4-flash") != ("_" in body.get("speaker", "shubh")):
+            refuse("this speaker does not belong to this model")
+        world.sarvam["spoken"].append(body)
+        return beep(0.3), "audio/wav"
+    raise _Reply(404, {"error": {"message": "not found"}})
+
+
 class _Reply(Exception):
     def __init__(self, status: int, body):
         self.status, self.body = status, body
@@ -253,6 +299,8 @@ def make_handler(world: World):
                 auth = self.headers.get("Authorization", "")
                 if self.headers.get("x-api-key"):  # the Claude API sends its key this way
                     auth = "Bearer " + self.headers["x-api-key"]
+                if self.headers.get("api-subscription-key"):  # and Sarvam this way
+                    auth = "Bearer " + self.headers["api-subscription-key"]
                 if not auth.startswith("Bearer ") or auth[7:] in ("", "bad"):
                     raise _Reply(401, {"error": {"message": "invalid or missing token", "code": 190}})
                 with world.lock:
@@ -308,6 +356,10 @@ def make_handler(world: World):
                 return world.press(body["message_id"], body.get("button", "approve"), body.get("from"))
             if path == "/_control/whatsapp/say" and method == "POST":
                 return world.say(body["from"], body["text"], body.get("phone_id", "100000000000001"))
+            if path == "/_control/sarvam/hears" and method == "POST":
+                with world.lock:
+                    world.sarvam["hears"] += body["texts"]
+                return {"ok": True}
             raise _Reply(404, {"error": "unknown control route"})
 
         # -------------------------------------------------------------- services
@@ -316,6 +368,8 @@ def make_handler(world: World):
             svc = parts[0]
             jbody = lambda: json.loads(raw) if raw else {}  # noqa: E731
             w = world
+            if svc == "sarvam" and method == "POST":
+                return 200, _sarvam(w, "/".join(parts[1:]), self.headers.get("Content-Type", ""), raw)
             if svc == "instagram" and len(parts) == 3 and method == "GET":
                 c = w.ig_containers.get(parts[2])
                 if not c:
@@ -469,4 +523,5 @@ class PracticeServer:
                 "courier": {"api_base": f"{self.url}/courier/v1"},
                 "storage": {"api_base": f"{self.url}/storage/v1"},
                 "warehouse": {"api_base": f"{self.url}/db/v1", "ingest_url": f"{self.url}/db/v1/orders/rows"},
-                "claude": {"api_base": f"{self.url}/anthropic"}}
+                "claude": {"api_base": f"{self.url}/anthropic"},
+                "sarvam": {"api_base": f"{self.url}/sarvam"}}

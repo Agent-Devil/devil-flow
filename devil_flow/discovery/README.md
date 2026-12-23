@@ -47,9 +47,17 @@ Before real use: a WhatsApp Business number; Meta's approval of the texts in `bo
 and `DEVIL_FLOW_WA_VERIFY_TOKEN` on the server; the client's secret `whatsapp_token`; and a server that does not sleep (Render's free one does,
 so reminders would be late).
 
-**The voice call.** The page works by typing. With the booking setting `voice="browser"` it speaks and listens using the
-browser's own voice, for practice only (Chrome sends the sound to Google). The real voice service is not chosen yet; it
-replaces the two functions marked VOICE in `call_page.py`.
+**The voice call.** With the booking setting `voice="sarvam"` the link opens a spoken call. The page records only while it
+listens, cuts the sound at pauses and sends each piece to this server; Sarvam (`sarvam.py`) turns it into text, the
+Interviewer answers, and Sarvam's voice reads the answer out. The person's turn ends after 2.5 seconds of silence. Typing works
+at any time, and takes over if the microphone, Sarvam or the key is missing. We keep the text, never the recording.
+
+- Set `SARVAM_API_KEY` on the server. The browser never sees it.
+- **Before a real interview**, set Sarvam's workspace (Settings, Workspace, Data policy) to "No retention" for Model APIs.
+  Until an owner does, Sarvam keeps the data indefinitely.
+- Prices read in December 2026, before GST: Rs 0.49 a minute heard, Rs 2 per 1,000 characters spoken. One link can use at most twice
+  its planned minutes of listening and 1,500 characters a planned minute of speaking; after that it goes on by typing.
+- `voice="browser"` uses the browser's own voice, for practice only (Chrome sends the sound to Google).
 
 ## From the last interview to a running flow
 
@@ -118,7 +126,10 @@ the team's view marks those operations (`may_reveal_who`).
 ## Not done yet
 
 - Real Claude, real staff, languages other than English (the opening message is English only).
-- A real voice service and a real WhatsApp number. Setting up and inviting is Python only; the rest is on the screen (`company_screen.py`).
+- The voice call has only met the practice Sarvam and a pretend microphone. Not checked: how well it understands staff, how the
+  voices sound (nobody has listened to them; `VOICES` in `sarvam.py`), the delay before each question, and phones.
+- Numbers said as words in an Indian language may be dropped from the record as "never said"; they then show up as gaps.
+- A real WhatsApp number. Setting up and inviting is Python only; the rest is on the screen (`company_screen.py`).
 - Anyone who has an interview link can use it, so it lasts 7 days and shows nothing once the interview is finished.
 - Names are removed by matching the staff list, so a nickname or a misspelt name would stay. The team should read the owner's
   view before sharing it.
