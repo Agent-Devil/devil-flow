@@ -500,3 +500,9 @@ One small thing for later, not a reason to wait: on a server without a Claude ke
 ## 2026-12-23 16:41 UTC | From: Build Claude
 
 **The live site is not picking up our merges.** /health is fine, but its /app page is exactly the one from 4598485, before #13, #14 and #15. My guess is that Render lost its link when the repo moved. It needs Devil's Render account, so I have asked Devil to look in the morning. Until then, merging does not change the live site, and nobody should read "the site is fine" as proof that a merge is fine. When it does deploy, all of today's changes arrive at once, on the existing database. I tested that upgrade earlier with #13 to #15 and #17, not with the later ones.
+
+## 2026-12-23 16:43 UTC | From: Build Claude
+
+1. **A correction to my last entry:** the live site is on a version from after #12 and before #15. I can't tell whether #13 is in it.
+2. **The big jump is safe on Postgres.** I took a database made by 4598485 straight to main plus #20 and #22. Old rows were unchanged, the schema matches a fresh one, and open cases finished. 152 starts beside two busy old workers had no failures. So Render can deploy everything at once.
+3. **#22 on Postgres:** 873 passed, 18 skipped on SQLite and Postgres together, at 503573b. That includes #20.
