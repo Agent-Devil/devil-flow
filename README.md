@@ -22,6 +22,10 @@ It is our own code, written from our design doc. No code is copied from n8n or a
 
 ## Run it
 
+**Demo of the first three flows:** `python -m devil_flow.demo` runs Instagram approvals, data syncing and sales lead
+follow-up on made-up data, with two pretend outages, then leaves the open work for you on the approval screen.
+Add `--auto` to have the made-up people answer too ([devil_flow/demo.py](devil_flow/demo.py)).
+
 **On a laptop** (Python 3.11 or newer):
 
 ```
@@ -46,10 +50,6 @@ WhatsApp, a CRM, a shop, a courier, S3-style storage, a database and Claude
 ([devil_flow/practice.py](devil_flow/practice.py)). It prints the tenant config that points flows at it. The stand-ins
 check tokens, honour `Idempotency-Key`, can be told to fail (`POST /_control/fail`) and can press WhatsApp buttons,
 so whole flows, approvals included, run end to end. The Claude stand-in counts keywords; it is not a model.
-
-**Demo of the first three flows:** `python -m devil_flow.demo` runs Instagram approvals, data syncing and sales lead
-follow-up on made-up data, with two pretend outages, then leaves the open work for you on the approval screen.
-Add `--auto` to have the made-up people answer too ([devil_flow/demo.py](devil_flow/demo.py)).
 
 Finding out **what to automate** is a separate part: [devil_flow/discovery/](devil_flow/discovery) interviews staff,
 maps how the company works and ranks its problems by cost. It is tested with a stand-in only, not yet with real Claude.
