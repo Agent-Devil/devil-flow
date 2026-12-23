@@ -184,5 +184,6 @@ def add_commands(add, make_engine) -> None:
     sp.add_argument("--name", help="needed only for a second timer on the same flow")
     sp.add_argument("--every", type=int, help="length of a window in minutes")
     sp.add_argument("--wait", type=int, default=5, help="minutes to wait after a window ends, for late records")
-    sp.add_argument("--start", help="start of the first window with its time zone, e.g. 2026-12-23T00:00+05:30")
+    sp.add_argument("--start", help="start of the first window with its time zone, e.g. 2026-12-23T00:00+05:30. Without it "
+                    "windows are cut in UTC, so a daily timer's day runs from 5:30 am to 5:30 am in India")
     sp.add_argument("--config", help="tenant config JSON file")

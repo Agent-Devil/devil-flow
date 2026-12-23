@@ -118,6 +118,8 @@ it records "same trigger again" and stops. Otherwise it writes `case_started` an
 A **timer** does this by itself for flows that work through time, like the data sync:
 `python -m devil_flow timer add acme data_sync --every 60 --config acme.json`. Any running worker keeps the timers
 going. A timer remembers its next hour, so hours missed in an outage are caught up in order, each once.
+For a daily timer, give the first day's start with its time zone (`--start 2026-12-23T00:00+05:30`). Without it the days are
+cut in UTC, which is 5:30 in the morning in India.
 
 ### 2. Claiming a step
 A worker runs one query to take the oldest ready step. In Postgres the query uses `FOR UPDATE SKIP LOCKED`,

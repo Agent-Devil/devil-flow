@@ -319,8 +319,15 @@ def test_the_map_and_the_brief_say_what_the_company_runs_on(done):
     assert "| AWS | database | orders, stock | Metabase | ₹18,000 a month |" in company_map(m)
     brief = done.pick(done.see_problems(OWNER)["problems"][0]["id"], OWNER)
     assert "sources" not in json.dumps(brief["tech"]) and brief["tech"]["settled"] == ["connections"]
-    left = open_questions(brief["tech"])  # only what nobody could say, by name
-    assert len(left) == 1 and "Google Sheets" in left[0]["question"] and "AWS" not in left[0]["question"]
+
+
+def test_only_the_costs_of_tools_in_the_picked_work_are_asked(done):
+    problems = done.see_problems(OWNER)["problems"]
+    leads = done.pick(by_name(problems, "logging")["id"], OWNER)  # uses WhatsApp and the CRM; the CRM's cost is known
+    assert open_questions(leads["tech"]) == [{"about": "costs", "question": "What do you pay for WhatsApp, by the month or the year?"}]
+    assert "Printer" in json.dumps(leads["tech"])  # the Architect still sees every tool
+    backup = done.pick(by_name(problems, "backup")["id"], OWNER)  # AWS only
+    assert open_questions(backup["tech"]) == []
 
 
 def test_different_answers_about_a_cost_are_both_kept():

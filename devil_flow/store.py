@@ -373,8 +373,12 @@ class Store:
     def _create_tables(self, real: str) -> None:
         self._migrate()
         for stmt in SCHEMA.split(";"):
-            if stmt.strip():
+            if stmt.strip() and not self._put_off(stmt):
                 self.run(stmt.replace("DOUBLE PRECISION", real))
+
+    def _put_off(self, stmt: str) -> bool:
+        """Hook: say that a statement of the schema is not needed, or keep it for later."""
+        return False
 
     def columns(self, table: str) -> set[str]:
         raise NotImplementedError
@@ -557,9 +561,37 @@ class PostgresStore(Store):
         self._local = threading.local()
         self._scopes = threading.local()
         with self.tx():
-            self.all("SELECT pg_advisory_xact_lock(727274)")  # one process at a time sets the tables up
+            self._setup_lock()
+            self._have_tables = self._names("tablename", "pg_tables")
+            self._have_indexes = self._names("indexname", "pg_indexes")
+            self._later: list[str] = []
             self._create_tables("DOUBLE PRECISION")
             self._enforce_row_security()
+        for stmt in self._later:  # each on its own, so that it never holds one table while waiting for another
+            with self.tx():
+                self._setup_lock()
+                self.run(stmt)
+
+    def _setup_lock(self) -> None:
+        self.all("SELECT pg_advisory_xact_lock(727274)")  # one process at a time sets the tables up
+
+    def _names(self, column: str, view: str) -> set[str]:
+        return {r["name"] for r in self.all(f"SELECT {column} AS name FROM {view} WHERE schemaname = current_schema()")}
+
+    def _put_off(self, stmt):
+        """Leave indexes on live tables alone. CREATE INDEX blocks every write to its table, even when IF NOT EXISTS
+        finds the index there. Doing that to several tables in one transaction deadlocks with a version that is still
+        running, and then either a live request or this start fails."""
+        index = re.search(r"CREATE INDEX IF NOT EXISTS (\w+) ON (\w+)", stmt)
+        if not index:
+            return False
+        name, table = index.groups()
+        if name in self._have_indexes:
+            return True
+        if table in self._have_tables:
+            self._later.append(stmt)
+            return True
+        return False
 
     def columns(self, table):
         return {r["column_name"] for r in self.all(
