@@ -149,7 +149,7 @@ function plain(v) {
 }
 function facts(f) {
   const dl = el('dl');
-  for (const [k, v] of Object.entries(f)) if (v !== null && v !== '') dl.append(el('dt', words(k)), show(v));
+  for (const [k, v] of Object.entries(f)) if (v !== null && v !== '' && !(k === 'amount' && v === 0)) dl.append(el('dt', words(k)), show(v));
   return dl;
 }
 function card(item) { const c = el('article', null, 'card'); c.append(el('h3', dates(item.message || item.title))); return c; }
