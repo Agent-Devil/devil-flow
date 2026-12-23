@@ -161,7 +161,7 @@ const V={
   return {title:'Chats',html:withRail('',`<label class="find">${ic('search')}<input id="q" placeholder="Search chats" value="${esc(q)}" autocomplete="off"></label>${l.map(chatLine).join('')||empty('search','Nothing found','Try another word.')}
   ${q?'':`<div class="list"><h2>Start a chat</h2></div>${STAFF.filter(p=>p!==S.me&&!S.chats.some(c=>!c.icon&&c.who.includes(p)&&c.who.includes(S.me))).map(p=>`<button class="line" data-do="dm" data-id="${p}">${face(p,'l')}<span class="grow"><b>${esc(P(p).name)}</b><br><span class="soft">${esc(P(p).role)}</span></span></button>`).join('')}`}`)}},
  work(){
-  const w=waits(),st=stuck(),segs=[['today','Today'],['you','Progress'],['yes',`Approvals ${w.length||''}`],['stuck',`Stuck ${st.length||''}`],['tasks','Tasks'],['log','Record']];let h='';
+  const w=waits(),st=stuck(),segs=[['today','Today'],['you','Progress'],['yes',`Approvals ${w.length||''}`],['stuck',`Stuck ${st.length||''}`],['tasks','Tasks'],['log','Record']].filter(s=>leads()||['today','you','tasks'].includes(s[0]));let h='';
   if(wt==='learn')return{title:'Work',html:workTabs()+learnTab()};
   if(tab==='today')h=todayTab();
   if(tab==='you')h=mineTab();
@@ -192,7 +192,7 @@ const V={
   return {sub:1,head:'<h1>Request</h1>',html:`<div class="list"><div class="row">${face(a.from,'l')}<div class="grow"><b>${esc(P(a.from).name)}</b><br><span class="small soft">asked ${a.who===S.me?'you':esc(P(a.who).name)} ${ago(a.t)==='now'?'just now':ago(a.t)+' ago'}</span></div>${appTag(a.app)}</div>
   <div><h1>${esc(a.title)}</h1>${a.amount?`<div class="money" style="font-size:36px">${rs(a.amount)}</div>`:''}</div>${a.pic?`<div style="border-radius:16px;overflow:hidden">${pic(a.pic)}</div>`:''}
   ${a.facts?.length?`<div class="card"><dl style="margin:0">${a.facts.map(f=>`<dt>${esc(f[0])}</dt><dd>${esc(f[1])}</dd>`).join('')}</dl></div>`:''}
-  ${a.checks?.length||a.warn?`<div class="card"><h2>What Devil checked</h2>${(a.checks||[]).map(x=>`<div class="chk">${ic('check','s')}<span>${esc(x)}</span></div>`).join('')}${a.warn?`<div class="chk">${ic('triangle-alert','s')}<span>${esc(a.warn)}</span></div>`:''}</div>`:''}
+  ${a.checks?.length||a.warn||a.bad?`<div class="card"><h2>What Devil checked</h2>${(a.bad?[a.bad]:[]).map(x=>`<div class="chk warn">${ic('triangle-alert','s')}<span>${esc(x)}</span></div>`).join('')}${(a.checks||[]).map(x=>`<div class="chk">${ic('check','s')}<span>${esc(x)}</span></div>`).join('')}${a.warn?`<div class="chk">${ic('triangle-alert','s')}<span>${esc(a.warn)}</span></div>`:''}</div>`:''}
   <div class="card"><h2>What happens after a yes</h2><p style="margin-top:6px">${esc(a.next||'The person who asked is told right away.')}</p></div>
   ${a.status!=='wait'?`<div class="card b">${a.status==='yes'?'Approved':'Turned down'} by ${esc(P(a.done).name)}, ${clock(a.doneT)}${a.why?`<br><span class="soft">${esc(a.why)}</span>`:''}</div>`:''}
   <button class="btn q" data-do="${c&&c.who.includes(S.me)?'go':'dm'}" data-id="${c&&c.who.includes(S.me)?'chat-'+c.id:a.from===S.me?a.who:a.from}">${ic('message-circle','s')}Ask a question first</button></div>`,
@@ -573,10 +573,18 @@ const H=36e5,leads=()=>['owner','manager'].includes(level());
 const wkday=t=>{const d=new Date(t),n=new Date();n.setHours(0,0,0,0);const k=Math.round((new Date(t).setHours(0,0,0,0)-n)/864e5);return k===0?'today':k===1?'tomorrow':k===-1?'yesterday':d.toLocaleDateString('en-IN',{weekday:'long'})};
 const whenBy=t=>`${wkday(t)}, ${clock(t)}`;
 const at=(days,h)=>{const d=new Date();d.setDate(d.getDate()+days);d.setHours(h,0,0,0);return d.getTime()};
+const iso=n=>{const x=new Date(at(n,12));return `${x.getFullYear()}-${String(x.getMonth()+1).padStart(2,'0')}-${String(x.getDate()).padStart(2,'0')}`};
 const nextGap=()=>{const h=new Date().getHours();return h<15?['By 5 PM today',at(0,17)]:['By 11 AM tomorrow',at(1,11)]};
 const away=p=>{const a=S.away[p];return a&&a.until>Date.now()?a:null};
+const kindOf=a=>a.kind||{tally:'money',razorpay:'money',zohocrm:'discount',instagram:'public'}[a.app]||(a.amount?'money':'other');
+// Reads an amount someone typed. Anything unclear is refused, never guessed.
+const rupees=v=>{const x=String(v).replace(/^\s*(₹|rs\.?|inr)?\s*/i,'').replace(/[\s,]|\/-$/g,'');return /^\d{1,10}(\.\d{1,2})?$/.test(x)?Number(x):NaN};
+const inWords=n=>{const o='zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen'.split(' '),t='- - twenty thirty forty fifty sixty seventy eighty ninety'.split(' ');
+  const w=n=>n<20?o[n]:n<100?t[Math.floor(n/10)]+(n%10?' '+o[n%10]:''):[[1e7,'crore'],[1e5,'lakh'],[1e3,'thousand'],[100,'hundred']].reduce((r,[d,l])=>r||(n>=d?`${w(Math.floor(n/d))} ${l}${n%d?' '+w(n%d):''}`:''),'');
+  const r=Math.floor(n),p=Math.round((n-r)*100);return `${w(r)} rupees${p?` and ${w(p)} paise`:''}`};
+let pend=null;
 const isMoney=a=>a.kind==='money'||a.app==='tally'||a.app==='razorpay';
-const promiseLine=t=>t.st==='done'?'Finished':t.wait?'Waiting for '+t.wait:t.stuck?t.stuck:t.due?`${t.who===S.me?'You':first(t.who)} said by ${whenBy(t.due)}`:t.nw?`${t.who===S.me?'You have':first(t.who)+' has'} not answered yet`:'No time agreed';
+const promiseLine=t=>t.st==='done'?'Finished':t.wait?'Waiting for '+t.wait:t.stuck?t.stuck:t.due?`${t.who===S.me?'You':first(t.who)} said by ${whenBy(t.due)}`:t.nw?`${t.who===S.me?'You have':first(t.who)+' has'} not answered yet`:t.who===S.me?'':'No time given';
 // What this person should do first: a yes others wait for, then a question to answer, then their own work.
 function nextUp(){
   const mine=S.tasks.filter(t=>t.who===S.me&&t.st!=='done');
@@ -584,15 +592,17 @@ function nextUp(){
 }
 const canRead=()=>'speechSynthesis'in window;
 const readText=n=>n?n.k==='ask'?`${first(n.x.from)} asks for a yes. ${n.x.title}.${n.x.amount?' '+NF(n.x.amount)+' rupees.':''}`:n.k==='new'?`New work for you. ${n.x.title}. Can you do it?`:`Next for you. ${n.x.title}. ${promiseLine(n.x)}.`:'Nothing needs you now.';
+// One line that matters most. If nobody looked, the card says so.
+const keyFact=a=>{const t=a.bad||a.warn||a.checks?.[0];return `<div class="${a.bad?'warn':'soft'} row">${ic(a.bad?'triangle-alert':a.warn?'eye':t?'check':'info','s')}<span>${esc(t||'Not checked')}</span></div>`};
 function nextCard(){
   const l=nextUp(),n=l[0],read=canRead()?`<button class="ib" data-do="aloud" aria-label="Read it to me">${ic('volume-2')}</button>`:'';
   if(!n)return `<section class="next"><div class="row"><span class="grow soft">Next for you</span>${read}</div><h2>Nothing needs you now</h2><p class="soft">When something does, it shows here.</p></section>`;
   const x=n.x,b={
-   ask:`<div class="pair"><button class="btn go" data-do="yes" data-id="${x.id}">${ic('check')}Yes</button><button class="btn" data-do="no" data-id="${x.id}">${ic('x')}No</button></div><button class="link" data-do="go" data-id="ask-${x.id}">See the facts first</button>`,
+   ask:x.bad?`<button class="btn go" data-do="go" data-id="ask-${x.id}">Look at it</button>`:`<div class="pair"><button class="btn go" data-do="yes" data-id="${x.id}">${ic('check')}Yes</button><button class="btn" data-do="no" data-id="${x.id}">${ic('x')}No</button></div><button class="link" data-do="go" data-id="ask-${x.id}">See the facts first</button>`,
    new:`<button class="btn go" data-do="prom" data-id="${x.id}" data-to="${nextGap()[1]}">${ic('check')}${nextGap()[0]}</button><div class="pair"><button class="btn" data-do="promday" data-id="${x.id}">Another time</button><button class="btn" data-do="cant" data-id="${x.id}">I can't</button></div>`,
    task:`<div class="pair"><button class="btn go" data-do="move" data-id="${x.id}" data-to="done">${ic('check')}Done</button><button class="btn" data-do="cant" data-id="${x.id}">${ic('hourglass')}I'm stuck</button></div><button class="link" data-do="go" data-id="task-${x.id}">See more</button>`}[n.k];
-  return `<section class="next"><div class="row"><span class="grow soft">${n.k==='ask'?first(x.from)+' asks for your yes':n.k==='new'?`New from ${P(x.by||'asha').name}`:'Next for you'}</span>${l.length>1?`<span class="badge">1 of ${l.length}</span>`:''}${read}</div>
-  <h2>${esc(x.title)}</h2><p class="soft">${n.k==='ask'?`${x.amount?`<b class="ink">${rs(x.amount)}</b>, `:''}waiting ${ago(x.t)}${x.for?', for '+first(x.for):''}`:n.k==='new'?'Can you do it? Your answer goes back to them.':esc(promiseLine(x))}</p>${b}</section>`;
+  return `<section class="next"><div class="row"><span class="grow soft">${n.k==='ask'?first(x.from)+' asks for your yes':n.k==='new'?`New from ${P(x.by||'asha').name}`:'Next for you'}</span>${l.length>1?`<span class="badge">${l.length-1} more after this</span>`:''}${read}</div>
+  <h2>${esc(x.title)}</h2><p class="soft">${n.k==='ask'?`${x.amount?`<b class="ink">${rs(x.amount)}</b>, `:''}waiting ${ago(x.t)}${x.for?', for '+first(x.for):''}`:n.k==='new'?'Can you do it? Your answer goes back to them.':esc(promiseLine(x))||`<button class="link" data-do="promday" data-id="${x.id}">Say when you'll finish</button>`}</p>${n.k==='ask'?keyFact(x):''}${b}</section>`;
 }
 // The Day Sheet: at most seven lines, the oldest blocker first. Nothing here ranks people.
 function dayLines(){
@@ -608,13 +618,13 @@ function daySheet(){
 }
 const keepsHappening=()=>isOwner()&&!S.three?`<section class="card three"><span class="badge">${ic('repeat')}This keeps happening</span><h3>The rate is missing on dispatch slips</h3><p class="soft">Three people said so in the interviews, about 20 times a month. Each time, someone stops and calls Imran.</p><div class="btns"><button class="btn go" data-do="three" data-id="yes">Fix this first</button><button class="btn" data-do="three" data-id="no">Not now</button></div></section>`:S.three==='yes'&&isOwner()?`<div class="card row">${ic('repeat')}<span class="grow"><b>Missing rates on dispatch slips</b><br><span class="small soft">Devil will draft a fix. You see it before anything changes.</span></span></div>`:'';
 function todayTab(){
-  const a=away(S.me),mine=S.asks.filter(x=>x.from===S.me).slice(0,4);
-  const st=x=>x.status==='wait'?`With ${first(x.who)}${x.for?', for '+first(x.for):''}, ${ago(x.t)}`:x.status==='yes'?`${first(x.done||x.who)} said yes`:`${first(x.done||x.who)} said no${x.why?': '+esc(x.why):''}`;
-  return `<div class="today">${a?`<div class="card row">${ic('calendar-off')}<span class="grow"><b>You are away until ${whenBy(a.until)}</b><br><span class="small soft">${first(a.to)} answers for you.</span></span><button class="btn q" data-do="back2">I'm back</button></div>`:''}
+  const a=away(S.me),asked=S.asks.filter(x=>x.from===S.me).sort((x,y)=>(y.status==='wait')-(x.status==='wait')||(x.status==='wait'?x.t-y.t:y.t-x.t)),mine=asked.slice(0,5);
+  const st=x=>x.status==='wait'&&away(x.who)?`${first(x.who)} is away until ${whenBy(away(x.who).until)}${x.now?'. Asked as urgent':''}`:x.status==='wait'?`With ${first(x.who)}${x.for?', for '+first(x.for):''}, ${ago(x.t)}`:x.status==='yes'?`${first(x.done||x.who)} said yes`:`${first(x.done||x.who)} said no${x.why?': '+esc(x.why):''}`;
+  return `<div class="today">${a?`<div class="card row">${ic('calendar-off')}<span class="grow"><b>You are away until ${whenBy(a.until)}</b><br><span class="small soft">${first(a.to)} ${leads()?'answers':'has your tasks'} for now.</span></span><button class="btn q" data-do="back2">I'm back</button></div>`:''}
   ${nextCard()}
-  <div class="pair"><button class="bigb" data-do="askfor">${ic('hand-helping')}<b>Ask for something</b></button><button class="bigb" data-do="${leads()?'awayf':'new'}" data-id="${leads()?'':'task'}">${ic(leads()?'calendar-off':'list-checks')}<b>${leads()?"I'll be away":'Give a task'}</b></button></div>
+  <div class="pair"><button class="bigb" data-do="askfor">${ic('hand-helping')}<b>Ask for something</b></button><button class="bigb" data-do="awayf">${ic('calendar-off')}<b>I'll be away</b></button></div>
   ${leads()?daySheet()+keepsHappening():''}
-  ${mine.length?`<h2>What you asked for</h2><div class="card flush">${mine.map(x=>`<button class="dline" data-do="go" data-id="ask-${x.id}">${ic({wait:'clock',yes:'check-check',no:'x'}[x.status])}<span class="grow"><b>${esc(x.title)}</b><br><span class="small soft">${st(x)}</span></span>${ic('chevron-right','s')}</button>`).join('')}</div>`:''}
+  ${mine.length?`<h2>What you asked for</h2><div class="card flush">${mine.map(x=>`<button class="dline" data-do="go" data-id="ask-${x.id}">${ic({wait:'clock',yes:'check-check',no:'x'}[x.status])}<span class="grow"><b>${esc(x.title)}</b><br><span class="small soft">${st(x)}</span></span>${ic('chevron-right','s')}</button>`).join('')}</div>${asked.length>5?`<button class="link" data-do="tab" data-id="you">See all ${asked.length}</button>`:''}`:''}
   ${['divya','ravi','asha'].includes(S.me)?`<button class="card row" data-do="go" data-id="wa">${ic('share-2')}<span class="grow"><b>A customer wrote on WhatsApp</b><br><span class="small soft">${S.wa?'See where the order change stands':'See how that message becomes work'}</span></span>${ic('chevron-right')}</button>`:''}
   <button class="link" data-do="go" data-id="sees">What ${isOwner()?'you can':'the owner can'} see about ${isOwner()?'your staff':'you'}</button></div>`;
 }
@@ -645,7 +655,7 @@ function draw(){
     return `<button data-do="root" data-id="${k}" class="${on?'on':''} ${j===2?'mid':''}" ${j===2?`data-hold aria-label="${n}${c?', '+c+' waiting':''}. Press and hold for ${name}${other2?', '+other2+' new there':''}"`:''}>${j===2?`<i>${ic(i)}<b></b></i>`:ic(i)}<span>${n}</span>${c?`<span class="dot">${c}</span>`:''}${j===2&&other2?'<u></u>':''}</button>`};
   const L=myLoc();set('loc',L?`<div class="locbar">${ic('map-pin','s')}<button class="grow" data-do="locgo">${per?'Location on for '+L.to.map(first).join(', ')+', '+left(L.until):'Your location is on'}</button><button data-do="locoff"><b>Stop</b></button></div>`:'');
   set('tabs',`<div class="brand">${face('devil','m')}Devil Circle</div>`+SIDES[per?'me':'work'].map(T).join('')+(S.flipped||!['work','mine'].includes(r)?'':`<div class="tip"><span>Press and hold for ${name}</span><button data-do="tipoff" aria-label="Got it">${ic('x','s')}</button></div>`));
-  const F=root?FABS[r]:null;set('fab',F?`<button data-do="${F[0]}" ${F[1]?`data-id="${F[1]}"`:''} aria-label="${F[2]}">${ic(F[3])}</button>`:'');
+  const F=root&&!(r==='work'&&tab==='today'&&wt!=='learn')?FABS[r]:null;set('fab',F?`<button data-do="${F[0]}" ${F[1]?`data-id="${F[1]}"`:''} aria-label="${F[2]}">${ic(F[3])}</button>`:'');
   const a=document.activeElement,fid=a&&a.id==='q'?a.selectionStart:null;
   const strips=[...view.querySelectorAll('.seg,.board,.stories,.rail')].map(e=>e.scrollLeft);
   if(set('view',v.html)&&!fresh)view.querySelectorAll('.seg,.board,.stories,.rail').forEach((e,i)=>e.scrollLeft=strips[i]||0);
@@ -656,6 +666,8 @@ function draw(){
   set('side',per?`<h2>Personal chats</h2>${palChats().map(chatLine).join('')}`:r==='chat'&&by(S.chats,id)?.srv&&by(S.chats,id).who.includes(S.me)?`<h2>${esc(srv(by(S.chats,id).srv).name)}</h2>${roomList(srv(by(S.chats,id).srv))}`:['chat','chats','work'].includes(r)?`<h2>Chats</h2>${myChats().map(chatLine).join('')}`:`<div class="list" style="padding-top:0"><h2 style="padding:0">Waiting for you</h2>${waits().slice(0,3).map(x=>askCard(x)).join('')||'<span class="soft">Nothing right now.</span>'}<h2 style="padding:0">Stuck</h2>${stuck().map(taskCard).join('')||'<span class="soft">Nothing is stuck.</span>'}</div>`);
   if(fresh)view.scrollTop=v.end?view.scrollHeight:0;else view.scrollTop=v.end&&atEnd?view.scrollHeight:y;
   const rail=view.querySelector('.rail'),at=rail?.querySelector('.on');if(fresh&&at)rail.scrollLeft=at.offsetLeft-rail.clientWidth/2+38;
+  // With very large text, only the button you are on keeps its word.
+  const B=document.body;B.classList.remove('tight');if([...document.querySelectorAll('#tabs button>span:not(.dot),#top h1 .cut')].some(e=>e.scrollWidth>e.clientWidth+1||e.scrollWidth>(e.closest('button')?.clientWidth||9e9)))B.classList.add('tight');
   lastRoute=key;save();
 }
 const size=s=>{s.style.height='46px';s.style.height=Math.min(120,s.scrollHeight+2)+'px'};
@@ -689,7 +701,7 @@ function form(k,pre={}){
    notice:()=>text('Notice','Each person will be asked to confirm they have read it')+to('notice'),thanks:()=>who('Who helped?',others)+text('What did they do?','Be specific'),
    poll:()=>line('ft','Question','What should we decide?')+line('o1','First choice','')+line('o2','Second choice','')+line('o3','Third choice, if any','')+to('post'),
    task:()=>line('ft','What needs doing?','For example, count the empty jars')+who('Who will do it?',STAFF),
-   ask:()=>line('ft','What do you need a yes for?','For example, buy 2 new weighing scales')+line('fm','Amount in rupees, if any','0','inputmode="numeric"')+`<label class="f">What kind?<select id="fk">${Object.entries(RULES).map(([i,r])=>`<option value="${i}" ${i==='other'?'selected':''}>${r.name}</option>`).join('')}</select></label>`+who('Who decides? Your company rules pick who can.',deciders('other',0,S.me))+`<label class="f">Why?<textarea id="fy" placeholder="One line is enough"></textarea></label>`};
+   ask:()=>line('ft','What do you need a yes for?','For example, buy 2 new weighing scales')+line('fm','Amount in rupees, if any','0','inputmode="decimal"')+`<label class="f">What kind?<select id="fk">${Object.entries(RULES).map(([i,r])=>`<option value="${i}" ${i==='other'?'selected':''}>${r.name}</option>`).join('')}</select></label>`+who('Who decides? Your company rules pick who can.',deciders('other',0,S.me))+`<label class="f">Why?<textarea id="fy" placeholder="One line is enough"></textarea></label>`};
   sheet(`<h2>${KINDS[k][0]}</h2>${F[k]()}<button class="btn go" style="width:100%" data-do="make" data-id="${k}">${{ask:'Send request',task:'Give task',thanks:'Say thanks',notice:'Send notice'}[k]||'Post'}</button>`);
   if(k==='photo')$('pick').click();
 }
@@ -699,7 +711,8 @@ function make(k){
   const base={id:nid('p'),by:S.me,t:Date.now(),text:t,likes:[],talk:[]};if(g('fs')&&g('fs')!=='hq')base.srv=g('fs');if(photo)base.pic=photo;
   if(k==='story')S.stories.unshift({id:base.id,by:S.me,t:base.t,text:t,pic:photo});
   else if(k==='task'){const id=addTask(t,w,S.src,S.srcChat);S.src=S.srcChat='';closeOver();toast(`Given to ${w===S.me?'you':first(w)}`);go('task-'+id);return}
-  else if(k==='ask'){const n=parseInt(g('fm').replace(/[^\d]/g,''),10)||0,kd=g('fk'),a={id:nid('a'),title:t,amount:n,from:S.me,who:w,t:Date.now(),status:'wait',facts:g('fy')?[['Why',g('fy')]]:[],checks:[]};
+  else if(k==='ask'){const n=g('fm')?rupees(g('fm')):0,kd=g('fk'),a={id:nid('a'),title:t,amount:n,from:S.me,who:w,t:Date.now(),status:'wait',facts:g('fy')?[['Why',g('fy')]]:[],checks:[]};
+    if(!(n>=0)){toast('Write the amount like 1500 or 1500.50');return}
     if(!deciders(kd,n,S.me).includes(w)){toast('That person cannot decide this');return}
     S.asks.unshift(a);log(`Asked ${first(w)} to approve "${t}"`,{ask:a.id});put(dm(S.me,w),{text:'Can you say yes to this?',ask:a.id});closeOver();toast(`Sent to ${first(w)}`);go('ask-'+a.id);return}
   else if(k==='poll'){const o=[g('o1'),g('o2'),g('o3')].filter(Boolean);if(o.length<2){toast('Add at least two choices');return}S.posts.unshift({...base,kind:'poll',opts:o.map(x=>[x,[]])})}
@@ -762,7 +775,7 @@ const A={
  ack(d){const p=by(S.posts,d.id);p.ack.push(S.me);log('Read the notice from '+first(p.by));draw()},
  remind(d){const p=by(S.posts,d.id),l=STAFF.filter(x=>x!==p.by&&!p.ack.includes(x));l.forEach(x=>put(dm(S.me,x),{text:'Please read the notice in the feed.'}));toast('Reminded '+l.map(first).join(' and '));draw()},
  lang:d=>{shown[d.id]=!shown[d.id];draw()},
- yes(d){const a=by(S.asks,d.id);if(isMoney(a)&&a.amount>10000&&mayDecide(a)){sheet(`<h2>Confirm it is you</h2><p><b>${rs(a.amount)}</b><br>${esc(a.title)}</p><button class="btn go" style="width:100%;margin-top:14px;min-height:58px" data-do="confirmyes" data-id="${a.id}">${ic('fingerprint')}Use fingerprint or PIN</button><p class="small soft" style="margin-top:10px">Sample only. The real app asks for your phone's own lock before a yes to money, so a message that looks like it is from you cannot move money.</p>`);return}decide(a,true)},
+ yes(d){const a=by(S.asks,d.id);if(a.bad&&!a.okwhy&&mayDecide(a)){sheet(`<h2>A check failed</h2><p>${esc(a.bad)}</p><label class="f" style="margin-top:12px">Why is a yes still right?<input id="yw" autocomplete="off"></label><button class="btn go" style="width:100%" data-do="yeswhy" data-id="${a.id}">Say yes with this reason</button>`);return}if(isMoney(a)&&a.amount>10000&&mayDecide(a)){sheet(`<h2>Confirm it is you</h2><p><b>${rs(a.amount)}</b><br>${esc(a.title)}</p><button class="btn go" style="width:100%;margin-top:14px;min-height:58px" data-do="confirmyes" data-id="${a.id}">${ic('fingerprint')}Use fingerprint or PIN</button><p class="small soft" style="margin-top:10px">Sample only. The real app asks for your phone's own lock before a yes to money, so a message that looks like it is from you cannot move money.</p>`);return}decide(a,true,a.okwhy)},
  no(d){sheet(`<h2>Why not?</h2><div class="row wrap" style="margin-bottom:12px">${['Too costly','Not now','Need more details'].map(x=>`<button class="btn q" data-do="why" data-id="${d.id}" data-to="${x}">${x}</button>`).join('')}</div><label class="f">Or write a reason<input id="fr" autocomplete="off"></label><button class="btn go" style="width:100%" data-do="why" data-id="${d.id}">Turn down</button>`)},
  why(d){const w=d.to||$('fr').value.trim();if(!w){toast('Give a short reason');return}decide(by(S.asks,d.id),false,w)},
  nudge(d){const t=by(S.tasks,d.id);put(dm(S.me,t.who),{text:'Can you look at this today?',task:t.id});log(`Nudged ${first(t.who)} about "${t.title}"`);toast(`Sent ${first(t.who)} a message`);draw()},
@@ -905,21 +918,27 @@ const A={
   const tell=p||(t.by&&t.by!==S.me?t.by:'');if(tell){put(dm(S.me,tell),{text:p?'I need you for this. Can you help?':`This is waiting for ${n}.`,task:t.id})}closeOver();toast(tell?`${first(tell)} knows`:'Marked as waiting',true);draw()},
  askfor(){sheet(`<h2>What do you need?</h2><div class="six">${NEEDS.map(([k,i,n])=>`<button data-do="need" data-id="${k}">${ic(i)}${n}</button>`).join('')}</div>`)},
  need(d){const k=d.id;if(k==='other')return form('ask');
-  const day=n=>{const x=new Date(at(n,12));return `${x.getFullYear()}-${String(x.getMonth()+1).padStart(2,'0')}-${String(x.getDate()).padStart(2,'0')}`},priv=['leave','adv'].includes(k),kind={money:'money',adv:'money',discount:'discount'}[k]||'other',w=deciders(kind,k==='adv'?99999:0,S.me)[0],a=away(w);
+  const day=iso,priv=['leave','adv'].includes(k),kind={money:'money',adv:'money',discount:'discount'}[k]||'other',w=deciders(kind,k==='adv'?99999:0,S.me)[0],a=away(w);
   const f=(id,l,x='')=>`<label class="f">${l}<input id="${id}" autocomplete="off" ${x}></label>`;
-  sheet(`<h2>${NEEDS.find(x=>x[0]===k)[2]}</h2>${k==='leave'?`<div class="pair">${f('n1','First day',`type="date" value="${day(1)}" min="${day(0)}"`)}${f('n2','Last day',`type="date" value="${day(1)}" min="${day(0)}"`)}</div>${f('nw','Reason, only if you want to')}`:k==='fix'?f('nt','What is broken?','placeholder="For example, sealing machine 2"'):`${k==='adv'?'':f('nt',k==='money'?'What do you want to buy?':'For which customer?')}${f('nm',k==='discount'?'Discount in percent':'How many rupees?','inputmode="numeric"')}`}
+  sheet(`<h2>${NEEDS.find(x=>x[0]===k)[2]}</h2>${k==='leave'?`<div class="pair">${f('n1','First day',`type="date" value="${day(1)}" `)}${f('n2','Last day',`type="date" value="${day(1)}" `)}</div>${f('nw','Reason, only if you want to')}`:k==='fix'?f('nt','What is broken?','placeholder="For example, sealing machine 2"'):`${k==='adv'?'':f('nt',k==='money'?'What do you want to buy?':'For which customer?')}${f('nm',k==='discount'?'Discount in percent':'How many rupees?','inputmode="decimal"')}<p id="nv" class="small soft" style="margin:-6px 0 12px" aria-live="polite"></p>`}
    <p class="small soft row" style="margin-bottom:12px">${ic(priv?'lock':'user','s')}<span>${priv?`Only ${[...new Set([w,'ravi'])].filter(p=>p!==S.me).map(first).join(' and ')||'you'} will read this.`:a?`${first(w)} is away. ${first(a.to)} answers.`:k==='money'||k==='adv'?'Your company rules pick who decides.':first(w)+' decides this.'}</span></p>
-   <button class="btn go" style="width:100%" data-do="needgo" data-id="${k}">Send</button>`)},
- needgo(d){const k=d.id,g=i=>($(i)?.value||'').trim(),n=parseInt(g('nm').replace(/[^\d]/g,''),10)||0,nice=v=>new Date(v+'T12:00').toLocaleDateString('en-IN',{day:'numeric',month:'long'});
-  if(k==='leave'){if(!g('n1')||!g('n2')||g('n2')<g('n1')){toast('The last day must be after the first');return}}else if(k!=='adv'&&!g('nt')){toast('Write what it is');return}else if(k!=='fix'&&!n){toast(k==='discount'?'How many percent?':'How many rupees?');return}
+   <div id="nf"></div><button class="btn go" style="width:100%" data-do="needgo" data-id="${k}">Send</button>`);if($('nm')&&k!=='discount')$('nm').oninput=()=>{const v=rupees($('nm').value);$('nv').textContent=!$('nm').value.trim()?'':v?inWords(v):'Write it like 1500 or 1500.50'}},
+ needgo(d){const k=d.id,g=i=>($(i)?.value||'').trim(),n=k==='discount'?(/^\d{1,3}(\.\d)?%?$/.test(g('nm'))?parseFloat(g('nm')):0):$('nm')?rupees(g('nm')):0,nice=v=>new Date(v+'T12:00').toLocaleDateString('en-IN',{day:'numeric',month:'long'});
+  if(k==='leave'){if(!g('n1')||!g('n2')||g('n2')<g('n1')){toast('The last day must be after the first');return}if(g('n1')<iso(0)&&!d.past){$('nf').innerHTML=`<p><b>These days have passed.</b> Is it sick leave you already took?</p><div class="pair" style="margin:10px 0"><button class="btn go" data-do="needgo" data-id="leave" data-past="1">Yes, send it</button><button class="btn" data-do="need" data-id="leave">Change the days</button></div>`;return}}if(!['leave','adv'].includes(k)&&!g('nt')){toast('Write what it is');return}
+  if(k==='discount'&&!(n>0&&n<=100)){toast('Write a percentage from 1 to 100');return}if($('nm')&&k!=='discount'&&!(n>0)){toast('Write the amount like 1500 or 1500.50');return}
   const T={leave:()=>`Leave, ${nice(g('n1'))}${g('n2')!==g('n1')?' to '+nice(g('n2')):''}`,money:()=>'Buy '+g('nt'),fix:()=>'Repair: '+g('nt'),adv:()=>'Salary advance',discount:()=>`${n}% discount for ${g('nt')}`}[k]();
   const off=k==='leave'?S.asks.filter(a=>a.status==='yes'&&a.n1&&a.n1<=g('n2')&&a.n2>=g('n1')).map(a=>first(a.from)):[];
-  const x=askSend({money:'money',adv:'money',discount:'discount'}[k]||'other',T,['money','adv'].includes(k)?n:0,k==='leave'?[...(g('nw')?[['Reason',g('nw')]]:[]),['Also away then',off.join(', ')||'Nobody']]:[],['leave','adv'].includes(k),k==='adv'?'ravi':'');
-  if(k==='leave')Object.assign(x,{n1:g('n1'),n2:g('n2')});closeOver();toast(`Sent to ${first(x.who)}${x.for?', who answers for '+first(x.for):''}`);draw()},
- awayf(){const ok=STAFF.filter(p=>p!==S.me&&['owner','manager'].includes(level(p)));sheet(`<h2>I'll be away</h2><label class="f">Until<select id="au"><option value="${at(0,23)}">The end of today</option><option value="${at(1,23)}">The end of tomorrow</option><option value="${at(3,23)}">Three days</option><option value="${at(7,23)}">One week</option></select></label><label class="f">Who answers for you?<select id="aw">${ok.map(p=>`<option value="${p}">${esc(P(p).name)}</option>`).join('')}</select></label><p class="small soft" style="margin-bottom:12px">They answer within the company rules. Larger payments and private requests wait for you. It ends by itself.</p><button class="btn go" style="width:100%" data-do="awaygo">Start</button>`)},
- awaygo(){keep();const to=$('aw').value,until=Number($('au').value);S.away[S.me]={to,until};let n=0,k=0;for(const a of waits()){if(!a.priv&&a.from!==to&&deciders(a.kind||(a.app==='tally'?'money':a.app==='zohocrm'?'discount':a.app==='instagram'?'public':'other'),a.amount,a.from).includes(to)){a.for=S.me;a.who=to;n++}else k++}
-  log(`Is away until ${whenBy(until)}. ${first(to)} answers.`);closeOver();toast(`${n?`${n} went to ${first(to)}. `:''}${k?`${k} wait${k===1?'s':''} for you.`:''}`||first(to)+' answers for you',true);draw()},
- back2(){delete S.away[S.me];for(const a of S.asks)if(a.for===S.me&&a.status==='wait'){a.who=S.me;delete a.for}toast('Welcome back');draw()},
+  pend={k,kind:{money:'money',adv:'money',discount:'discount'}[k]||'other',T,n:['money','adv'].includes(k)?n:0,priv:['leave','adv'].includes(k),want:k==='adv'?'ravi':'',facts:k==='leave'?[...(g('nw')?[['Reason',g('nw')]]:[]),['Also away then',off.join(', ')||'Nobody']]:[],n1:g('n1'),n2:g('n2')};
+  const can=deciders(pend.kind,pend.n,S.me),w=pend.want||can[0],v=away(w);
+  if(v&&(pend.priv||!can.includes(v.to))){sheet(`<h2>${first(w)} is away until ${whenBy(v.until)}</h2><p style="margin-bottom:12px">Nobody else may ${pend.priv?'read this':pend.n?`approve ${rs(pend.n)}`:'decide this'}.</p><button class="pickrow" data-do="sendit">${ic('clock')}<b>It can wait</b></button>${k==='money'?`<button class="pickrow" data-do="need" data-id="money">${ic('wallet')}<b>Ask for a smaller amount</b></button>`:''}<button class="pickrow" data-do="sendit" data-id="now">${ic('zap')}<span><b>It cannot wait</b><br><span class="small soft">${first(w)} gets one alert now</span></span></button>`);return}
+  A.sendit({})},
+ sendit(d){const p=pend;if(!p)return;pend=null;const x=askSend(p.kind,p.T,p.n,p.facts,p.priv,p.want);if(p.k==='leave')Object.assign(x,{n1:p.n1,n2:p.n2});if(d.id==='now')x.now=1;closeOver();toast(`Sent to ${first(x.who)}${x.for?', who answers for '+first(x.for):''}`);draw()},
+ awayf(){const L=leads(),mine=S.tasks.filter(t=>t.who===S.me&&t.st!=='done').length,n=p=>waits().filter(a=>!a.priv&&a.from!==p&&deciders(kindOf(a),a.amount,a.from).includes(p)).length,ok=STAFF.filter(p=>p!==S.me&&(!L||['owner','manager'].includes(level(p)))).sort((a,b)=>L?n(b)-n(a):0),top=deciders('money',1e9,'');
+  sheet(`<h2>I'll be away</h2><label class="f">Until<select id="au"><option value="${at(0,23)}">The end of today</option><option value="${at(1,23)}">The end of tomorrow</option><option value="${at(3,23)}">Three days</option><option value="${at(7,23)}">One week</option></select></label><label class="f">${L?'Who answers for you?':'Who takes your tasks?'}<select id="aw">${ok.map(p=>`<option value="${p}">${esc(P(p).name)}</option>`).join('')}</select></label><p id="an" class="soft" style="margin-bottom:12px" aria-live="polite"></p>${L&&top.length===1&&top[0]===S.me?`<p class="small soft row" style="margin-bottom:12px">${ic('triangle-alert','s')}<span>Nobody else may approve payments above ${rs(RULES.money.bands[0][0])}. Those wait for you.</span></p>`:''}<button class="btn go" style="width:100%" data-do="awaygo">Start</button>`);
+  const say=()=>{const p=$('aw').value,w=waits().length,c=n(p);$('an').textContent=L?w?`${first(p)} can answer ${c} of the ${w} waiting now. ${w-c?`${w-c} wait until you're back.`:''}`:'Nothing is waiting for you now. It ends by itself.':mine?`${first(p)} is asked to take ${mine===1?'your task':`your ${mine} tasks`}. They come back to you after.`:'You have no open tasks now.'};$('aw').onchange=say;say()},
+ awaygo(){keep();const L=leads(),to=$('aw').value,until=Number($('au').value);S.away[S.me]={to,until};let n=0;if(L){for(const a of waits())if(!a.priv&&a.from!==to&&deciders(kindOf(a),a.amount,a.from).includes(to)){a.for=S.me;a.who=to;n++}}else for(const t of S.tasks)if(t.who===S.me&&t.st!=='done'){Object.assign(t,{was:S.me,by:S.me,who:to,nw:1});delete t.due;n++}
+  log(`Is away until ${whenBy(until)}. ${first(to)} ${L?'answers':'has the tasks'}.`);closeOver();toast(n?`${n} went to ${first(to)}`:'You are marked as away',true);draw()},
+ back2(){delete S.away[S.me];for(const a of S.asks)if(a.for===S.me&&a.status==='wait'){a.who=S.me;delete a.for}for(const t of S.tasks)if(t.was===S.me&&t.st!=='done'){t.who=S.me;delete t.was;delete t.nw}toast('Welcome back');draw()},
  line(d){const ask=d.to==='ask',x=by(ask?S.asks:S.tasks,d.id);if(!x)return;const mine=ask&&mayDecide(x);
   sheet(`<h2>${esc(x.title)}</h2><p class="soft" style="margin-bottom:12px">${ask?`${x.amount?rs(x.amount)+', ':''}${first(x.from)} asked ${x.who===S.me?'you':first(x.who)} ${ago(x.t)} ago`:esc(promiseLine(x))+(x.who===S.me?'':', with '+first(x.who))}</p>
    ${mine?`<button class="pickrow" data-do="yes" data-id="${x.id}">${ic('check')}<b>Yes</b></button><button class="pickrow" data-do="no" data-id="${x.id}">${ic('x')}<b>No</b></button>`:ask?`<button class="pickrow" data-do="lineask" data-id="${x.id}">${ic('bell-ring')}<b>${x.who===S.me?'Open it':'Ask '+first(x.who)+' to answer'}</b></button>`:`<button class="pickrow" data-do="lineend" data-id="${x.id}">${ic('check')}<b>It is solved</b></button><button class="pickrow" data-do="pass" data-id="${x.id}">${ic('user')}<b>Give it to someone</b></button>`}
@@ -932,7 +951,8 @@ const A={
   const ask=a||(()=>{const x={id:nid('a'),title:'15% discount for Nizam Caterers',amount:0,from:'divya',who:'ravi',kind:'discount',t:Date.now(),status:'wait',facts:[['Order','40 boxes']],checks:[]};S.asks.unshift(x);return x})();S.wa={task:t,ask:ask.id};toast('Both have been asked');draw()},
  waover(){S.wa=null;draw()},
  async wacopy(){try{await navigator.clipboard.writeText($('warep').textContent);toast('Copied')}catch{toast('Could not copy here')}},
- confirmyes(d){closeOver();decide(by(S.asks,d.id),true)},
+ yeswhy(d){const w=$('yw').value.trim();if(!w){toast('Write one line');return}by(S.asks,d.id).okwhy=w;A.yes(d)},
+ confirmyes(d){closeOver();const a=by(S.asks,d.id);decide(a,true,a.okwhy)},
  async mic(d){try{await speech.start()}catch{toast('Speaking is not available here')}}
 };
 document.addEventListener('click',ev=>{const b=ev.target.closest('[data-do]');if(b&&!b.disabled)A[b.dataset.do]?.(b.dataset,ev)});

@@ -288,7 +288,7 @@ function seed(){
    {id:'a2',title:'Publish the Sankranti post',from:'divya',who:'asha',t:ago(140),app:'instagram',status:'wait',chat:'launch',pic:'kites',
     facts:[['Goes to','Instagram'],['Caption','Sankranti sweets need good jaggery. Tell us your family recipe.']],checks:['Caption is under the length limit','Picture size is right'],next:'It goes on Instagram once, at the time Asha picks.'},
    {id:'a5',title:'Travel claim, Hyderabad trip',amount:2150,from:'suresh',who:'imran',t:ago(400),app:'tally',status:'wait',chat:'accounts',
-    facts:[['Bus','₹1,300'],['Food','₹850']],checks:['Both receipts are attached'],next:'It is added to this month\'s salary run.'}],
+    facts:[['Bus','₹1,300'],['Food','₹850']],checks:['The bus ticket is attached'],bad:'The food bill of ₹850 has no receipt',next:'It is added to this month\'s salary run.'}],
   tasks:[
    {id:'t1',title:'Call Nizam Caterers about their enquiry',who:'divya',st:'todo',t:ago(1560),stuck:'No one has called for 26 hours',app:'zohocrm',chat:''},
    {id:'t2',title:'Book pickup for order 4471',who:'suresh',st:'doing',t:ago(300),stuck:'The courier did not confirm',app:'shiprocket',chat:'packing'},
