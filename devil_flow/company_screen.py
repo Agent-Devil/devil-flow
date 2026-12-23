@@ -12,6 +12,7 @@ who is stuck or who told us what. The rules for that are in discovery/; this fil
 """
 from __future__ import annotations
 
+from . import design_screen
 from .discovery.handover import Handover
 from .discovery.report import _num
 from .discovery.service import NotAllowed, Viewer
@@ -38,6 +39,9 @@ def data(session) -> dict | None:
     if not h.discovery._get("company"):
         return None
     now = h.progress(viewer)
+    for p in now["picked"]:
+        if p["stage"] == "approval":
+            p["waits_for"] = design_screen.approvers(h.company(), h.desk.get(h.tenant, p["proposal_id"]))
     shown = _shown(h)
     out = {"team": kind == "team", "interviews": now["interviews"], "picked": now["picked"], "shown": shown,
            "up_to_date": now["problems"]["up_to_date"], "problems": []}

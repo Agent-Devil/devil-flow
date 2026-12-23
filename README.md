@@ -51,7 +51,9 @@ finished. They approve or reject, finish a task, get a stuck step moving and sen
 then paste the key it prints.
 
 **Setting up a client:** on the same screen, Devil.ai's engineer sees who is interviewed, makes the problem list, reads it and
-shows it to the owner, who picks what to fix ([devil_flow/company_screen.py](devil_flow/company_screen.py)). To try it with a
+shows it to the owner, who picks what to fix ([devil_flow/company_screen.py](devil_flow/company_screen.py)). When the design
+is done, a person on the company's list of approvers reads it there and lets it go live
+([devil_flow/design_screen.py](devil_flow/design_screen.py)). To try it with a
 made-up company and no AI: `python examples/company_demo.py`.
 
 **Ways in:** a "door" lets a client's website or staff start one named flow and nothing else, with limits

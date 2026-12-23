@@ -2,11 +2,12 @@
 
     python examples/company_demo.py [port]
 
-Eight people of a made-up lamp company were interviewed by a stand-in for the AI. Prints two access keys:
+Eight people of a made-up lamp company were interviewed by a stand-in for the AI. Prints an access key for each person:
 
   1. dev (Devil.ai's engineer) makes the problem list, reads it and shows it to the owner;
   2. nandini (the owner) picks "Logging new leads";
-  3. dev answers the questions that staff could not, and the design comes back ready for approval.
+  3. dev answers the questions that staff could not, and the design comes back;
+  4. farhan (on the company's list of approvers) reads it and lets it go live.
 
 The clock runs 60 times too fast, so that waiting ten minutes for a last word takes ten seconds. The stand-in can only
 design a flow for "Logging new leads"; any other pick ends up under "Held up".
@@ -98,7 +99,8 @@ def build(folder: str, world: PracticeServer) -> tuple[Engine, dict[str, str]]:
     profile["config"]["crm"] = config["crm"]
     Handover(engine, TENANT).set_up(profile)
     users = Users(engine)
-    return engine, {"dev": users.add(TENANT, "dev", "engineer"), "nandini": users.add(TENANT, "nandini", "owner")}
+    return engine, {"dev": users.add(TENANT, "dev", "engineer"), "nandini": users.add(TENANT, "nandini", "owner"),
+                    "farhan": users.add(TENANT, "farhan", "manager")}
 
 
 def work(engine: Engine) -> None:
@@ -115,7 +117,7 @@ if __name__ == "__main__":
         engine, keys = build(folder, world)
         worker = Engine(engine.store, engine.registry, clock=engine.clock, worker_id="demo-worker")
         threading.Thread(target=work, args=(worker,), daemon=True).start()
-        print(f"\nOpen http://127.0.0.1:{port}/app in two windows, one with each key (made-up company, no AI):\n")
+        print(f"\nOpen http://127.0.0.1:{port}/app in a window for each key (made-up company, no AI):\n")
         for who, key in keys.items():
             print(f"  {who:<10}{key}")
         print("\nPress Ctrl+C to stop.\n", flush=True)
