@@ -52,7 +52,7 @@
       "flow": {
         "id": "backup_check",
         "name": "Morning backup check",
-        "case_key": "=trigger.date",
+        "case_key": "=trigger.window",
         "settings": {
           "min_size_gb": 40
         },
@@ -82,8 +82,8 @@
             "name": "Imran looks into it",
             "params": {
               "assignee": "imran",
-              "title": "Backup problem on {{ trigger.date }}",
-              "instructions": "Finished: {{ coalesce(read.json.finished, 'no answer') }}, size: {{ coalesce(read.json.size_gb, 'unknown') }} GB, age: {{ coalesce(read.json.age_hours, 'unknown') }} hours."
+              "title": "Last night's backup has a problem",
+              "instructions": "Finished: {{ coalesce(read.json.finished, 'no answer') }}, size: {{ coalesce(read.json.size_gb, 'unknown') }} GB, age: {{ coalesce(read.json.age_hours, 'unknown') }} hours. Checked for {{ trigger.since }} to {{ trigger.until }} (UTC)."
             },
             "join": "all"
           }
@@ -103,9 +103,19 @@
       },
       "trigger_fields": [
         {
-          "name": "date",
+          "name": "window",
           "meaning": "The day being checked",
-          "example": "2026-12-22"
+          "example": "2026-12-22T01:30Z"
+        },
+        {
+          "name": "since",
+          "meaning": "When that day starts",
+          "example": "2026-12-22T01:30Z"
+        },
+        {
+          "name": "until",
+          "meaning": "When that day ends",
+          "example": "2026-12-23T01:30Z"
         }
       ],
       "person_enters": [
@@ -120,7 +130,7 @@
         "A backup under 40 GB counts as too small."
       ],
       "could_not_do": [
-        "Something has to start this check every morning; the flow does not set its own clock."
+        "The check does not start by itself. Our engineer sets a timer for it: once a day, at 7 in the morning."
       ]
     }
   ]
