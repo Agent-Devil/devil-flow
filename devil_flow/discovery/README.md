@@ -53,7 +53,7 @@ replaces the two functions marked VOICE in `call_page.py`.
 
 ## From the last interview to a running flow
 
-`handover.py` moves the work along, once our team has turned it on for a client with `Handover.set_up(company profile)`:
+`handover.py` moves the work along, once our team has turned it on with `python -m devil_flow client on kaveri`:
 
 1. An interview ends, and its record is written.
 2. **Our team** reads the records, then asks for the map and the problem list on the screen (`ask_for_list`). The
@@ -62,6 +62,17 @@ replaces the two functions marked VOICE in `call_page.py`.
 4. The Architect's questions go to staff through the wingman, and the answers go back, for as many rounds as it takes. What
    staff can't answer waits for our team (`Wingman.answer_for`).
 5. **A person on the company's list** approves the draft (`ArchitectDesk.approve`), and the flow can run.
+
+**The company profile.** The Architect needs one before it can start. Most of it comes out of the interviews
+(`profile.py`, no AI): who does what, which tools are in use, and how each piece of work is done today. Our team adds who
+approves, where people get their messages, and how each system is connected.
+
+```
+python -m devil_flow client draft-profile kaveri --file kaveri.json    # writes the draft and lists what is missing
+python -m devil_flow client set-profile kaveri --file kaveri.json      # checks it, then the Architect uses it
+```
+
+Drafting again after more interviews keeps what our team typed.
 
 `Handover.progress(viewer)` shows where everything stands. A step that fails is tried four times, then waits for our team
 (`try_again`). The worker does all this by itself, but only on a server with an `ANTHROPIC_API_KEY`, and each step costs
