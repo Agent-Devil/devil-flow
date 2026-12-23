@@ -375,6 +375,7 @@ function listCard(co) {
     if (!fresh || co.new_records) list.push({label: again ? 'Make the list again' : 'Make the problem list', go: !fresh, fields: [], help: again ? 'The owner will not see the new list until you have read it.' : 'It uses every interview written up so far. The owner sees nothing until you have read it.', send: post('make_list', {}), done: 'Started. It takes a few minutes.'});
   }
   if (co.shown) c.append(el('p', 'The owner can see the list.', 'soft'));
+  if (co.ready && !co.profile) c.append(el('p', 'The company profile is not filled in yet. The owner can pick a problem, but the design waits for the profile.', co.picked.length ? 'bad' : 'soft'));
   if (list.length) actions(c, list);
   return c;
 }

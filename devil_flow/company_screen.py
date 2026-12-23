@@ -50,7 +50,7 @@ def data(session) -> dict | None:
     if kind == "owner":
         out["people"] = h.booking.overview(viewer)
         return out
-    return {**out, "ready": bool(h.discovery._get("handover")), "making": h.list_wanted(), "new_records": now["map"]["new_records"],
+    return {**out, "ready": bool(h.discovery._get("handover")), "profile": now["profile"], "making": h.list_wanted(), "new_records": now["map"]["new_records"],
             "version": h.discovery._version("problems"), "people": _people(h, viewer), "care": _care(h, viewer, now),
             "stuck": [{**s, "what": _job(s["job"], now["picked"])} for s in now["stuck"]]}
 
