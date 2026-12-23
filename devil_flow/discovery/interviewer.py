@@ -1,19 +1,22 @@
 """Agent 1, the Interviewer: one conversation with one person, then one record in a fixed shape.
 
-The AI chooses the questions. Code does the rest: sends the opening promise word for word, strips secrets before
-anything is stored or sent, refuses unsafe questions, ends on time, and removes numbers and quotes that the person
-never said from the record.
+The AI chooses the questions of the main talk. When it is over, code asks a few set questions about the person's tools, where
+the data sits, what is connected and what it costs (tech.py), so these are never forgotten. Code also sends the opening
+promise word for word, strips secrets before anything is stored or sent, refuses unsafe questions, ends on time, and removes
+numbers and quotes that the person never said from the record.
 """
 from __future__ import annotations
 
 import re
 from typing import Any
 
+from .. import tech
 from . import prompts
 from .guard import clean, numbers_said, remove_secrets
 from .llm import Model
-from .schema import RECORD
+from .schema import RECORD, STRS, _list, _obj
 
+TECH_HEARD = _obj(named=STRS, answered=_list({"type": "string", "enum": ["data", "connections", "costs"]}))
 STOP_WORDS = {"stop", "quit", "end", "/stop"}
 SAFE_QUESTION = "Could you tell me a bit more about how that step works, without sharing any passwords or codes?"
 _ASKS_FOR_SECRET = re.compile(
@@ -24,6 +27,10 @@ _NEGATED = re.compile(r"\b(don't|do not|never|please avoid|without|no need to)\b
 
 class InterviewClosed(Exception):
     """The interview has ended; no more messages are taken."""
+
+
+def _unmarked(text: str) -> str:
+    return text.replace(prompts.END, "").replace(prompts.STOP, "")
 
 
 def message_problems(text: str) -> list[str]:
@@ -69,7 +76,7 @@ class Interview:
             "nominated_by": c["nominated_by"], "name": p["name"], "role": p["role"], "department": p["department"],
             "reports_to": p["reports_to"], "language": p.get("language", "English"),
             "minutes": self.setup.get("minutes", 40), "known_map": self.setup.get("known_map") or "",
-            "open_gaps": "\n".join(f"- {g}" for g in self.setup.get("open_gaps") or []), "end": prompts.END,
+            "open_gaps": "\n".join(f"- {g}" for g in self.setup.get("open_gaps") or []),
         }
         return re.sub(r"\{(\w+)\}", lambda m: str(values[m.group(1)]), prompts.INTERVIEWER)
 
@@ -91,15 +98,18 @@ class Interview:
         """Take the person's message, return the Interviewer's next one. Nothing is saved if the AI call fails."""
         if not self.open:
             raise InterviewClosed("this interview is not open")
-        text = remove_secrets(text.replace(prompts.END, "")).strip()
+        text = remove_secrets(_unmarked(text)).strip()
         if not text:
             return self.messages[-1]["content"]
         said = {"role": "user", "content": text}
         if text.lower().strip(" .!") in STOP_WORDS:
             bye = "Of course, we'll stop here. Thank you for your time. The map is reviewed before anything changes."
             self.messages.extend([said, {"role": "assistant", "content": bye}])
-            self._close("person")
+            # stopping during the last questions does not undo a main talk that was finished
+            self._close(self.state.get("main_ended_by") or "person")
             return bye
+        if self.state.get("to_ask"):
+            return self._next_set_question(said)
         turns = sum(m["role"] == "user" for m in self.messages) + 1
         limit = self.setup.get("max_answers", 50)
         note = None
@@ -109,21 +119,43 @@ class Interview:
             note = "Time is nearly over. Finish this step, then close."
         history = self._for_model() + [said]
         answer = self.model.chat(self._system(), history, note)
-        wrong = message_problems(answer.replace(prompts.END, ""))
+        wrong = message_problems(_unmarked(answer))
         if wrong:
             again = " ".join(filter(None, [note, "Your draft was not sent: " + "; ".join(wrong) + ". Write it again."]))
             answer = self.model.chat(self._system(), history, again)
-            still = message_problems(answer.replace(prompts.END, ""))
+            still = message_problems(_unmarked(answer))
             if still:
                 self.state["warnings"].append(f"message {len(self.messages) + 1}: {'; '.join(still)}")
                 if any("never allowed" in s or "empty" in s for s in still):
                     answer = SAFE_QUESTION
-        ended = prompts.END in answer
-        answer = answer.replace(prompts.END, "").strip()
+        stopped, ended = prompts.STOP in answer, prompts.END in answer
+        answer = _unmarked(answer).strip()
+        if (ended or turns >= limit) and not stopped:
+            if "?" in answer:  # it would run into the first set question and never be answered
+                answer = "Thank you, that covers your work."
+            heard = self.model.ask("tech_heard", prompts.TECH_HEARD, {"chat": self._chat([said])}, TECH_HEARD)
+            answer = f"{answer}\n\n{tech.intro(heard['named'])}".strip()
+            self.state["main_ended_by"] = "interviewer" if ended else "limit"
+            self.state["to_ask"] = [t for t in tech.TOPICS if t not in heard["answered"]]
+            self.state["tech_asked"] = list(heard["answered"])
         self.messages.extend([said, {"role": "assistant", "content": answer}])
-        if ended or turns >= limit:
-            self._close("interviewer" if ended else "limit")
+        if stopped:
+            self._close("person")
         return answer
+
+    def _next_set_question(self, said: dict) -> str:
+        """The person has answered the first topic in ``to_ask``: ask the next one, or say goodbye."""
+        self.state["tech_asked"].append(self.state["to_ask"].pop(0))
+        left = self.state["to_ask"]
+        answer = tech.ASK_STAFF[left[0]] if left else prompts.GOODBYE
+        self.messages.extend([said, {"role": "assistant", "content": answer}])
+        if not left:
+            self._close(self.state["main_ended_by"])
+        return answer
+
+    def _chat(self, more: list[dict] = ()) -> list[dict]:
+        return [{"from": "person" if m["role"] == "user" else "interviewer", "text": m["content"]}
+                for m in [*self.messages, *more]]
 
     def _close(self, by: str) -> None:
         self.state["status"] = "closed"
@@ -134,9 +166,7 @@ class Interview:
         if self.state["status"] != "closed":
             raise InterviewClosed("finish the interview before writing its record")
         p = self.setup["person"]
-        payload = {"person": {k: p[k] for k in ("role", "department", "reports_to")},
-                   "chat": [{"from": "person" if m["role"] == "user" else "interviewer", "text": m["content"]}
-                            for m in self.messages]}
+        payload = {"person": {k: p[k] for k in ("role", "department", "reports_to")}, "chat": self._chat()}
         record = self.model.ask("record", prompts.RECORDER, payload, RECORD)
         record = check_record(record, self.messages)
         # facts code already knows are not left to the AI
@@ -144,6 +174,7 @@ class Interview:
             record["status"] = "stopped_by_interviewee"
         elif self.state["ended_by"] == "limit" and record["status"] == "complete":
             record["status"] = "partial"
+        record["tech_asked"] = self.state.get("tech_asked", [])
         return record
 
 
@@ -175,6 +206,9 @@ def check_record(record: dict, messages: list[dict]) -> dict:
             check(s["goes_wrong"], "out_of", f"how often it goes wrong (out of), {where}")
             check(s["goes_wrong"]["fix_time"], "amount", f"time to fix, {where}")
             check(s["money_lost"], "amount_inr", f"money lost, {where}")
+
+    for t in record["tech"]:
+        check(t["cost"], "amount", f"what {t['name']} costs")
 
     def flat(t: str) -> str:
         return re.sub(r"\s+", " ", t).strip().lower()

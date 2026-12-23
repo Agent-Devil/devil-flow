@@ -1,11 +1,24 @@
 # The Architect
 
+The Architect works out what to build, how and why. It knows how to build, not any one field of work: it fetches
+information, reasons about the job, says what is missing or may go wrong, designs, and builds the flow.
+
+| Part | File |
+| --- | --- |
+| The agent: who it is and its one job | [AGENT.md](../devil_flow/agents/architect/AGENT.md) |
+| Its protocol: the rules it works by | [RULES.md](../devil_flow/agents/architect/RULES.md) |
+| The skill it always has: how flows are written | [building-flows](../devil_flow/skills/building-flows/SKILL.md) |
+| Field skills it reads when a job needs one | [skills](../devil_flow/skills) |
+
+The full list of design rules is the [rulebook](rulebook.md). How agents are made: [agents](../devil_flow/agents/README.md).
+
 A person describes a job in plain words. The Architect answers in one of three ways:
 
 - **Questions**, when something is unclear. It will not design until five things are known: the exact output, the
-  volume, how you will know it worked, the tools in use, and whether original files are available.
+  volume, how you will know it worked, the tools in use, and whether original files are available. Before that, code asks
+  about the company's tech if nobody has: tools, where the data is kept, what is connected and what it costs.
 - **"This can't be built yet"**, naming the missing step or connection and what to do until then.
-- **A draft flow**, made only from step types that exist and systems the company has connected.
+- **A draft flow**, with the plan, the reason for it and what may cause a problem, made only from step types that exist and systems the company has connected.
 
 It writes no code, and nothing goes live until a named person approves.
 
@@ -40,15 +53,17 @@ instead; the model that answered is saved with the draft.
 
 ## How a draft is made
 
-1. **Ask.** Code turns a draft into questions if the brief has a blank. Each brief answer needs the person's own
+1. **Fetch.** It gets the job, the company profile and the tech list. It also sees the names of the field skills and of the
+   company's own documents, and can read any of them before it designs. Reading costs one more call to Claude.
+2. **Ask.** Code turns a draft into questions if the brief has a blank. Each brief answer needs the person's own
    words as a quote, and code checks that the quote is really theirs.
-2. **Draft.** One call to Claude. It gets the step library as it is now, so new step types appear without a change here.
-3. **Check.** The engine's validator, then the design checks below.
-4. **Practise.** The draft is played on an example in a throwaway database that reaches no real system: once with every
-   approval given, once with every approval refused.
-5. **Repair.** Problems go back to Claude, at most twice. A draft that still fails is shown as failed and cannot be
+3. **Draft.** One call to Claude. It gets the step library as it is now, so new step types appear without a change here.
+4. **Check.** The engine's validator, then the design checks below.
+5. **Practise.** The draft is played on an example in a throwaway database that reaches no real system: with every
+   approval given, with every approval refused, and once for each lookup finding nothing.
+6. **Repair.** Problems go back to Claude, at most twice. A draft that still fails is shown as failed and cannot be
    approved.
-6. **Approve.** Someone on `go_live_approvers`, other than the person who asked, approves the exact draft they saw. All
+7. **Approve.** Someone on `go_live_approvers`, other than the person who asked, approves the exact draft they saw. All
    checks run again, and it is refused if a system is not connected. It goes live as that client's own private flow, which
    no other client can see or run, and never replaces a flow that is already live.
 
@@ -58,13 +73,17 @@ instead; the model that answered is saved with the draft.
 - Any way to reach a public action, a payment or a message to an outsider without crossing an approval.
 - An approval that does not show the approver everything the action will use.
 - Reading a trigger field, setting or step output that does not exist (the engine would silently give an empty value).
+- A refused approval that nobody is told about.
+- A message, task or write that would go out with a hole in it when a lookup finds nothing. (An error from the system,
+  such as "404", already stops the case and calls a person. An empty "OK" does not, so the practice run looks for it.)
 - Placeholders such as TODO, and flows without a rule for repeated triggers.
 
 ## The company profile
 
 [examples/architect/company.json](../examples/architect/company.json) is a full example; the fields are explained in
 [company.py](../devil_flow/architect/company.py). Each connected action says what it does, which step type performs it,
-and whether it needs approval first (yes, unless the profile says otherwise). Claude sees people's ids and roles, never
+and whether it needs approval first (yes, unless the profile says otherwise). `tech` lists what the company uses, connected
+here or not ([tech.py](../devil_flow/tech.py)); `documents` holds texts the Architect may read, such as a returns policy. Claude sees people's ids and roles, never
 their phone numbers, and never system addresses, config values or secrets. Phone numbers, account numbers,
 email addresses, stored secrets and the names in the company profile are swapped for stand-ins in the job and answers
 before the call, and put back in the reply. Other names and private facts written in ordinary sentences are not found.
@@ -79,10 +98,17 @@ p = desk.revise("kaveri", p["proposal_id"], "Tell Ravi as well", company, by="fa
 desk.approve("kaveri", p["proposal_id"], p["fingerprint"], company, by="farhan")
 ```
 
-`job_from_brief()` turns the Diagnoser's `architect_brief/1` into a job. Points where staff disagreed are asked first.
+`job_from_brief()` turns the Diagnoser's `architect_brief/1` into a job. Pass the brief's `tech` along with it:
+`desk.ask(..., settle_first=settle, tech=brief["tech"])`. Points where staff disagreed, and gaps in the tech list, are asked
+first.
 
 ## Limits
 
+- It builds flows from steps that exist. When a job needs a new step or connection, it names it; a person still has to write
+  that code.
+- It reads field skills and the company's documents. It cannot search the web or look inside a client's systems.
+- Questions and risks are shown on the draft page. Nothing sends them to a phone yet.
+- Answers about tech are kept with the proposal. Put them in the company profile, or the next job asks again.
 - The desk trusts the name it is given. Checking who is signed in is the app's job.
 - It drafts new flows only; it cannot change one that is already live.
 - A practice run plays one example, so some branches may not run. The approver is told which steps did not.

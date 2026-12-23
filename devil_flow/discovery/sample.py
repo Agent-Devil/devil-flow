@@ -9,7 +9,7 @@ who has to leave early, and jobs nobody can put a number on.
 """
 from __future__ import annotations
 
-from .schema import blank_step
+from .schema import blank_step, tool
 
 COMPANY = {"name": "Kaveri Home", "industry": "lamps, made and sold online", "employee_count": 48, "city": "Bengaluru",
            "nominated_by": "Nandini Hegde, the owner"}
@@ -252,6 +252,41 @@ PEOPLE = [
         YES, DONE),
 ]
 
+# ------------------------------------------------------------------ the last questions, about tools
+
+NOT_SOFTWARE = {"Phone", "Paper register", "Hand tools"}
+
+
+def _cost(amount, per):
+    return {"amount": amount, "per": per}
+
+
+# what each person says to the four set questions: other tools, where the data is, what is connected, what it costs
+_MOST = [("No, that's all of them.", []), ("In the sheets and apps I told you about.", []),
+         ("Not that I know of.", []), ("I don't know what we pay. The owner would.", [])]
+TOOL_TALK = {
+    "divya": [
+        ("There is also Shopify for the website, and the dashboard is in Metabase.",
+         [tool("Shopify", used_for="the website shop"), tool("Metabase", used_for="the dashboard")]),
+        ("Orders and stock are in a Postgres database on AWS.",
+         [tool("AWS", "cloud", used_for="database", holds=["orders", "stock"])]),
+        ("Metabase reads the database by itself. Shopify has an API, but nobody has connected it.",
+         [tool("AWS", "cloud", connects_to=["Metabase"], connects_by="Metabase reads the database")]),
+        ("AWS is about 18,000 a month and Shopify is 2,500 a month. Metabase is the free one.",
+         [tool("AWS", "cloud", cost=_cost(18000, "month")), tool("Shopify", cost=_cost(2500, "month")),
+          tool("Metabase", cost_note="the free version")]),
+    ],
+    "rohit": [
+        ("Only the CRM and those.", []), ("All leads are in the CRM.", [tool("CRM", holds=["leads"])]),
+        ("No, I type everything myself.", []), ("The CRM is 6,000 a month for all of us.", [tool("CRM", cost=_cost(6000, "month"))]),
+    ],
+}
+
+
+def tool_talk(person_id: str) -> list[dict]:
+    return [{"say": say, "facts": {"tech": facts}} for say, facts in TOOL_TALK.get(person_id, _MOST)]
+
+
 # ------------------------------------------------------------------ the answer key
 
 EXPECTED = {
@@ -265,6 +300,7 @@ EXPECTED = {
                        ("Google Sheet", "WhatsApp"), ("Email", "Phone")],
     "handoffs": 3,
     "no_numbers": ["shift"],
+    "costs": {"AWS": 18000, "Shopify": 2500, "CRM": 6000},
 }
 
 
@@ -289,5 +325,7 @@ def score(company_map: dict, problems: dict) -> dict:
         "contradictions_found": f"{n_diffs - len(missed_diffs)} of {n_diffs}", "missed_contradictions": missed_diffs,
         "extra_contradictions": max(0, len(company_map["contradictions"]) - n_diffs),
         "handoffs_found": f"{len(company_map['handoffs'])} of {EXPECTED['handoffs']}",
+        "missed_tool_costs": [n for n, c in EXPECTED["costs"].items() if not any(
+            n.lower() in t["name"].lower() and any(x["amount"] == c for x in t["costs"]) for t in company_map["tech"]["tools"])],
         "left_unmeasured": [p["name"] for p in problems["not_enough_numbers"]],
     }

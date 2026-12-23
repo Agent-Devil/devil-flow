@@ -31,10 +31,11 @@ class ArchitectDesk:
     # ------------------------------------------------------------------------------------ making proposals
 
     def ask(self, tenant: str, job: str, company: Company, by: str, settle_first: list[str] | None = None,
-            answers: list[dict] | None = None) -> dict:
+            answers: list[dict] | None = None, tech: dict | None = None) -> dict:
+        """tech: what the interviews found out about the company's tools (``brief["tech"]`` from the Diagnoser)."""
         now = self.engine.clock.now()
         p = {"proposal_id": f"prop_{uuid.uuid4().hex[:16]}", "tenant": tenant, "job": job, "asked_by": by,
-             "settle_first": settle_first or [], "answers": answers or [], "feedback": [], "events": [], "created_at": now}
+             "settle_first": settle_first or [], "answers": answers or [], "tech": tech, "feedback": [], "events": [], "created_at": now}
         return self._design(p, company, "asked", by, last=None)
 
     def answer(self, tenant: str, proposal_id: str, answers: list[dict], company: Company, by: str) -> dict:
@@ -55,7 +56,7 @@ class ArchitectDesk:
 
     def _design(self, p: dict, company: Company, what: str, by: str, last: dict | None) -> dict:
         d = self.architect.design(p["job"], company, p["answers"], p["feedback"], last, p["settle_first"],
-                                  prefix=p["tenant"], secrets=self.engine.secrets.values(p["tenant"]))
+                                  prefix=p["tenant"], secrets=self.engine.secrets.values(p["tenant"]), tech=p.get("tech"))
         if d["outcome"] == "draft":
             d["flow"]["flow"] = self._free_id(p["tenant"], d["flow"]["flow"])
         p["design"] = d

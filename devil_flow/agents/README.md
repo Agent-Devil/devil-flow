@@ -1,0 +1,36 @@
+# The agents
+
+Every agent is three separate parts:
+
+| Part | What it is | File |
+| --- | --- | --- |
+| **Agent** | A basic worker that can do its one job | `agents/<agent>/AGENT.md` |
+| **Protocol** | The rules for doing the job | `agents/<agent>/RULES.md` |
+| **Skill** | The information the job needs | `skills/<skill>/SKILL.md` |
+
+To change how an agent behaves, edit its rules. To teach it something, edit or add a skill. Neither needs a code change.
+
+| Agent | Its one job | Skill it always has |
+| --- | --- | --- |
+| [Interviewer](interviewer/AGENT.md) | Talk with one person and learn how their work runs | interviewing-about-work |
+| [Recorder](recorder/AGENT.md) | Turn a finished chat into a fixed record | recording-work |
+| [Mapper](mapper/AGENT.md) | Decide when two people described the same work | comparing-work |
+| [Diagnoser](diagnoser/AGENT.md) | Judge what is fit for automation, and the risk | judging-automation-fit |
+| [Architect](architect/AGENT.md) | Work out what to build, how and why, and design it | building-flows |
+
+**Field skills** hold what is known about one kind of work. No agent carries them. The Architect sees a list of names and
+descriptions, and reads one when a job calls for it. Today there is one:
+[content-production](../skills/content-production/SKILL.md).
+
+## Adding one
+
+- **A field skill:** make `skills/<name>/SKILL.md` with `description:` between two `---` lines at the top, then the
+  information. The description decides when the Architect reads it, so say which jobs it is for. Keep it to what is known
+  about the work. How an agent must behave belongs in its rules.
+- **An agent:** make `agents/<name>/AGENT.md` and `RULES.md`, with `skills:` at the top of AGENT.md, and call
+  `instructions("<name>")`.
+
+What must never depend on a model stays in code: approvals, sums, removing secrets, and checking that a quote or a number
+was really said.
+
+Not in this layout yet: the bills Reader, the Classify step and the WhatsApp wingman.

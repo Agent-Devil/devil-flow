@@ -7,6 +7,8 @@ from __future__ import annotations
 
 from typing import Any
 
+from ..tech import KINDS
+
 PERIODS = ["hour", "day", "week", "month", "quarter", "year"]
 UNITS = ["minutes", "hours", "days"]
 CONFIDENCE = ["confirmed", "stated", "inferred"]
@@ -45,10 +47,15 @@ STEP = _obj(
     confidence={"type": "string", "enum": CONFIDENCE},
 )
 OPERATION = _obj(name=STR, trigger=STR, end_point=STR, pain_points=STRS, steps=_list(STEP))
+TOOL = _obj(
+    name=STR, kind={"type": "string", "enum": KINDS}, used_for=STR, holds=STRS, connects_to=STRS, connects_by=STR,
+    cost=_obj(amount=NUM, per=_enum_or_null(PERIODS)), cost_note=STR,
+)
 RECORD = _obj(
     status={"type": "string", "enum": ["complete", "partial", "stopped_by_interviewee"]},
     language=STR,
     operations=_list(OPERATION),
+    tech=_list(TOOL),
     people_to_interview=_list(_obj(name_or_role=STR, why=STR)),
     gaps=_list(_obj(question=STR, who_can_answer=STR,
                     priority={"type": "string", "enum": ["high", "medium", "low"]})),
@@ -75,6 +82,12 @@ def blank_step(**known) -> dict:
         raise KeyError(f"not a step field: {sorted(unknown)}")
     step.update(known)
     return step
+
+
+def tool(name: str, kind: str = "app", **known) -> dict:
+    """A tool with nothing known but its name, plus what is given."""
+    return {"name": name, "kind": kind, "used_for": "", "holds": [], "connects_to": [], "connects_by": "",
+            "cost": {"amount": None, "per": None}, "cost_note": "", **known}
 
 
 def _is(value: Any, kind: str) -> bool:

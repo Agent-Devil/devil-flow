@@ -70,13 +70,13 @@ def main(argv=None) -> int:
         if a.cmd == "eval":
             return _eval(run_evals(ClaudeBrain(), company, a.jobs, a.trials))
         if a.cmd in ("design", "propose"):
-            job, answers, settle, brain = _source(a, ap)
+            job, answers, settle, tech, brain = _source(a, ap)
             if a.cmd == "design":
-                d = Architect(brain).design(job, company, answers, settle_first=settle, prefix=a.tenant)
+                d = Architect(brain).design(job, company, answers, settle_first=settle, prefix=a.tenant, tech=tech)
                 print(json.dumps(d["flow"], indent=2, ensure_ascii=False) if a.json else to_markdown(d, company))
                 return 0 if d["outcome"] != "failed" else 1
             desk = ArchitectDesk(Engine(open_store(a.db)), Architect(brain))
-            p = desk.ask(a.tenant, job, company, a.by, settle, answers)
+            p = desk.ask(a.tenant, job, company, a.by, settle, answers, tech)
             _show(p, company)
             return 0
         desk = ArchitectDesk(Engine(open_store(a.db)), Architect(ClaudeBrain()))
@@ -104,11 +104,12 @@ def main(argv=None) -> int:
 def _source(a, ap):
     if a.practice:
         j = load_job(a.practice)
-        return j["job"], j["answers"], j.get("settle_first"), PracticeBrain(j["replies"])
+        return j["job"], j["answers"], j.get("settle_first"), None, PracticeBrain(j["replies"])
     if bool(a.job) == bool(a.brief):
         ap.error("give one of --job, --brief or --practice")
-    job, settle = (a.job, None) if a.job else job_from_brief(_json(a.brief))
-    return job, _json(a.answers) if a.answers else [], settle, ClaudeBrain()
+    brief = _json(a.brief) if a.brief else {}
+    job, settle = (a.job, None) if a.job else job_from_brief(brief)
+    return job, _json(a.answers) if a.answers else [], settle, brief.get("tech"), ClaudeBrain()
 
 
 def _eval(rows: list[dict]) -> int:

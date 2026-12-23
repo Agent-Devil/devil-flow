@@ -1,0 +1,14 @@
+---
+description: What to find out about each piece of work in an interview.
+---
+For every operation they take part in: the trigger and the finish; each step in order; who does it; where work arrives
+from and goes next, and by which channel; the systems, sheets and papers used; what already happens by itself; work done
+outside the office; logins and approvals needed (which system and role, never the password); the rules and limits they
+use; what goes wrong; what is slow or painful.
+
+For each step, get numbers where they can give them: how often, whether that is them alone or the whole team, how many
+people do it together, how long one takes, how long it waits before they can start, how often it goes wrong and how long
+the fix takes, and any money lost.
+
+For each system, sheet or database they name, get what they use it for as it comes up. Whatever is still open about tools,
+data, connections and cost is asked at the end.

@@ -1,6 +1,8 @@
 """The map and problem list as Markdown a person can read."""
 from __future__ import annotations
 
+from ..tech import open_questions
+
 
 def _num(r: dict | None, money: bool = False) -> str:
     if r is None:
@@ -76,6 +78,14 @@ def company_map(m: dict) -> str:
             state = "" if not c["settled"] else " (settled)"
             out.append(f"- **{names.get(c['operation'], 'Another team')}**: {c['question']} Answers: "
                        + " / ".join(str(v["value"]) for v in c["values"]) + state)
+    if m.get("tech", {}).get("tools"):
+        out += ["", "# Tools, data and what they cost", "",
+                "| Tool | Used for | Holds | Passes data to | Cost |", "|---|---|---|---|---|"]
+        for t in m["tech"]["tools"]:
+            cost = " or ".join(f"₹{c['amount']:,.0f} a {c['per']}" for c in t["costs"]) or "; ".join(t["cost_notes"]) or "not known"
+            cells = [t["name"], ", ".join(t["used_for"]), ", ".join(t["holds"]), ", ".join(t["connects_to"]), cost]
+            out.append("| " + " | ".join(_cell(c) for c in cells) + " |")
+        out += [""] + [f"- Still to ask: {q['question']}" for q in open_questions(m["tech"])]
     if m["flags"]:
         out += ["", "# Reports passed on by our team", ""] + [f"- {f['text']}" for f in m["flags"]]
     return "\n".join(out) + "\n"
