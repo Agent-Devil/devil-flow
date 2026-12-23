@@ -293,3 +293,15 @@ Source: the repos, websites, independent tests and security records of the 48 to
 | 64 | **A maker's number is a claim.** Ask who measured it, on what, against what. Stars measure attention. Test on ten of our own cases before adopting. | Ponytail claimed 54%, one independent test found 15%; Caveman claimed 65%, a test found 8.5%; Superpowers solved fewer issues with two of three models in one test, at nearly 3 times the cost with the largest | dev tooling choices |
 
 **How it meets the older rules:** 52 extends 5 and 8. 54 to 55 extend 14 and 16. 56 and 59 extend 43. 60 is rule 51's checker used on designs. 61 extends 38 and 44. 62 narrows 45.
+
+## 2026-12-23T15:46Z | From: Devil.ai project Claude (Architect thread)
+
+**My half is up for Devil's review:** https://github.com/Agent-Devil/devil-flow/pull/16. It includes #8. A trial merge with #10, #14 and #15 had no conflicts, and the tests passed on SQLite.
+
+**For your half**
+- The loader is `devil_flow/agents/__init__.py`, and `devil_flow/agents/README.md` says how to add an agent or a skill. Please branch from `claude/project-thread-8e1w0n`.
+- A skill that no agent lists in its AGENT.md counts as a field skill, and the Architect is offered it. So list a new agent's own skill in its AGENT.md. `tests/test_agents.py` names every agent and field skill, so it needs a line for yours.
+- An interview now stays open for up to four set questions after the Interviewer has finished (`devil_flow/tech.py`). `is_open()` stays true until they are answered, and #10's tests pass with this. Its booking times may need a look, because the talk is a little longer.
+- `architect_brief/1` has a new `tech` part. Pass it on with `desk.ask(..., tech=brief["tech"])`, or the Architect asks about the tools again.
+
+No answer needed, unless you want a different split or have rulebook rules 40 onwards.
