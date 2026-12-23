@@ -274,7 +274,7 @@ const PRACTICE={
 
 function seed(){
   const now=Date.now(),ago=m=>now-m*60000;
-  const S={v:2,away:{},carry:{},side:'work',per:personal(ago),boards:structuredClone(BOARD_WHO),topics:{},kept:{},nohide:{},prs:seedPrs(ago),learn:{},prac:{},make:'leads',me:'ravi',look:'auto',seen:{},read:{},drafts:{},n:100,
+  const S={v:2,away:{},carry:{},qs:[{id:'q1',m:'packingm2',from:'suresh',who:'lakshmi',t:ago(60)}],side:'work',per:personal(ago),boards:structuredClone(BOARD_WHO),topics:{},kept:{},nohide:{},prs:seedPrs(ago),learn:{},prac:{},make:'leads',me:'ravi',look:'auto',seen:{},read:{},drafts:{},n:100,
   asks:[
    {id:'a1',title:'Pay Guntur Chilli Traders',amount:84480,from:'imran',who:'ravi',t:ago(95),app:'tally',status:'wait',chat:'accounts',
     facts:[['Bill','GCT/2231'],['Ordered','500 kg'],['Received','480 kg'],['Billed','480 kg at ₹176']],
@@ -320,6 +320,7 @@ function seed(){
    {id:'packing',name:'Packing floor',icon:'package',srv:'fac',sec:'Floor',msgs:[
      {by:'lakshmi',t:ago(200),text:'రేపటికి 600 మూతలు కావాలి.',en:'We need 600 lids for tomorrow.',lang:'Telugu'},
      {by:'suresh',t:ago(190),text:'I have 450. The rest come at 4 pm.'},
+     {by:'suresh',t:ago(60),text:'Which box size for the Hyderabad order?'},
      {by:'lakshmi',t:ago(48),text:'Line 2 is done.',pic:'jars'}]},
    {id:'launch',name:'Smoky chilli launch',icon:'megaphone',srv:'sal',sec:'Launches',msgs:[
      {by:'asha',t:ago(250),text:'Two pack designs are up in the feed. Please vote by 6.'},
