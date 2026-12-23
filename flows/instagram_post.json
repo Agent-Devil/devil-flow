@@ -1,7 +1,7 @@
 {
   "flow": "instagram_post",
   "name": "Marketing post: check, approve, publish to Instagram",
-  "description": "One case per draft post from the content team. Drafts that break the basic rules go back to the writer, and the corrected draft is checked again. Nothing is published until the brand manager approves (the marketing head, when the brand manager wrote the post). Publishing is two calls, as on Instagram: make a draft container, then publish it; the post is published once even if a step is retried. If it is unclear whether the publish call worked, a person checks Instagram first.",
+  "description": "One case per draft post from the content team. Drafts that break the basic rules go back to the writer, and the corrected draft is checked again. Nothing is published until the brand manager approves (the marketing head, when the brand manager wrote the post). Publishing is two calls, as on Instagram: make a draft container, then publish it; the post is published once even if a step is retried. If it is unclear whether the publish call worked, the flow asks Instagram for the status of the draft container, and a person looks only if that does not settle it.",
   "case_key": "=trigger.post_id",
   "steps": {
     "check": {
@@ -79,11 +79,23 @@
     },
     "publish": {
       "type": "http.post",
+      "retry": {
+        "max_attempts": 5,
+        "backoff_s": 60,
+        "max_backoff_s": 120
+      },
       "params": {
         "url": "{{ config.instagram.api_base }}/{{ config.instagram.account_id }}/media_publish",
         "auth_secret": "instagram_token",
         "json": {
           "creation_id": "=container.json.id"
+        },
+        "check_done": {
+          "url": "{{ config.instagram.api_base }}/{{ container.json.id }}?fields=status_code",
+          "field": "status_code",
+          "done": ["PUBLISHED"],
+          "not_done": ["FINISHED"],
+          "wait": ["IN_PROGRESS"]
         }
       }
     },
@@ -91,7 +103,7 @@
       "type": "notify.message",
       "params": {
         "to": "=trigger.submitted_by",
-        "text": "Your post {{ trigger.post_id }} is live on Instagram (media {{ publish.json.id }})."
+        "text": "Your post {{ trigger.post_id }} is live on Instagram{{ if(publish.checked, '', ' (media ' + publish.json.id + ')') }}."
       }
     },
     "tell_rejected": {

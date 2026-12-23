@@ -65,6 +65,7 @@ CLIENT_TABLES = {
     "breakers": "SELECT, INSERT, UPDATE",
     "secrets": "SELECT, INSERT, UPDATE, DELETE",
     "business_keys": "SELECT, INSERT",
+    "timers": "SELECT, INSERT, UPDATE, DELETE",
     "sandbox_payouts": "SELECT, INSERT",
     "corrections": "SELECT, INSERT, UPDATE",
     "savings_baselines": "SELECT, INSERT",  # append-only
@@ -201,6 +202,19 @@ CREATE TABLE IF NOT EXISTS business_keys (
     step_id    TEXT NOT NULL,
     created_at DOUBLE PRECISION NOT NULL,
     PRIMARY KEY (tenant, namespace, bkey)
+);
+CREATE TABLE IF NOT EXISTS timers (
+    tenant     TEXT NOT NULL,
+    name       TEXT NOT NULL,
+    flow_id    TEXT NOT NULL,
+    every_s    DOUBLE PRECISION NOT NULL,
+    wait_s     DOUBLE PRECISION NOT NULL,
+    next_from  DOUBLE PRECISION NOT NULL,
+    config     TEXT NOT NULL,
+    active     INTEGER NOT NULL,
+    last_error TEXT,
+    created_at DOUBLE PRECISION NOT NULL,
+    PRIMARY KEY (tenant, name)
 );
 CREATE TABLE IF NOT EXISTS users (
     tenant       TEXT NOT NULL,
