@@ -3,6 +3,7 @@
   GET /app         the page. It holds no data, so it needs no login
   GET /app/data    what the page shows, for the logged-in person's own client (access.py)
   POST /app/submit a form the client's people can fill in to start work (intake.py)
+  POST /app/design/...  read a finished design and approve or decline it (design_screen.py)
   POST /app/company/... the owner's pick and our team's steps while a client is being set up (company_screen.py)
 
 Answers go through the ordinary routes (/approvals/{id}/decide, /cases/{id}/steps/{step}/finish and /resolve), so
@@ -17,7 +18,7 @@ from __future__ import annotations
 import base64
 import hashlib
 
-from . import asks, company_screen, intake
+from . import asks, company_screen, design_screen, intake
 from .store import loads
 
 RECENT = 20      # finished cases shown
@@ -125,7 +126,7 @@ def data(session) -> dict:
     working = len(session.engine_for("look").cases("running", limit=MAX_CASES))
     return {"me": {"tenant": session.user.tenant, "user_id": session.user.user_id, "can_approve": session.can("approve")},
             "forms": intake.forms(session), "mine": mine, "others": others, "stuck": stuck, "done": done, "working": working,
-            "company": company_screen.data(session)}
+            "company": company_screen.data(session), "designs": design_screen.data(session)}
 
 
 STYLE = """
@@ -149,6 +150,7 @@ label{display:block;margin:.8rem 0 .3rem}
 input,textarea,select{font:inherit;width:100%;padding:.6rem;border:1px solid var(--soft);border-radius:8px;background:var(--bg);color:var(--ink)}
 .bad{font-weight:600}
 .part{margin:1.4rem 0 .6rem;color:var(--soft)}.tag{color:var(--go);font-weight:600;font-size:.9rem}
+ol,ul{margin:.3rem 0;padding-left:1.3rem}li{overflow-wrap:anywhere}
 .people{list-style:none;padding:0 1rem}.people li{padding:.7rem 0;border-top:1px solid var(--line)}.people li:first-child{border:0}.people span{display:block}
 summary{cursor:pointer;min-height:32px}
 [hidden]{display:none!important}
@@ -309,9 +311,33 @@ function doneCard(d) {
   if (Object.keys(d.facts).length) c.append(more(d));
   return c;
 }
+function bullets(c, title, items, ordered) {
+  if (!items.length) return;
+  const list = el(ordered ? 'ol' : 'ul'); list.append(...items.map(t => el('li', dates(t)))); c.append(el('h4', title), list);
+}
+function designCard(d) {
+  const c = card({message: d.title}), rest = el('details');
+  c.append(el('p', d.summary), el('p', 'Asked for by ' + names([d.asked_by]) + '.', 'soft'));
+  bullets(c, 'What it does each time', d.steps, true);
+  bullets(c, 'Know this first', d.risks.concat(d.check));
+  rest.append(el('summary', 'Test run and details', 'soft'));
+  bullets(rest, d.asks ? 'In a test run, if approved, it would' : 'In a test run it would', d.practice);
+  bullets(rest, 'If refused, it would', d.refused);
+  bullets(rest, 'Not tried in the test run', d.not_tried);
+  bullets(rest, 'It starts from', d.starts_from);
+  bullets(rest, 'We assumed', d.assumed);
+  c.append(rest);
+  bullets(c, 'Not connected yet, so it cannot go live', d.connect_first);
+  if (d.own) { c.append(el('p', 'You asked for this one, so someone else has to approve it.', 'soft')); return c; }
+  const send = (what, v) => call('POST', '/app/design/' + what, {proposal_id: d.proposal_id, seen: d.seen, note: v.note});
+  actions(c, [...(d.connect_first.length ? [] : [{label: 'Let it go live', go: true, fields: [], help: 'From now on it may do what is listed above for real.', send: v => send('approve', v), done: 'Approved. It is live.'}]),
+    {label: 'Turn it down', fields: [{name: 'note', label: 'What is wrong with it?', kind: 'long', required: true}], send: v => send('decline', v), done: 'Turned down.'}]);
+  return c;
+}
+function designs(list) { const box = $('designs'); box.hidden = !list.length; box.replaceChildren(...(list.length ? [el('h2', 'New automations to approve (' + list.length + ')'), ...list.map(designCard)] : [])); }
 const post = (what, body) => () => call('POST', '/app/company/' + what, body);
 const stages = {drafting: () => 'Devil.ai is designing it.', questions: p => p.questions_open ? 'Waiting for ' + p.questions_open + (p.questions_open > 1 ? ' answers' : ' answer') + ' about how the work is done.' : 'The answers are in. Devil.ai is working on them.',
-  approval: () => 'The design is ready and waits for approval. Nothing runs before that.', live: p => 'Running. ' + (p.cases ? 'Used ' + p.cases + (p.cases > 1 ? ' times' : ' time') + ' so far.' : 'Not used yet.'),
+  approval: p => p.waits_for.length ? 'The design is ready and waits for ' + p.waits_for.map(x => names([x])).join(' or ') + ' to approve it. Nothing runs before that.' : 'The design is ready, but nobody can approve it: whoever asked for it may not, and nobody else is on the list.', live: p => 'Running. ' + (p.cases ? 'Used ' + p.cases + (p.cases > 1 ? ' times' : ' time') + ' so far.' : 'Not used yet.'),
   declined: () => 'The design was turned down.', cannot_build: () => 'It cannot be built with the tools the company has now.', failed_checks: () => 'The design did not pass our checks.', stuck: () => 'Held up. Devil.ai is looking at it.'};
 function part(box, title, items) { if (items.length) box.append(el('h3', title, 'part'), ...items); }
 function problemCard(p, co) {
@@ -404,10 +430,11 @@ async function load(force) {
   fill('others', d.others, othersCard, 'Nothing is waiting for anyone else.');
   fill('stuck', d.stuck, stuckCard, 'No tasks, and nothing is stuck.');
   fill('done', d.done, doneCard, 'Nothing has finished yet.');
+  designs(d.designs);
   company(d.company);
   $('working').textContent = d.working ? d.working + ' in progress now.' : '';
 }
-function out() { key = ''; last = ''; busy = false; sessionStorage.removeItem('key'); $('login').hidden = false; $('app').hidden = true; $('leave').hidden = true; $('who').textContent = ''; for (const i of ['new', 'mine', 'others', 'stuck', 'done', 'company']) $(i).replaceChildren(); }
+function out() { key = ''; last = ''; busy = false; sessionStorage.removeItem('key'); $('login').hidden = false; $('app').hidden = true; $('leave').hidden = true; $('who').textContent = ''; for (const i of ['new', 'mine', 'others', 'stuck', 'done', 'company', 'designs']) $(i).replaceChildren(); }
 $('login').onsubmit = e => { e.preventDefault(); key = $('key').value.trim(); $('key').value = ''; sessionStorage.setItem('key', key); say(''); load(true); };
 $('leave').onclick = () => { out(); say('You are signed out.'); };
 if (key) load(true); else $('login').hidden = false;
@@ -427,7 +454,7 @@ PAGE = f"""<!doctype html>
 <form id="login" class="card" hidden><label for="key">Your access key</label>
 <input id="key" type="password" autocomplete="off" required><p class="soft">You get this key from the person who set up your account.</p>
 <div class="row"><button class="go">Open</button></div></form>
-<div id="app" hidden><div id="new"></div>{_section("mine", "To approve")}{_section("stuck", "Tasks and problems")}{_section("others", "Waiting for others")}<section id="company" hidden></section>{_section("done", "Recently finished")}
+<div id="app" hidden><div id="new"></div><section id="designs" hidden></section>{_section("mine", "To approve")}{_section("stuck", "Tasks and problems")}{_section("others", "Waiting for others")}<section id="company" hidden></section>{_section("done", "Recently finished")}
 <p id="working" class="soft"></p></div>
 <noscript>This page needs JavaScript.</noscript></main><script>{SCRIPT}</script></body></html>"""
 

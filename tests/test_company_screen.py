@@ -81,6 +81,15 @@ def test_from_interviews_to_a_question_answered(site):
     assert press("team", "answer", question_id=q["question_id"], answer="  ")[0] == 400
     assert press("team", "answer", question_id=q["question_id"], answer=SAID)[0] == 200
     assert press("team", "answer", question_id=q["question_id"], answer=SAID)[0] == 400  # answered once
+    engine.clock.advance(3600)
+    for _ in range(6):  # the rest of the questions, until the design is done
+        for q in see("team")["picked"][0].get("questions", []):
+            if q["status"] == "team":
+                press("team", "answer", question_id=q["question_id"], answer=SAID)
+        engine.clock.advance(3600)
+        h.run()
+    [now] = see("owner")["picked"]
+    assert now["stage"] == "approval" and now["waits_for"] == ["farhan"]
 
 
 def test_a_new_list_is_read_again_before_the_owner_sees_it(site):
