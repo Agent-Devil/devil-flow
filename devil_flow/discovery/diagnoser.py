@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import re
 
+from .. import tech
 from . import prompts
 from .llm import Model
 from .mapper import _uniq
@@ -175,7 +176,6 @@ def architect_brief(tenant: str, company: dict, company_map: dict, problem: dict
                      "cost_per_month_inr": cost["low"] if problem["known"] else None,
                      "losses_per_month_inr": problem["losses_per_month_inr"]["low"] or None,
                      "waiting_hours_each": problem["waiting_hours_each"]},
-        "tech": {**company_map.get("tech", {}),
-                 "tools": [{k: v for k, v in t.items() if k != "sources"} for t in company_map.get("tech", {}).get("tools", [])]},
+        "tech": tech.for_work(company_map.get("tech", {}), [n for s in op["steps"] for n in s["tools"]]),
         "settle_first": problem["settle_first"], "missing": problem["missing"], "chosen_by": by, "chosen_at": at,
     }

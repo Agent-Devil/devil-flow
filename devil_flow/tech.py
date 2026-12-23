@@ -11,7 +11,7 @@ The profile, used in the company map, in the brief for the Architect and as ``te
      "settled": ["connections"]}
 
 ``settled`` lists topics with nothing more to ask, even though the tools don't show it: "none are connected", or
-"nobody knows the cost".
+"nobody knows the cost". In a brief, ``used_here`` says whether the picked work uses the tool; only those costs are asked.
 """
 from __future__ import annotations
 
@@ -53,12 +53,23 @@ def _and(names: list[str]) -> str:
     return names[0] if len(names) == 1 else ", ".join(names[:-1]) + " and " + names[-1]
 
 
+def _key(name: str) -> str:
+    return re.sub(r"\W+", "", name.lower())
+
+
+def for_work(profile: dict, tools_used: list[str]) -> dict:
+    """The profile for one piece of work: every tool stays, marked with whether this work uses it. No interview ids."""
+    used = {_key(n) for n in tools_used}
+    return {**profile, "tools": [{**{k: v for k, v in t.items() if k != "sources"}, "used_here": _key(t["name"]) in used}
+                                 for t in profile.get("tools", [])]}
+
+
 def merge(told: list[tuple[str, list[dict]]], asked: set[str]) -> dict:
     """[(interview, its tools)] -> one profile. Different answers are all kept."""
     tools: dict[str, dict] = {}
     for source, listed in told:
         for t in listed:
-            key = re.sub(r"\W+", "", t["name"].lower())
+            key = _key(t["name"])
             if not key:
                 continue
             row = tools.setdefault(key, {"name": t["name"], "kind": t["kind"], "used_for": [], "holds": [], "connects_to": [],
@@ -98,7 +109,7 @@ def open_questions(profile: dict | None) -> list[dict]:
 
 
 def _uncosted(tools: list[dict]) -> list[str]:
-    return [t["name"] for t in tools if not t.get("costs") and not t.get("cost_notes")]
+    return [t["name"] for t in tools if t.get("used_here", True) and not t.get("costs") and not t.get("cost_notes")]
 
 
 def problems(profile) -> list[str]:
