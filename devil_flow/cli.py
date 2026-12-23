@@ -13,7 +13,7 @@ import sys
 
 from . import audit, insights
 from .channels import Dispatcher
-from .discovery import booking
+from .discovery import booking, handover
 from .engine import Engine
 from .errors import ApprovalError, FlowInvalid
 from .security import new_master_key
@@ -113,6 +113,7 @@ def cmd_work(args):
     disp = Dispatcher(eng)
     if args.forever:  # pragma: no cover
         import time
+        _start_handover(args.db)
         while True:
             n = eng.run_until_idle(500)
             eng.tick()
@@ -123,6 +124,9 @@ def cmd_work(args):
     n = eng.run_until_idle()
     timed = eng.tick()
     booking.tick(eng)
+    claude = handover.claude()
+    if claude:
+        handover.tick(eng, *claude)
     sent = disp.deliver()
     print(f"ran {n} step(s); {len(timed)} approval timeout(s); messages {sent}")
 
@@ -246,6 +250,25 @@ def cmd_rotate(args):
     print(f"encrypted {_engine(args).secrets.rotate()} secret(s) again with the current master key")
 
 
+def _start_handover(db: str):  # pragma: no cover
+    """In its own thread: one call to Claude can take minutes, and other work must not wait for it."""
+    import threading
+    import time
+    claude = handover.claude()
+    if not claude:
+        return
+
+    def loop():
+        eng = Engine(open_store(db), worker_id="handover")
+        while True:
+            try:
+                handover.tick(eng, *claude)
+            except Exception as e:
+                print(f"handover loop error: {type(e).__name__}", flush=True)
+            time.sleep(15)
+    threading.Thread(target=loop, daemon=True, name="handover").start()
+
+
 def _worker_loop(db: str, poll: float):  # pragma: no cover
     import time
     eng = Engine(open_store(db), worker_id="web-worker")
@@ -272,6 +295,7 @@ def cmd_serve(args):  # pragma: no cover
     if args.with_worker:
         import threading
         threading.Thread(target=_worker_loop, args=(args.db, args.poll), daemon=True, name="worker").start()
+        _start_handover(args.db)
         print("worker running in the same process", flush=True)
     Api(eng, os.environ.get("DEVIL_FLOW_API_TOKEN"), insecure=args.insecure_dev).serve(args.host, args.port)
 

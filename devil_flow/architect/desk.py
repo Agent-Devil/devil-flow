@@ -31,10 +31,11 @@ class ArchitectDesk:
     # ------------------------------------------------------------------------------------ making proposals
 
     def ask(self, tenant: str, job: str, company: Company, by: str, settle_first: list[str] | None = None,
-            answers: list[dict] | None = None, tech: dict | None = None) -> dict:
-        """tech: what the interviews found out about the company's tools (``brief["tech"]`` from the Diagnoser)."""
+            answers: list[dict] | None = None, tech: dict | None = None, source: str | None = None) -> dict:
+        """tech: what the interviews found out about the company's tools (``brief["tech"]`` from the Diagnoser).
+        source: what the job came from, such as the id of the problem the owner picked."""
         now = self.engine.clock.now()
-        p = {"proposal_id": f"prop_{uuid.uuid4().hex[:16]}", "tenant": tenant, "job": job, "asked_by": by,
+        p = {"proposal_id": f"prop_{uuid.uuid4().hex[:16]}", "tenant": tenant, "job": job, "asked_by": by, "source": source,
              "settle_first": settle_first or [], "answers": answers or [], "tech": tech, "feedback": [], "events": [], "created_at": now}
         return self._design(p, company, "asked", by, last=None)
 
