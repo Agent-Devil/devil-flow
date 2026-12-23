@@ -18,7 +18,7 @@ content is now the skill [content-production](../devil_flow/skills/content-produ
 | 3 | What is known about one field of work is a field skill. No agent carries one. The Architect reads it when a job needs it. | In code: `field_skills` |
 | 4 | Agents share one engine, one memory and one audit log. A new agent does not bring its own. | In code: Devil Flow |
 | 5 | Fixed work is plain code. Use an agent only where judgement is needed. | In the rules |
-| 6 | Work that repeats at volume runs as a fixed flow, with one small AI step where judgement is needed. Broad agents are for low-volume work such as interviewing and designing. | In the rules |
+| 6 | Work that repeats at volume runs as a fixed flow, with one small AI step where judgement is needed. Broad agents are for low-volume work such as interviewing and designing. | How we design; nothing enforces it |
 | 7 | Test a skill with and without it, and remove instructions that don't help. | Not built |
 | 8 | Check a skill from outside for safety before using it, and adapt it to this layout. | Not built |
 
@@ -38,7 +38,7 @@ content is now the skill [content-production](../devil_flow/skills/content-produ
 | 18 | Gaps | Ask for the best source: the original file or a direct feed, not a photo or a retyped copy. | In code: a brief question |
 | 19 | Design | Put one human gate before anything public, costly or hard to undo, and show the approver everything it will use. | In code: `checks.py` |
 | 20 | Design | If a later step needs something, an earlier step makes it. Nothing is left as "to do". | In code: `checks.py` |
-| 21 | Design | A hand-off to a person is one screen and one action. | In the rules for people's tasks; the screen is `/app` |
+| 21 | Design | A hand-off to a person is one screen and one action. | Partly: the approval screen, `/app` |
 | 22 | Build | Practise on made-up data first: approved, refused, and with lookups that find nothing. | In code: `rehearse.py` |
 | 23 | Build | A named person approves the exact draft before it goes live. | In code: `desk.py` |
 
@@ -50,7 +50,7 @@ content is now the skill [content-production](../devil_flow/skills/content-produ
 | 25 | Never trust an AI answer as data. Check that every ID, quote and number exists in our own records. | In code: quotes and numbers in interviews and briefs |
 | 26 | Fix what is safe, and flag every fix. Never fix silently. | In code: `checks` in an interview record |
 | 27 | When an agent can't do or check something, it says what and where. | In code: `could_not_do` |
-| 28 | Tell an agent what rules something out, not only what to look for. | In the rules |
+| 28 | Tell an agent what rules something out, not only what to look for. | In the field skills and the agents' rules |
 | 29 | Test on real data with private details removed before a pilot. Many faults never show up in samples. | Not built: no real client data yet |
 
 ## D. Models and cost
@@ -70,7 +70,7 @@ content is now the skill [content-production](../devil_flow/skills/content-produ
 | --- | --- | --- |
 | 36 | Work survives a restart, and no trigger is lost. | In code: engine |
 | 37 | One bad item never stops the rest. | In code: one case per item |
-| 38 | Delete or shut down only what we made ourselves. | In the rules for builders |
+| 38 | Delete or shut down only what we made ourselves. | How we build; nothing enforces it |
 | 39 | Check a connection before using it, and check the result by reading it back. "Accepted" does not mean done. | Partly: a missing key blocks going live |
 | 40 | Do each outside action once. When it is unclear whether it happened, check before trying again. | In code: engine |
 | 41 | Test on the kind of machine and with the kind of file names the client really has. | Not built |
