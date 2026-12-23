@@ -14,6 +14,7 @@ from devil_flow.architect import (Architect, ArchitectDesk, BrainError, ClaudeBr
                                   DeskError, PracticeBrain, job_from_brief, to_markdown)
 from devil_flow.architect.evals import load_job, misses
 from devil_flow.architect.prompt import SCHEMA, SYSTEM
+from devil_flow.schedule import Timers
 from devil_flow.security import sign
 from devil_flow.tech import ASK_COMPANY
 
@@ -175,6 +176,21 @@ def test_a_refusal_nobody_hears_about_is_a_problem(company):
     r["flow"]["edges"] = [e for e in r["flow"]["edges"] if e["to"] != "tell_no"]
     d = design("marketing_post", company, [r], max_attempts=1)
     assert d["outcome"] == "failed" and "when 'gate' is refused nobody is told" in d["problems"][0]
+
+
+def test_a_real_timer_gives_scheduled_work_every_field_it_reads(company, engine, clock):
+    d = design("it_backup_check", company)
+    engine.publish(d["flow"])
+    timers = Timers(engine)
+    timers.add("acme", d["flow"]["flow"], 24 * 60, company.config)
+    clock.advance(2 * 24 * 3600)
+    timers.start_due()
+    case = engine.for_tenant("acme").cases()[0]
+    given = engine.case(case["case_id"])["trigger"]
+    assert set(d["trigger_example"]) == set(given)
+    assert case["case_key"] == given["window"]
+    for name in given:  # the skill tells the Architect these names
+        assert name in agents.skill("building-flows")["text"]
 
 
 # ------------------------------------------------------------------------------------------ asking first
