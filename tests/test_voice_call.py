@@ -121,7 +121,8 @@ def test_a_link_cannot_run_up_a_bill(call, engine, world):  # noqa: F811
     used = desk._by_id(bid)["state"]["voice_used"]["spoken"]
     assert desk.use_voice(bid, "spoken", desk.minutes * 1500 - used, desk.minutes * 1500)
     before = len(world.world.sarvam["spoken"])
-    assert post(call, clip(), "audio/wav")[0] == 429
+    code, refused = post(call, clip(), "audio/wav")
+    assert code == 429 and "please type" in refused["problem"]  # the page shows this and stops listening
     assert post(call, "")[1]["audio"] is None and post(call, "Yes, happy to")[1]["text"]  # typing still works
     assert world.world.sarvam["clips"] == [] and len(world.world.sarvam["spoken"]) == before
 

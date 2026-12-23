@@ -98,12 +98,13 @@ _SARVAM = """
   const RATE = 16000, FRAME = 0.05;             // samples a second; seconds of sound looked at together
   const PAUSE = 0.7, DONE = 2.5, LONGEST = 25;  // seconds: end of a piece, end of the answer, longest piece
   let ctx = null, mic = null, playing = null, frame = null, round = 0, room = 0.005;
+  let over = '';  // why listening is over for good, once the server says so; the questions are still read out
   const voice = window.AudioWorkletNode && navigator.mediaDevices && {
     async ready() {
       try {
         ctx = ctx || new AudioContext();
         await ctx.resume();
-        if (mic) return true;
+        if (mic || over) return true;
         mic = await navigator.mediaDevices.getUserMedia({audio: {channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true}});
         const code = `registerProcessor('tap', class extends AudioWorkletProcessor {
           process(i) { if (i[0][0]) this.port.postMessage(i[0][0].slice()); return true; } })`;
@@ -130,6 +131,7 @@ _SARVAM = """
       } catch (e) { on(); }
     },
     listen(heard) {
+      if (over) return pause(over);
       if (!mic) return pause('The microphone is off, so please type.');
       const mine = ++round, texts = [];
       let before = [], piece = [], talk = 0, quiet = 0, waited = 0, spoke = false;
@@ -140,7 +142,8 @@ _SARVAM = """
         if (mine !== round) return;
         if (all.includes(null)) {  // keep what was understood, and let the person finish it by hand
           box.value = all.filter(Boolean).join(' '); typing = !!box.value;
-          pause(typing ? 'I missed part of that. Please complete it below, or clear it and press Continue.' : 'I could not hear that. Press Continue to try again, or type.');
+          if (over) mic.getTracks().forEach(t => t.stop());
+          pause(over ? over : typing ? 'I missed part of that. Please complete it below, or clear it and press Continue.' : 'I could not hear that. Press Continue to try again, or type.');
           if (typing) go.textContent = 'Send';
         } else heard(all.filter(Boolean).join(' '));
       };
@@ -188,7 +191,9 @@ _SARVAM = """
     for (let i = 0; i < 2; i++) {
       try {
         const r = await fetch(location.href, {method: 'POST', headers: {Accept: 'application/json', 'Content-Type': 'audio/wav'}, body});
-        if (r.ok) return (await r.json()).heard;
+        const a = await r.json();
+        if (r.ok) return a.heard;
+        if (r.status === 429) { over = a.problem; return null; }
       } catch (e) { /* try once more */ }
       await new Promise(ok => setTimeout(ok, 500));
     }
