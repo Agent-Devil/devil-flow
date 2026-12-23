@@ -13,6 +13,7 @@ import copy
 import re
 
 from .. import tech
+from .guard import clean
 
 OURS = "interviews_"
 
@@ -45,9 +46,8 @@ def _about(company: dict) -> str:
 def _tech(found: dict, typed: dict, no_names) -> dict:
     """The tools a person typed stay as they are; the ones only the interviews know are added."""
     have = {tech._key(t["name"]) for t in typed.get("tools") or []}
-    new = [{k: [no_names(v) if isinstance(v, str) else v for v in x] if isinstance(x, list) else x
-            for k, x in t.items() if k != "sources"}
-           for t in found.get("tools") or [] if tech._key(t["name"]) not in have]
+    told = [clean({k: v for k, v in t.items() if k != "sources"}, no_names) for t in found.get("tools") or []]
+    new = [t for t in told if tech._key(t["name"]) not in have]
     return {"tools": (typed.get("tools") or []) + new,
             "settled": sorted({*(typed.get("settled") or []), *(found.get("settled") or [])})}
 

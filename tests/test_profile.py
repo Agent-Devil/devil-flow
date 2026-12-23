@@ -52,6 +52,22 @@ def test_the_draft_holds_no_names_complaints_or_reports(h):
         assert said not in text
 
 
+def test_a_name_in_a_tool_is_taken_out_everywhere(h):
+    m = h.discovery._get("map")
+    for t in m["tech"]["tools"]:
+        if t["name"] == "CRM":
+            t["name"] = "Rohit's sheet"
+        else:
+            t["connects_to"] = ["Rohit's sheet"]
+    h.discovery._put("map", m)
+    p, to_do = h.draft_profile()
+    names = {t["name"] for t in p["tech"]["tools"]}
+    assert "Rohit" not in str(p["tech"]) + str(to_do) and "a colleague's sheet" in names
+    assert all(set(t["connects_to"]) <= names for t in p["tech"]["tools"])  # links between tools still match
+    h.set_up({**p, "go_live_approvers": ["farhan"]})
+    assert h.draft_profile()[0]["tech"] == p["tech"]  # not added twice
+
+
 def test_a_disagreement_is_marked_until_someone_settles_it(h):
     c = next(c for c in h.discovery.see_map(TEAM)["contradictions"] if c["kind"] == "rule")
     text = "\n".join(d["text"] for d in h.draft_profile()[0]["documents"].values())
