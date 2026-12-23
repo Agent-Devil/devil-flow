@@ -127,7 +127,7 @@ def test_the_demo_publishes_an_approved_post_to_the_practice_instagram(tmp_path)
     spec.loader.exec_module(demo)
     world = PracticeServer().start()
     try:
-        engine, keys = demo.build(str(tmp_path), world)
+        engine, keys, _ = demo.build(str(tmp_path), world)
         manager = Users(engine).login(keys["brand_manager"])
         d = screen.data(manager)
         assert len(d["mine"]) == len(demo.POSTS) - 1 and [s["with"] for s in d["stuck"]] == ["asha"]
