@@ -12,7 +12,7 @@ who is stuck or who told us what. The rules for that are in discovery/; this fil
 """
 from __future__ import annotations
 
-from . import design_screen
+from . import connect_screen, design_screen
 from .discovery.handover import Handover
 from .discovery.report import _num
 from .discovery.service import NotAllowed, Viewer
@@ -42,6 +42,8 @@ def data(session) -> dict | None:
     for p in now["picked"]:
         if p["stage"] == "approval":
             p["waits_for"] = design_screen.approvers(h.company(), h.desk.get(h.tenant, p["proposal_id"]))
+        elif p["stage"] == "live":
+            p["connected"] = bool(connect_screen.started_by(h.engine, h.tenant, p["flow"])) or p["cases"] > 0
     shown = _shown(h)
     out = {"team": kind == "team", "interviews": now["interviews"], "picked": now["picked"], "shown": shown,
            "up_to_date": now["problems"]["up_to_date"], "problems": []}
@@ -50,7 +52,8 @@ def data(session) -> dict | None:
     if kind == "owner":
         out["people"] = h.booking.overview(viewer)
         return out
-    return {**out, "ready": bool(h.discovery._get("handover")), "profile": now["profile"], "making": h.list_wanted(), "new_records": now["map"]["new_records"],
+    return {**out, "ready": bool(h.discovery._get("handover")), "profile": now["profile"], "making": h.list_wanted(),
+            "ignored": _ignored(h), "running": connect_screen.data(session), "new_records": now["map"]["new_records"],
             "version": h.discovery._version("problems"), "people": _people(h, viewer), "care": _care(h, viewer, now),
             "stuck": [{**s, "what": _job(s["job"], now["picked"])} for s in now["stuck"]]}
 
@@ -59,6 +62,12 @@ def _shown(h: Handover) -> bool:
     """Whether our team has passed on the newest list."""
     seen = h.discovery._get("list_shown")
     return bool(seen) and seen["version"] == h.discovery._version("problems")
+
+
+def _ignored(h: Handover) -> bool:
+    """Whether the list was asked for a while ago and no worker has started on it, as on a server without a Claude key."""
+    job, asked = h.discovery._get("handover_job", "list"), h.discovery._get("list_wanted")
+    return h.list_wanted() and job == {"tries": 0, "next_at": 0} and asked.get("at", 0) < h.clock.now() - 10 * 60
 
 
 def _problems(h: Handover, viewer: Viewer, picked: list[dict]) -> list[dict]:

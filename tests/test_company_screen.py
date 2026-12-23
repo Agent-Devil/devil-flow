@@ -148,6 +148,17 @@ def test_a_stuck_list_is_shown_and_tried_again(site, monkeypatch):
     assert h.run() == 1 and see("team")["problems"] and not see("team")["stuck"]
 
 
+def test_a_list_nobody_starts_on_is_pointed_out(site):
+    engine, h, see, press = site
+    h.run()
+    press("team", "make_list")
+    assert not see("team")["ignored"]
+    engine.clock.advance(11 * 60)
+    assert see("team")["ignored"]  # as on a server without a Claude key
+    h.run()
+    assert not see("team")["ignored"]
+
+
 def test_a_client_without_interviews_sees_nothing_new(engine):  # noqa: F811
     users = Users(engine)
     assert screen.data(users.login(users.add("lotus", "asha", "owner")))["company"] is None

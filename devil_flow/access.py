@@ -180,6 +180,12 @@ class Session:
         self._need("build")
         return self._engine.dry_run(doc, triggers, config=config)
 
+    def add_door(self, name: str, doc: dict) -> str | None:
+        """Let work in from outside (intake.py). Returns the key of a new web door, once."""
+        from .intake import Doors
+        self._need("build")
+        return Doors(self._all).add(self.user.tenant, name, doc)
+
     def set_secret(self, name: str, value: str) -> None:
         self._need("secrets")
         self._engine.secrets.put(self.user.tenant, name, value)

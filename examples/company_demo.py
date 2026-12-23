@@ -7,7 +7,8 @@ Eight people of a made-up lamp company were interviewed by a stand-in for the AI
   1. dev (Devil.ai's engineer) makes the problem list, reads it and shows it to the owner;
   2. nandini (the owner) picks "Logging new leads";
   3. dev answers the questions that staff could not, and the design comes back;
-  4. farhan (on the company's list of approvers) reads it and lets it go live.
+  4. farhan (on the company's list of approvers) reads it and lets it go live;
+  5. dev adds a form for staff under "Live automations", nandini fills it in, and ravi is asked to call the lead.
 
 The clock runs 60 times too fast, so that waiting ten minutes for a last word takes ten seconds. The stand-in can only
 design a flow for "Logging new leads"; any other pick ends up under "Held up".
@@ -100,13 +101,15 @@ def build(folder: str, world: PracticeServer) -> tuple[Engine, dict[str, str]]:
     Handover(engine, TENANT).set_up(profile)
     users = Users(engine)
     return engine, {"dev": users.add(TENANT, "dev", "engineer"), "nandini": users.add(TENANT, "nandini", "owner"),
-                    "farhan": users.add(TENANT, "farhan", "manager")}
+                    "farhan": users.add(TENANT, "farhan", "manager"),
+                    "ravi": users.add(TENANT, "ravi", "manager")}
 
 
 def work(engine: Engine) -> None:
     brain = DemoBrain(Booking(engine, TENANT))
     while True:
         handover.tick(engine, StandIn(), brain)
+        engine.run_until_idle()
         time.sleep(1)
 
 
