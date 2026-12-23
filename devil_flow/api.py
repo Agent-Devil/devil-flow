@@ -35,9 +35,9 @@ Public routes, each with its own check:
   POST /approve                            the confirm page's form
   GET  /webhooks/whatsapp                  Meta's subscription check (hub.verify_token)
   POST /webhooks/whatsapp                  button replies (X-Hub-Signature-256 checked with the app secret)
-  POST /intake                             one entry from a client's website (Bearer = the door's key, intake.py)
   GET  /bridge/jobs                        Tally bridge: jobs for its tenant (Bearer = tenant secret bridge_token)
   POST /bridge/jobs/{msg_id}               Tally bridge: report what Tally said
+  POST /intake                             one entry from a client's website (Bearer = the door's key, intake.py)
   GET  /health
 """
 from __future__ import annotations
