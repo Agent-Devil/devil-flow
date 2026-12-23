@@ -274,7 +274,7 @@ const PRACTICE={
 
 function seed(){
   const now=Date.now(),ago=m=>now-m*60000;
-  const S={v:2,side:'work',per:personal(ago),boards:structuredClone(BOARD_WHO),topics:{},kept:{},nohide:{},prs:seedPrs(ago),learn:{},prac:{},make:'leads',me:'ravi',look:'auto',seen:{},read:{},drafts:{},n:100,
+  const S={v:2,away:{},carry:{},side:'work',per:personal(ago),boards:structuredClone(BOARD_WHO),topics:{},kept:{},nohide:{},prs:seedPrs(ago),learn:{},prac:{},make:'leads',me:'ravi',look:'auto',seen:{},read:{},drafts:{},n:100,
   asks:[
    {id:'a1',title:'Pay Guntur Chilli Traders',amount:84480,from:'imran',who:'ravi',t:ago(95),app:'tally',status:'wait',chat:'accounts',
     facts:[['Bill','GCT/2231'],['Ordered','500 kg'],['Received','480 kg'],['Billed','480 kg at ₹176']],
@@ -292,10 +292,11 @@ function seed(){
   tasks:[
    {id:'t1',title:'Call Nizam Caterers about their enquiry',who:'divya',st:'todo',t:ago(1560),stuck:'No one has called for 26 hours',app:'zohocrm',chat:''},
    {id:'t2',title:'Book pickup for order 4471',who:'suresh',st:'doing',t:ago(300),stuck:'The courier did not confirm',app:'shiprocket',chat:'packing'},
-   {id:'t3',title:'Enter the cumin delivery in stock',who:'suresh',st:'todo',t:ago(500),app:'tally',chat:'accounts'},
+   {id:'t3',title:'Enter the cumin delivery in stock',who:'suresh',by:'imran',nw:1,st:'todo',t:ago(500),app:'tally',chat:'accounts'},
    {id:'t4',title:'Choose the smoky chilli label',who:'asha',st:'doing',t:ago(900),app:'canva',chat:'launch'},
    {id:'t5',title:'Finish 1,800 jars for Hyderabad',who:'lakshmi',st:'doing',t:ago(700),app:'sheets',chat:'packing'},
    {id:'t6',title:'Call the bank about the card machine',who:'ravi',st:'todo',t:ago(1000),chat:''},
+   {id:'t8',title:'Restart the sales data copy to the cloud',who:'kiran',st:'todo',t:ago(190),stuck:'The copy stopped at 11,240 of 18,000 rows',chat:''},
    {id:'t7',title:'Send December stock count',who:'imran',st:'done',t:ago(2000),app:'sheets',chat:'accounts'}],
   posts:[
    {id:'p1',by:'lakshmi',t:ago(48),pic:'jars',text:'Line 2 packed 1,240 turmeric jars before lunch. Our best morning this month.',likes:['ravi','asha','divya','suresh'],
