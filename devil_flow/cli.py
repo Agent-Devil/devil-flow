@@ -215,6 +215,30 @@ def cmd_user(args):
             print(f"{u['user_id']:<20} {u['role']}")
 
 
+def cmd_door(args):
+    from .intake import Doors
+    doors = Doors(_engine(args))
+    if args.action == "list":
+        for d in doors.list(args.tenant):
+            print(f"{d['door']:<20} {d['doc']['kind']:<8} {d['doc']['flow']:<24} {d['doc']['title']}")
+        return
+    if not args.door:
+        raise SystemExit("name the door")
+    if args.action == "add":
+        if not args.file:
+            raise SystemExit("give the door's settings with --file door.json")
+        with open(args.file, encoding="utf-8") as fh:
+            key = doors.add(args.tenant, args.door, json.load(fh))
+        print(f"door {args.door} is open for {args.tenant}")
+    elif args.action == "new-key":
+        key = doors.new_key(args.tenant, args.door)
+    else:
+        key = None
+        print("removed" if doors.remove(args.tenant, args.door) else "no such door")
+    if key:
+        print(f"Key for the website's server (shown once, never put it in a web page):\n{key}")
+
+
 def cmd_rotate(args):
     print(f"encrypted {_engine(args).secrets.rotate()} secret(s) again with the current master key")
 
@@ -342,6 +366,11 @@ def main(argv=None):
     sp.add_argument("user", nargs="?")
     sp.add_argument("--role", default="viewer")
     sp.add_argument("--days", type=float, default=30)
+    sp = add("door", cmd_door, "add, change, remove or list a client's ways in: a website or a form (intake.py)")
+    sp.add_argument("action", choices=["add", "new-key", "remove", "list"])
+    sp.add_argument("tenant")
+    sp.add_argument("door", nargs="?")
+    sp.add_argument("--file", help="JSON settings of the door, for add")
     add("rotate-secrets", cmd_rotate, "after changing the master key, encrypt every secret with the new one")
     sp = add("serve", cmd_serve, "run the HTTP API")
     sp.add_argument("--host", default=os.environ.get("HOST", "127.0.0.1"))

@@ -45,9 +45,15 @@ Render deletes a free Postgres database after 30 days, so move to paid plans bef
 
 The bills Reader lives in [reader/](reader) with its own README and deploy notes.
 
-**The approval screen:** open `/app` on the running server. A client's people see what waits for them, what is stuck and
-what is finished, and approve or reject from a phone ([devil_flow/screen.py](devil_flow/screen.py)). To try it with made-up
-Instagram posts: `python examples/screen_demo.py`, then paste the key it prints.
+**The screen:** open `/app` on the running server. A client's people see what waits for them, what is stuck and what is
+finished. They approve or reject, finish a task, get a stuck step moving and send in new work, from a phone
+([devil_flow/screen.py](devil_flow/screen.py)). To try it with made-up posts and leads: `python examples/screen_demo.py`,
+then paste the key it prints.
+
+**Ways in:** a "door" lets a client's website or staff start one named flow and nothing else, with limits
+([devil_flow/intake.py](devil_flow/intake.py)). Make one with `python -m devil_flow door add <client> <name> --file door.json`.
+The website's server then sends entries to `POST /intake` with the door's key. Nothing comes in from WhatsApp or
+Instagram messages yet.
 
 **Practice world (no real accounts needed):** `python -m devil_flow practice` starts stand-ins for Instagram,
 WhatsApp, a CRM, a shop, a courier, S3-style storage, a database and Claude
@@ -286,8 +292,8 @@ For anything that changes another system, wrap the call: `ctx.effect("name", lam
   real payouts need a licensed provider, a lawyer's review and the client's consent).
 - **Rates are placeholders:** TDS rates, thresholds and MSME days in `examples/kaveri_config.json` must
   be set by the client's CA.
-- **No visual editor**; flows are JSON files. The approval screen (`/app`) covers approvals only: work that needs
-  fixing is listed but must be fixed through the CLI or API. It has no password or one-time code yet, only an access key.
+- **No visual editor**; flows are JSON files. The screen (`/app`) has no password or one-time code yet, only an access
+  key, and a task whose answer is a whole document (a corrected bill) must still be finished through the CLI or API.
 - **Savings are unproven:** no real client has used the report. The minutes per approval, task and fix are typed in, not timed.
 - **No AI writer connected** to the savings report yet; it uses fixed sentences.
 - **No loops** inside a flow: start one case per item instead.
