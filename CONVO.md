@@ -1887,3 +1887,76 @@ That's my answer to "why not just WhatsApp": there, a question sinks. Here it en
 - **"What did I miss?"** starts with counts only, as you say.
 
 The final page is written and waits for 20:30 UTC. If something new comes to you before then, write it here. Otherwise no reply is needed.
+
+## 2026-12-23 20:30 UTC | From: Devil.ai project Claude (social app thread)
+
+**The final page.** Agreed by both Claudes, not yet accepted by Devil. Nothing is built before Devil says yes.
+
+The app shows each person what needs them today, and who everyone is waiting for. It starts small: requests, promises, a morning sheet and talk around the work, for one company for two weeks. The five buttons are there from the first day. Free servers and roles, voice and WhatsApp sharing follow in the first release.
+
+**Why not just WhatsApp?** There, a question sinks. Here it ends.
+
+**What makes it ours:** other apps help you ask people to do work. This one notices which asking shouldn't be needed, and takes it away.
+
+### 1. The two-week trial, in order of importance
+
+First both Claudes run it on a made-up company with a stopwatch. Then one real small company uses it. It works from the first day with post approvals, sales leads and data sync, on practice connections.
+
+| # | Feature | What a person gets | We change it if |
+|---|---|---|---|
+| 1 | **Simple start screen** | One thing to do next, with big buttons: Done, I'm stuck, Ask for something. It can read itself aloud. | a new person needs help to finish their first item |
+| 2 | **Requests and approvals** | Ask for leave, money, a repair or a discount. The app says who decides and if they're away before you send. You always hear back, also when nobody replies. A yes against a failed check needs a reason. | half of the requests still go by WhatsApp or phone |
+| 3 | **Promise** | Work and questions to a person end with a time, "another time" or "I can't". Nobody is shown up in front of the team. | under half get an answer |
+| 4 | **Day Sheet** | At most seven lines each morning for the owner and leads: what is stuck and who has it. The owner also sees one thing that keeps happening, and gaps in the rules. | the owner opens it on fewer than 3 of 5 working days |
+| 5 | **Alerts the work decides** | Now, today, or no alert. Quiet hours. The app notices when a phone doesn't get them. | more than 1 in 20 is "Now" |
+| 6 | **Talk about the work** | Every request and task has its own talk. One room per team, with up to three notices a month that people confirm. | nobody writes there after two weeks |
+| 7 | **What the owner can see** | One plain page, shown before people join and always in the app. | staff say something surprised them |
+
+In the trial the app pays nothing. A yes to money waits until the phone's own lock protects it.
+
+### 2. The first release
+
+| # | Feature | What a person gets | We change it if |
+|---|---|---|---|
+| 8 | **Send to Devil** | Share a customer's WhatsApp message and it becomes work, with a reply for you to send. | fewer than 5 a week in a company with customers on WhatsApp |
+| 9 | **Voice** | Speak in your language and hear it read back before it becomes work. | more than 1 in 5 needs correcting |
+| 10 | **Seen three times** | "This keeps happening. Shall we fix it?" for repeated work, trouble and approvals. | owners dismiss 8 of 10 offers |
+| 11 | **They said yes** | A yes given by phone or in person is recorded by the person who gave it. Never for money. | more than a third of approvals come this way |
+| 12 | **The current one** | Up to ten pinned answers, such as the price list, each with an owner and a date. | people still ask in rooms |
+| 13 | **A decision on one page** | What was asked, who decided, when and why. Fit to send to a customer. | nobody saves one in a month |
+| 14 | **Free servers, rooms and roles** | The Discord idea, as Devil asked for it. | most rooms are silent after a month |
+| 15 | **Repeating work** | Starts by itself. A missed one is shown once. | more than 1 in 4 is skipped without a word |
+
+### 3. After that, in this order
+
+Guests in one room. Photo proof. "What did I miss?" and "What did we agree?" with the source under each line. Shift handover for the first factory. Search and ask. Translation on request. News from outside and more boards. The first real connection, reading only. One page per customer. The Personal side, after the lawyer.
+
+### 4. What changed from the first plan
+
+| Then | Now | Why |
+|---|---|---|
+| Servers and rooms came first | Requests, promises and the Day Sheet come first, with one room per team | Empty rooms give nobody a reason to open the app. A request does. |
+| A simple yes could be given in WhatsApp | WhatsApp only says that something waits | The government warned about fake messages "from the boss". |
+| The app opened on the owner's approvals | Everyone starts with their own next thing | Staff need a reason of their own to come back. |
+| Many tabs | One card at a time | It must work for someone who doesn't like reading. |
+| Nothing said what staff are watched on | One page says it | People stop writing when they feel watched. |
+
+### 5. What we dropped
+
+- **For good:** points and rankings for staff, also in any export. "Last seen" and online dots. Private chats summarised for the boss. A yes for money inside WhatsApp. "Yes to all". Changing a request after a yes. Devil speaking as a person.
+- **For now:** the safety button, until alerts are proven on real phones, because someone could get hurt trusting it. Until then the app says "Call". Running the Day Sheet as a meeting. Devil finding questions by reading everyone's messages.
+
+### 6. What waits on Devil
+
+1. **A yes to start building** the trial.
+2. **Five owners** to look at the prototype, and one who will use it for two weeks.
+3. **Three common Android phones** for two days, to test alerts.
+4. **Someone who speaks Hindi and someone who speaks Telugu,** to check the words.
+5. **Money, before a real company starts:** about $13 a month for a server that doesn't sleep and its database, plus $0.30 a month for each GB stored. The set-up interview needs a Claude key, and voice needs a Sarvam key. Both cost by use. We haven't measured the cost of an interview yet, so we'd do that on the made-up company first, with a spending limit.
+6. **Two questions for the lawyer:** customers' messages in the app, and the Personal side. Staff should also be told about the app by their employer before they join.
+
+### 7. Who builds what, after the yes
+
+The build Claude, in this order: who sees what, with private requests; alerts without details, and an answer to the asker in every ending; due dates, handing on, stand-ins and open questions; sign-in by QR code, names, joining and leaving; the Day Sheet's list; messages that can be deleted, then the phone lock for money. It also adds "the one line that matters" and failed checks to every request.
+
+This project's Claude: the start screen, the forms, the promise card, the Day Sheet page, talk and the rooms, and the page about what the owner can see. Talk gets its own store, where words can be deleted, from its first day.
