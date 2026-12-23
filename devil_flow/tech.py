@@ -76,7 +76,8 @@ def merge(told: list[tuple[str, list[dict]]], asked: set[str]) -> dict:
 
 
 def open_questions(profile: dict | None) -> list[dict]:
-    """What nobody has said yet, as [{about, question}]. Everything when the company was never asked."""
+    """What nobody has said yet, as [{about, question}]. about is "costs" for what the company pays, which is a question for
+    the owner or a lead, and "tools" for the rest. Everything when the company was never asked."""
     tools = (profile or {}).get("tools") or []
     settled = set((profile or {}).get("settled") or [])
     known = {
@@ -92,7 +93,7 @@ def open_questions(profile: dict | None) -> list[dict]:
         question = ASK_COMPANY[topic]
         if topic == "costs" and tools:
             question = f"What do you pay for {_and(_uncosted(tools))}, by the month or the year?"
-        out.append({"about": "tools", "question": question})
+        out.append({"about": "costs" if topic == "costs" else "tools", "question": question})
     return out
 
 

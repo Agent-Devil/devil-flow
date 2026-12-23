@@ -116,17 +116,52 @@ def test_instagram_down_while_preparing_the_post_recovers_alone(r):
     assert r.status(cid) == "completed" and len(r.live()) == 1
 
 
-def test_an_unclear_publish_is_never_sent_again_without_a_person(r):
+def unclear_publish(r, status_after):
+    """The publish call gets no clear answer; afterwards Instagram gives the container this status."""
     cid = r.start("instagram_post", post())
-    account = r.server.config()["instagram"]["account_id"]
-    r.fail(f"/instagram/v1/{account}/media_publish")
+    r.fail(f"/instagram/v1/{r.server.config()['instagram']['account_id']}/media_publish")
     r.decide(cid)
+    container = r.world.ig_containers[r.engine.state(cid).outputs["container"]["json"]["id"]]
+    if status_after == "PUBLISHED":  # it had gone out; only the answer was lost
+        container["published_as"] = "igm_lost"
+        r.world.ig_media["account"] = [{"id": "igm_lost"}]
+    else:
+        container["status"] = status_after
+    return cid, container
+
+
+def publish_calls(r):
+    return sum(q["path"].endswith("/media_publish") for q in r.world.log)
+
+
+def test_a_publish_whose_answer_was_lost_is_not_sent_again(r):
+    cid, _ = unclear_publish(r, "PUBLISHED")
+    r.run(hours=2)
+    assert r.status(cid) == "completed" and publish_calls(r) == 1 and len(r.live()) == 1
+    assert any(t.endswith("is live on Instagram.") for t in r.texts("notice"))
+
+
+def test_a_publish_that_did_not_happen_is_sent_again(r):
+    cid, _ = unclear_publish(r, "FINISHED")
+    r.run(hours=2)
+    assert r.status(cid) == "completed" and publish_calls(r) == 2 and len(r.live()) == 1
+
+
+def test_a_publish_still_in_progress_is_waited_for(r):
+    cid, container = unclear_publish(r, "IN_PROGRESS")
+    r.run(hours=1)
+    assert r.steps(cid)["publish"] == "ready" and publish_calls(r) == 1
+    container["published_as"] = "igm_late"
+    r.run(hours=2)
+    assert r.status(cid) == "completed" and publish_calls(r) == 1
+
+
+@pytest.mark.parametrize("status", ["ERROR", "EXPIRED", "SOMETHING_NEW"])
+def test_a_publish_instagram_cannot_settle_goes_to_a_person(r, status):
+    cid, container = unclear_publish(r, status)
     r.run(hours=3)
-    assert r.steps(cid)["publish"] == "needs_human" and r.live() == []
+    assert r.steps(cid)["publish"] == "needs_human" and publish_calls(r) == 1 and r.live() == []
     assert r.texts("alert")
-    r.engine.resolve(cid, "publish", "clear_effect", "brand_manager", note="looked at Instagram: not there")
-    r.run()
-    assert r.status(cid) == "completed" and len(r.live()) == 1
 
 
 def test_a_revoked_instagram_token_blocks_then_works_once_replaced(r):
@@ -200,6 +235,30 @@ def test_a_phone_only_lead_is_not_sent_twice_when_unclear(r):
     cid = r.start("lead_followup", {**LEAD, "email": None})
     r.run(hours=2)
     assert r.steps(cid)["crm"] == "needs_human" and r.world.contacts == {}
+
+
+def test_a_repeat_enquiry_with_the_phone_typed_differently_is_caught(r):
+    r.start("lead_followup", {**LEAD, "phone": "+91 98480-00101"})
+    cid = r.start("lead_followup", {**LEAD, "lead_id": "L-2", "email": "other@example.com", "phone": "098480 00101"})
+    assert r.steps(cid)["dedupe"] == "needs_human"
+    assert [c["phone"] for c in r.world.contacts.values()] == ["+919848000101"]
+
+
+def test_a_phone_only_lead_refused_for_being_too_fast_is_sent_again_alone(r):
+    r.fail("/crm/", status=429)
+    cid = r.start("lead_followup", {**LEAD, "email": None})
+    r.run(hours=1)
+    assert r.steps(cid)["call"] == "waiting" and len(r.world.contacts) == 1
+
+
+def test_a_revoked_crm_key_needs_only_a_retry_once_replaced(r):
+    r.engine.secrets.put(demo.TENANT, "crm_token", "bad")
+    cid = r.start("lead_followup", {**LEAD, "email": None})
+    assert r.steps(cid)["crm"] == "blocked"
+    r.engine.secrets.put(demo.TENANT, "crm_token", "a-new-token")
+    r.engine.resolve(cid, "crm", "retry", "ravi", note="key renewed")
+    r.run()
+    assert r.steps(cid)["call"] == "waiting" and len(r.world.contacts) == 1
 
 
 def test_a_lead_with_no_email_or_phone_goes_to_sales_not_the_crm(r):

@@ -214,7 +214,7 @@ def test_only_the_open_part_is_asked_and_the_interviews_come_before_the_profile(
     brain, j = PracticeBrain(sample("sales_lead")["replies"]), sample("sales_lead")
     tech = {"tools": [{"name": "Zoho", "kind": "app", "holds": ["leads"], "costs": []}], "settled": ["connections"]}
     d = Architect(brain).design(j["job"], company, j["answers"], tech=tech)
-    assert [q["question"] for q in d["questions"]] == ["What do you pay for Zoho, by the month or the year?"]
+    assert d["questions"] == [{"about": "costs", "question": "What do you pay for Zoho, by the month or the year?"}]
     tech["tools"][0]["costs"] = [{"amount": 900, "per": "month"}]
     d = Architect(brain).design(j["job"], company, j["answers"], tech=tech)
     assert d["outcome"] == "draft" and "Zoho" in brain.messages[0] and "order history" not in brain.messages[0]

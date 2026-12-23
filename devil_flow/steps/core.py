@@ -5,8 +5,9 @@ import json
 import urllib.error
 import urllib.request
 
+from .. import expr
 from ..errors import DataError, PermanentError, Suspend, TransientError
-from .base import StepType
+from .base import NOT_DONE, StepType
 
 
 class SetStep(StepType):
@@ -180,10 +181,11 @@ class _Http(StepType):
         except urllib.error.HTTPError as e:
             body = e.read().decode("utf-8", "replace")[:500]
             if e.code in (401, 403):
-                raise PermanentError(f"HTTP {e.code}: not allowed (check the credential)", body=body)
+                raise PermanentError(f"HTTP {e.code}: not allowed (check the credential)", body=body, not_applied=True)
             if e.code == 429 or e.code >= 500:
-                raise TransientError(f"HTTP {e.code}", body=body)
-            raise DataError(f"HTTP {e.code}", body=body)
+                raise TransientError(f"HTTP {e.code}", body=body, not_applied=e.code == 429)
+            # 408 and 409 leave room for an earlier copy of the request having worked; the rest are plain refusals
+            raise DataError(f"HTTP {e.code}", body=body, not_applied=e.code not in (408, 409))
         except (urllib.error.URLError, TimeoutError, ConnectionError) as e:
             raise TransientError(f"could not reach {p['url']}: {e}", not_applied=isinstance(e, ConnectionRefusedError))
         try:
@@ -204,11 +206,39 @@ class HttpGetStep(_Http):
 
 
 class HttpPostStep(_Http):
+    params = {**_Http.params, "check_done": {"type": "object"}}
     name = "http.post"
     side_effect = "write"
     method = "POST"
     description = ("Write to an HTTP API, once (sends an Idempotency-Key header). Set safe_to_resend when the API "
-                   "honours that header, so a call that failed unclearly is sent again instead of going to a person.")
+                   "honours that header, so a call that failed unclearly is sent again instead of going to a person. If the API can "
+                   "say whether the change happened, set check_done instead: {url, field, done: [values], not_done: "
+                   "[values], wait: [values]}. After an unclear failure the field is read from url first.")
+
+    def check(self, step, flow):
+        c = step.params.get("check_done")
+        if c is None:
+            return []
+        problems = [f"check_done needs {k}" for k in ("url", "field", "done") if not c.get(k)]
+        problems += [f"check_done.{k} must be a list" for k in ("done", "not_done", "wait") if not isinstance(c.get(k, []), list)]
+        problems += [f"check_done: unknown key '{k}'" for k in c if k not in ("url", "field", "done", "not_done", "wait")]
+        return problems
+
+    def reconcile(self, ctx, idem_key, effect):
+        p = expr.render(ctx.step.params, ctx.env, ctx.now)
+        c = p.get("check_done")
+        if not c:
+            return None
+        got = HttpGetStep()._call(ctx, {"url": c["url"], "auth_secret": p.get("auth_secret"), "timeout_s": p.get("timeout_s")})
+        value = got["json"].get(c["field"]) if isinstance(got["json"], dict) else None
+        ctx.note("asked the other system whether it happened", field=c["field"], value=value)
+        if value in c["done"]:
+            return {**got, "checked": True}
+        if value in c.get("not_done", []):
+            return NOT_DONE
+        if value in c.get("wait", []):
+            raise TransientError(f"the other system is still working on it ({c['field']} is {value})")
+        return None
 
     def run(self, ctx, p):
         return ctx.effect("post", lambda key: self._call(ctx, p, idem_key=key), resend_safe=bool(p.get("safe_to_resend")))

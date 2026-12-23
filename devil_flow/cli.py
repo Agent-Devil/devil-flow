@@ -11,7 +11,7 @@ import json
 import os
 import sys
 
-from . import audit, insights
+from . import audit, insights, schedule
 from .channels import Dispatcher
 from .discovery import booking
 from .engine import Engine
@@ -397,6 +397,7 @@ def main(argv=None):
     sp.add_argument("--every", type=float, default=15)
     sp.add_argument("--once", action="store_true")
     insights.add_commands(add, _engine)
+    schedule.add_commands(add, _engine)
     args = p.parse_args(argv)
     args.fn(args)
 
