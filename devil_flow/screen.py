@@ -369,13 +369,14 @@ function runningCard(r) {
   c.append(el('p', r.started_by.length ? 'Started by: ' + r.started_by.join(', ') + '.' : 'Nothing starts it yet.', r.started_by.length ? 'soft' : 'bad'));
   if (r.why) c.append(el('p', 'It cannot be connected here: ' + r.why + '.', 'soft'));
   const form = way => {
-    const ask = r.fields || [], first = [{name: 'title', label: way === 'web' ? 'Name of the website form' : 'Name staff see on the button', kind: 'text', max: 80, required: true, value: r.title}];
+    const ask = r.fields || [], first = [{name: 'title', label: way === 'web' ? 'Name of the website form' : 'Name staff see on the button', kind: 'text', max: 80, required: true, value: r.title},
+      {name: 'made_up_id', label: 'May we make this up? ' + r.id.label + '. Say No if it is a real number, such as an order number.', kind: 'yesno', required: true}];
     return {fields: first.concat(ask.map(f => ({name: 'always_' + f.name, label: 'Is it always filled in? ' + f.label, kind: 'yesno', required: true, value: true}))),
-      send: v => at(way)({title: v.title, optional: ask.filter(f => !v['always_' + f.name]).map(f => f.name)})};
+      send: v => at(way)({title: v.title, made_up_id: v.made_up_id, optional: ask.filter(f => !v['always_' + f.name]).map(f => f.name)})};
   };
   const ways = {web: () => ({label: 'Connect the website', help: 'You get a key for the website. It is shown once.', ...form('web'), done: x => x.key ? 'Connected. Have the website send ' + x.fields.join(', ') + ' to ' + location.origin + '/intake with this key, shown only now: ' + x.key : 'Changed. The website keeps its key.'}),
     people: () => ({label: 'Add a form for staff', help: 'It shows up at the top of this screen for the company\u2019s staff.', ...form('people'), done: 'Added.'}),
-    timer: () => ({label: 'Start it on a timer', fields: [{name: 'every_minutes', label: 'Every how many minutes?', kind: 'number', required: true, value: 60}], send: at('timer'), done: 'The timer is on.'})};
+    timer: () => ({label: 'Start it on a timer', help: 'Once a day is 1440 minutes. Each run starts five minutes late, so that late entries are counted.', fields: [{name: 'every_minutes', label: 'Every how many minutes?', kind: 'number', required: true, value: 1440}, {name: 'at', label: 'First run at (India time)', kind: 'text', max: 5, required: true, value: '07:00'}], send: at('timer'), done: 'The timer is on.'})};
   if (r.ways.length) actions(c, r.ways.map((w, i) => ({go: !i && !r.started_by.length, ...ways[w]()})));
   return c;
 }
@@ -393,6 +394,7 @@ function listCard(co) {
     if (!fresh || co.new_records) list.push({label: again ? 'Make the list again' : 'Make the problem list', go: !fresh, fields: [], help: again ? 'The owner will not see the new list until you have read it.' : 'It uses every interview written up so far. The owner sees nothing until you have read it.', send: post('make_list', {}), done: 'Started. It takes a few minutes.'});
   }
   if (co.shown) c.append(el('p', 'The owner can see the list.', 'soft'));
+  if (co.ready && !co.profile) c.append(el('p', 'The company profile is not filled in yet. The owner can pick a problem, but the design waits for the profile.', co.picked.length ? 'bad' : 'soft'));
   if (list.length) actions(c, list);
   return c;
 }
@@ -413,6 +415,7 @@ function company(co) {
     if (co.people.length) { const ul = el('ul', null, 'card people'); ul.append(...co.people.map(personRow)); box.append(ul); }
     part(box, 'Picked by the owner', co.picked.map(p => pickedCard(p, co)));
     part(box, 'Live automations', co.running.map(runningCard));
+    if (co.running.length) box.append(el('p', 'After a change in the company profile, connect again so that new cases use it.', 'soft'));
     if (co.care.length) { const c = el('article', null, 'card'); c.append(...co.care.map(t => el('p', t))); part(box, 'Look at this first', [c]); }
     part(box, 'Problem list', co.problems.map(p => problemCard(p, co)));
     return;

@@ -14,6 +14,9 @@ sends something in.
 | web    | the client's website, from its own server  | POST /intake with "Authorization: Bearer <key>"       |
 | people | the client's staff, logged in              | the form on the screen, POST /app/submit (access.py)  |
 
+Devil Flow makes up the value of ``id_field``. With ``"own_id": true`` the entry brings it, as one of the fields: a real
+order number, for instance. The same number then starts one case, as the flow's case_key says.
+
 The key of a web door must stay on the website's server. Do not put it in the page itself, where any visitor can
 read it. If it does leak, all it can do is send in more of the same kind of entry, up to the door's limits, and
 `door new-key` replaces it.
@@ -41,7 +44,7 @@ _FIELD_RE = re.compile(r"[a-z][a-z0-9_]{0,40}")
 _PREFIX_RE = re.compile(r"[A-Za-z][A-Za-z0-9]{0,11}")
 _SUBMISSION_RE = re.compile(r"[A-Za-z0-9_.:-]{8,100}")
 _CONTROL_RE = re.compile(r"[\x00-\x08\x0b-\x1f\x7f]")
-_SETTINGS = {"kind", "flow", "title", "id_field", "id_prefix", "person_field", "fields", "config", "per_minute", "per_day"}
+_SETTINGS = {"kind", "flow", "title", "id_field", "id_prefix", "person_field", "fields", "config", "per_minute", "per_day", "own_id"}
 
 
 class TooMany(Exception):
@@ -71,7 +74,10 @@ def check_door(doc: dict) -> dict:
         raise ValueError("person_field is only for a people door, where the login says who it is")
     if not isinstance(doc.get("config", {}), dict):
         raise ValueError("config must be an object")
-    fields, names = [], {doc["id_field"], person_field, "path", "submission_id"}  # a file path may only come from our own code
+    own_id = doc.get("own_id", False)
+    if not isinstance(own_id, bool):
+        raise ValueError("own_id must be true or false")
+    fields, names = [], {None if own_id else doc["id_field"], person_field, "path", "submission_id"}  # a file path may only come from our own code
     if not isinstance(doc.get("fields"), list) or not doc["fields"]:
         raise ValueError("fields must be a list with at least one field")
     for f in doc["fields"]:
@@ -90,10 +96,12 @@ def check_door(doc: dict) -> dict:
         names.add(name)
         fields.append({"name": name, "label": f.get("label") or name.replace("_", " ").capitalize(), "kind": kind,
                        "required": bool(f.get("required")), "max": longest})
+    if own_id and not any(f["name"] == doc["id_field"] and f["required"] for f in fields):
+        raise ValueError(f"with own_id, '{doc['id_field']}' must be a required field")
     for k, default in (("per_minute", PER_MINUTE), ("per_day", PER_DAY)):
         if type(doc.get(k, default)) is not int or doc.get(k, default) < 1:
             raise ValueError(f"{k} must be a whole number above 0")
-    return {"kind": doc["kind"], "flow": doc["flow"], "title": doc["title"], "id_field": doc["id_field"], "id_prefix": prefix,
+    return {"kind": doc["kind"], "flow": doc["flow"], "title": doc["title"], "id_field": doc["id_field"], "id_prefix": prefix, "own_id": own_id,
             "person_field": person_field, "fields": fields, "config": doc.get("config", {}),
             "per_minute": doc.get("per_minute", PER_MINUTE), "per_day": doc.get("per_day", PER_DAY)}
 
@@ -141,7 +149,8 @@ def _start(engine, door: dict, values: dict, submission_id: str | None, actor: s
         raise ValueError("submission_id: 8 to 100 letters, digits and _ . : -")
     # one short reference per submission; a person's id is part of it so two people's ids cannot collide
     ref = _hash("|".join((door["tenant"], door["door"], person or "", submission_id)))[:12]
-    trigger[doc["id_field"]] = f"{doc['id_prefix']}-{ref}"
+    if not doc.get("own_id"):
+        trigger[doc["id_field"]] = f"{doc['id_prefix']}-{ref}"
     if doc["person_field"]:
         trigger[doc["person_field"]] = person
     return engine.start_case(doc["flow"], trigger, config=doc["config"], actor=actor)

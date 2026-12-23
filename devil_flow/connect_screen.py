@@ -5,22 +5,28 @@
   POST /app/connect/people  a form on this screen for the client's staff (intake.py)
   POST /app/connect/timer   every so many minutes (schedule.py)
 
-The fields come from the design: the name, the meaning and an example value of everything the flow starts from. The
-settings a case runs with come from the company profile, never from the page.
+The fields come from the design: the name, the meaning and an example value of everything the flow starts from. Our
+engineer says whether the number that tells entries apart may be made up (a form entry) or is a real one that has to be
+sent (an order number); guessing wrong would look up an order that does not exist.
+
+The settings a case runs with come from the company profile, never from the page. They are copied when the flow is
+connected, so connect it again after the profile changes.
 """
 from __future__ import annotations
 
+import datetime as dt
+import hashlib
 import re
 
 from .architect.company import Company
 from .architect.core import Architect
 from .architect.desk import ArchitectDesk
 from .discovery.service import Discovery
+from .discovery.when import IST
 from .intake import KINDS, _doors
 from .schedule import Timers
 
 WINDOW = {"window", "since", "until"}  # what a timer gives a flow (schedule.py)
-WAYS = {"web": "website", "people": "staff"}
 
 
 def data(session) -> list[dict]:
@@ -39,7 +45,7 @@ def data(session) -> list[dict]:
 def started_by(engine, tenant: str, flow_id: str) -> list[str]:
     out = [{"web": "The website", "people": "A form for staff"}[d["doc"]["kind"]]
            for d in _doors(engine.store, tenant) if d["doc"]["flow"] == flow_id]
-    return out + [f"A timer, every {t['every_s'] // 60} minutes" + ("" if t["active"] else " (paused)")
+    return out + [f"A timer, every {int(t['every_s'] // 60)} minutes" + ("" if t["active"] else " (paused)")
                   for t in Timers(engine).list(tenant) if t["flow_id"] == flow_id]
 
 
@@ -54,9 +60,13 @@ def _ways(design: dict) -> dict:
     fields = [{"name": k, "label": meaning[k] or k.replace("_", " "), "kind": _kind(k, v)}
               for k, v in ((k, example[k]) for k in meaning if k in example) if k != key[1]]
     odd = [f["label"] for f in fields if f["kind"] is None]
+    known = meaning.get(key[1]) or key[1].replace("_", " ")
+    if _kind(key[1], example.get(key[1])) is None:
+        odd.append(known)
     if odd or not fields:
         return {"ways": [], "why": f"a form cannot send this: {', '.join(odd)}" if odd else "it starts from nothing a form could send"}
-    return {"ways": ["web", "people"], "fields": fields, "id_field": key[1]}
+    return {"ways": ["web", "people"], "fields": fields, "id_field": key[1],
+            "id": {"name": key[1], "label": known, "kind": _kind(key[1], example[key[1]])}}
 
 
 def _kind(name: str, example) -> str | None:
@@ -73,6 +83,18 @@ def _kind(name: str, example) -> str | None:
     return "long" if len(example) > 60 or re.search("message|note|text|caption|description|details|comment", name) else "text"
 
 
+def _first(now: float, minutes: int, at) -> str:
+    """The start of a timer's first window, so that a window ends at the next ``at`` ("07:00", India time) and none is owed."""
+    m = re.fullmatch(r"([01]?\d|2[0-3])[:.]([0-5]\d)", at.strip()) if isinstance(at, str) else None
+    if not m:
+        raise ValueError("write the time as hours and minutes, such as 07:00")
+    today = dt.datetime.fromtimestamp(now, IST)
+    end = today.replace(hour=int(m[1]), minute=int(m[2]), second=0, microsecond=0)
+    if end <= today:
+        end += dt.timedelta(days=1)
+    return (end - dt.timedelta(minutes=minutes)).isoformat()
+
+
 def act(session, way: str, body: dict) -> dict:
     engine, tenant = session.engine_for("build"), session.user.tenant
     p = ArchitectDesk(engine, Architect(None)).get(tenant, str(body.get("proposal_id")))
@@ -86,7 +108,7 @@ def act(session, way: str, body: dict) -> dict:
         minutes = body.get("every_minutes")
         if not isinstance(minutes, (int, float)) or minutes != int(minutes) or not 5 <= minutes <= 7 * 1440:
             raise ValueError("choose a whole number of minutes, from 5 to 10080 (a week)")
-        Timers(engine).add(tenant, flow_id, int(minutes), config=config)
+        Timers(engine).add(tenant, flow_id, int(minutes), config=config, start=_first(engine.clock.now(), int(minutes), body.get("at")))
         return {"ok": True}
     title = str(body.get("title") or "").strip()[:80]
     if not title:
@@ -94,7 +116,13 @@ def act(session, way: str, body: dict) -> dict:
     optional = body.get("optional") or []
     if not isinstance(optional, list) or set(optional) - {f["name"] for f in can["fields"]}:
         raise ValueError("optional must name fields of this flow")
-    door = {"kind": way, "flow": flow_id, "title": title, "id_field": can["id_field"], "id_prefix": "WEB" if way == "web" else "FORM",
-            "fields": [{**f, "max": KINDS[f["kind"]], "required": f["name"] not in optional} for f in can["fields"]], "config": config}
-    key = session.add_door(f"{flow_id[:30].rstrip('_')}-{WAYS[way]}", door)
-    return {"ok": True, "key": key, "fields": [f["name"] for f in can["fields"]]}
+    if not isinstance(body.get("made_up_id"), bool):
+        raise ValueError(f"say whether we may make up: {can['id']['label']}")
+    fields = can["fields"] if body["made_up_id"] else [can["id"], *can["fields"]]
+    door = {"kind": way, "flow": flow_id, "title": title, "id_field": can["id_field"], "own_id": not body["made_up_id"], "id_prefix": "WEB" if way == "web" else "FORM",
+            "fields": [{**f, "max": KINDS[f["kind"]], "required": f["name"] not in optional} for f in fields], "config": config}
+    name = f"{flow_id[:24].rstrip('_')}-{hashlib.sha256(flow_id.encode()).hexdigest()[:8]}-{way}"
+    if any(d["door"] == name and d["doc"]["flow"] != flow_id for d in _doors(engine.store, tenant)):
+        raise ValueError(f"the door '{name}' belongs to another flow")
+    key = session.add_door(name, door)
+    return {"ok": True, "key": key, "fields": [f["name"] for f in fields]}

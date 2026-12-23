@@ -246,6 +246,28 @@ def cmd_door(args):
         print(f"Key for the website's server (shown once, never put it in a web page):\n{key}")
 
 
+def cmd_client(args):
+    h = handover.Handover(_engine(args), args.tenant)
+    try:
+        if args.action == "on":
+            h.discovery._need("company")
+            h.set_up()
+            print(f"on for {args.tenant}: with a Claude key on the server, finished interviews are now written up, which costs money")
+        elif args.action == "draft-profile":
+            profile, to_do = h.draft_profile()
+            with open(args.file, "x", encoding="utf-8") as fh:  # never over a file someone has filled in
+                json.dump(profile, fh, indent=2, ensure_ascii=False)
+            print(f"wrote {args.file}. Still to fill in:" if to_do else f"wrote {args.file}")
+            print("\n".join(f"- {t}" for t in to_do))
+        else:
+            h.set_up(_load(args.file))
+            print(f"the Architect now works from this profile for {args.tenant}")
+    except FileExistsError:
+        sys.exit(f"{args.file} is already there; choose another name")
+    except (LookupError, ValueError) as e:
+        sys.exit(str(e.args[0] if e.args else e))
+
+
 def cmd_rotate(args):
     print(f"encrypted {_engine(args).secrets.rotate()} secret(s) again with the current master key")
 
@@ -394,6 +416,10 @@ def main(argv=None):
     sp.add_argument("user", nargs="?")
     sp.add_argument("--role", default="viewer")
     sp.add_argument("--days", type=float, default=30)
+    sp = add("client", cmd_client, "turn on the way from interviews to a running flow, and fill in the company profile")
+    sp.add_argument("action", choices=["on", "draft-profile", "set-profile"])
+    sp.add_argument("tenant")
+    sp.add_argument("--file", default="company.json", help="the company profile to write (draft-profile) or read (set-profile)")
     sp = add("door", cmd_door, "add, change, remove or list a client's ways in: a website or a form (intake.py)")
     sp.add_argument("action", choices=["add", "new-key", "remove", "list"])
     sp.add_argument("tenant")

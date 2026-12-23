@@ -8,7 +8,8 @@
 
 Two steps stay with a person on purpose: staff are promised that the map is reviewed, and nothing goes live without approval.
 
-It works only for clients that were set up with ``Handover.set_up``, because it calls Claude, which costs money. A step
+It works only for clients that were set up with ``Handover.set_up``, because it calls Claude, which costs money. The
+Architect waits until the client also has a company profile, which ``draft_profile`` prepares from the interviews. A step
 that fails is tried again after 5 minutes, 15 minutes and 45 minutes. Then it waits for our team (``try_again``).
 """
 from __future__ import annotations
@@ -21,6 +22,7 @@ from ..architect.desk import ArchitectDesk
 from ..engine import Engine
 from ..store import loads
 from .booking import Booking
+from .profile import draft
 from .service import Discovery, NotAllowed, Viewer
 
 MINUTE = 60
@@ -45,10 +47,23 @@ class Handover:
 
     # ---------------------------------------------------------------- what our team does
 
-    def set_up(self, profile: dict) -> None:
-        """Turn this on for the client. ``profile`` is the company file the Architect works from (see architect/company.py)."""
-        Company(profile, self.engine.registry)  # refuses a wrong one
+    def set_up(self, profile: dict | None = None) -> None:
+        """Turn this on for the client. ``profile`` is the company file the Architect works from (see architect/company.py).
+        Without one the interviews are written up and the problem list can be made; the Architect waits."""
+        if profile is None:
+            profile = self._profile()
+        else:
+            Company(profile, self.engine.registry)  # refuses a wrong one
         self.discovery._put("handover", {"profile": profile})
+
+    def draft_profile(self) -> tuple[dict, list[str]]:
+        """(a company profile filled in from the interviews, what a person still has to add). Nothing is saved: our team
+        completes it and hands it to ``set_up``. What is in the current profile stays."""
+        d = self.discovery
+        return draft(d._need("company"), d._need("map"), d._no_names(), self._profile())
+
+    def _profile(self) -> dict | None:
+        return (self.discovery._get("handover") or {}).get("profile")
 
     def company(self) -> Company:
         return Company(self.discovery._need("handover")["profile"], self.engine.registry)
@@ -83,7 +98,7 @@ class Handover:
                     done += self._try(f"record:{r['session_id']}", self.discovery.write_record, r["session_id"])
             if self.list_wanted():
                 done += self._try("list", self._make_list)
-        if self.brain:
+        if self.brain and self._profile():
             for problem_id, brief in self._picked().items():
                 p = self._proposal(problem_id)
                 if p is None:
@@ -151,7 +166,8 @@ class Handover:
          "picked": [{problem_id, name, stage, proposal_id, flow, cases, questions_open}]}
 
         stage: drafting, questions, approval, live, declined, cannot_build, failed_checks or stuck.
-        Our team also gets "stuck" ([{job, error}] for ``try_again``) and each picked problem's "questions".
+        Our team also gets "stuck" ([{job, error}] for ``try_again``), "profile" (whether the Architect has the company
+        profile it needs) and each picked problem's "questions".
         """
         if viewer.kind == "head":
             raise NotAllowed("department heads do not see this")
@@ -169,6 +185,7 @@ class Handover:
         }
         if team:
             out["stuck"] = [{"job": j, "error": e} for j, e in stuck.items()]
+            out["profile"] = bool(self._profile())
         return out
 
     def _stands(self, problem_id: str, brief: dict, stuck: dict[str, str], team: bool) -> dict:
