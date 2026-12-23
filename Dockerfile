@@ -4,7 +4,7 @@ FROM python:3.12-slim
 WORKDIR /srv
 COPY pyproject.toml README.md ./
 COPY devil_flow devil_flow
-RUN pip install --no-cache-dir ".[postgres]"
+RUN pip install --no-cache-dir ".[postgres,ai]"
 COPY flows flows
 RUN useradd --create-home app && mkdir -p /data && chown app /data
 USER app

@@ -54,7 +54,9 @@ class WhatsAppCloud:
     def build(self, to: str, body: dict) -> dict:
         msg = {"messaging_product": "whatsapp", "to": digits(to)}
         text = body.get("text") or ""
-        if body.get("kind") == "approval_request":
+        if body.get("message"):  # already in WhatsApp's shape (the interview booking bot)
+            msg.update(body["message"])
+        elif body.get("kind") == "approval_request":
             yes = approval_payload(body["approval_id"], "approve", body["approve"]["sig"])
             no = approval_payload(body["approval_id"], "reject", body["reject"]["sig"])
             if self.approval_template:
@@ -145,10 +147,10 @@ class Dispatcher:
         self.engine = engine
         self.printer = printer
 
-    def _whatsapp(self, tenant, case_id):
+    def _whatsapp(self, tenant, case_id, via=None):
         engine = self.engine.for_tenant(tenant)
         cfg = (engine.case(case_id)["config"] or {}) if case_id else {}
-        wa = cfg.get("whatsapp") or {}
+        wa = cfg.get("whatsapp") or via or {}  # a message without a case says which number it goes out from
         token = engine.secrets.get(tenant, "whatsapp_token")
         if not token or not wa.get("phone_number_id"):
             raise RuntimeError(f"WhatsApp is not set up for tenant {tenant} (secret whatsapp_token, config.whatsapp.phone_number_id)")
@@ -169,7 +171,7 @@ class Dispatcher:
                     with open(path, "a", encoding="utf-8") as fh:
                         fh.write(dumps({"tenant": m["tenant"], "msg_id": m["msg_id"], "to": m["recipient"], **m["body"]}) + "\n")
                 elif ch == "whatsapp":
-                    self._whatsapp(m["tenant"], m["case_id"]).send(m["recipient"], m["body"])
+                    self._whatsapp(m["tenant"], m["case_id"], m["body"].get("via")).send(m["recipient"], m["body"])
                 else:
                     raise RuntimeError(f"unknown channel {ch}")
                 status, err = "sent", None

@@ -13,6 +13,7 @@ import sys
 
 from . import audit, insights, schedule
 from .channels import Dispatcher
+from .discovery import booking
 from .engine import Engine
 from .errors import ApprovalError, FlowInvalid
 from .security import new_master_key
@@ -115,11 +116,13 @@ def cmd_work(args):
         while True:
             n = eng.run_until_idle(500)
             eng.tick()
+            booking.tick(eng)
             disp.deliver()
             if not n:
                 time.sleep(args.poll)
     n = eng.run_until_idle()
     timed = eng.tick()
+    booking.tick(eng)
     sent = disp.deliver()
     print(f"ran {n} step(s); {len(timed)} approval timeout(s); messages {sent}")
 
@@ -251,6 +254,7 @@ def _worker_loop(db: str, poll: float):  # pragma: no cover
         try:
             n = eng.run_until_idle(500)
             eng.tick()
+            booking.tick(eng)
             disp.deliver()
         except Exception as e:  # keep the web service up; the step's own error handling has already run
             print(f"worker loop error: {e!r}", flush=True)
