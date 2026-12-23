@@ -2,8 +2,10 @@
 
   GET /app         the page. It holds no data, so it needs no login
   GET /app/data    what the page shows, for the logged-in person's own client (access.py)
+  POST /app/submit a form the client's people can fill in to start work (intake.py)
 
-Decisions go through the ordinary route, POST /approvals/{id}/decide, so the screen has no power of its own.
+Answers go through the ordinary routes (/approvals/{id}/decide, /cases/{id}/steps/{step}/finish and /resolve), so
+the screen has no power of its own.
 The page shows any flow, not just bills: the words come from the approval request.
 
 There is no password or one-time code yet. A person pastes the access key made by `python -m devil_flow user add`;
@@ -14,6 +16,7 @@ from __future__ import annotations
 import base64
 import hashlib
 
+from . import asks, intake
 from .store import loads
 
 RECENT = 20      # finished cases shown
@@ -25,7 +28,7 @@ def _approval_card(r: dict) -> dict:
 
 
 def _stuck(session, case: dict) -> list[dict]:
-    """Steps of one case that wait for a person other than through an approval."""
+    """Steps of one case that wait for a person other than through an approval, and what this person can do about it."""
     eng = session.engine_for("look")
     out = []
     events = None
@@ -37,19 +40,48 @@ def _stuck(session, case: dict) -> list[dict]:
                      and e["kind"] in ("step_waiting", "step_failed", "approval_requested")), {})
         if t["status"] == "waiting" and "assignee" not in last:
             continue  # an approval (shown in its own list) or an outside system
-        out.append({"case_id": case["case_id"], "step": t["step_id"], "since": case["updated_at"],
-                    "title": last.get("title") or f"{case['flow_id'].replace('_', ' ')}: {t['step_id'].replace('_', ' ')}",
-                    "with": last.get("assignee"), "why": last.get("error") or _instructions(eng, case["case_id"], t["step_id"])})
+        sent = _task_message(eng, case["case_id"], t["step_id"])
+        item = {"case_id": case["case_id"], "step": t["step_id"], "since": case["updated_at"],
+                "title": last.get("title") or f"{case['flow_id'].replace('_', ' ')}: {t['step_id'].replace('_', ' ')}",
+                "with": last.get("assignee"), "mine": last.get("assignee") == session.user.user_id,
+                "why": last.get("error") or sent.get("text") or "", "facts": _plain(eng.case(case["case_id"])["trigger"])}
+        flow = eng._case_flow(case["case_id"])
+        if t["status"] == "waiting" and session.can("finish_task"):
+            asked = asks.fields(flow, t["step_id"], sent.get("data"))
+            item["finish"] = {"fields": asked, "simple": asked is not asks.TOO_COMPLEX}
+        elif t["status"] != "waiting" and session.can("fix"):
+            item["fix"] = _fix(eng, flow, case["case_id"], t["step_id"])
+        out.append(item)
     return out
 
 
-def _instructions(eng, case_id: str, step_id: str) -> str:
-    """The words the person was sent with their task."""
+def _fix(eng, flow, case_id: str, step_id: str) -> dict:
+    """The safe ways out of a stuck step. `unsure`: it may already have changed something outside, so a person must
+    look there first. `can_confirm`: nothing later needs the outside system's own answer, so "it worked" is enough."""
+    unsure = eng.store.one("SELECT COUNT(*) AS n FROM effects WHERE case_id = ? AND step_id = ? AND status = 'intent'",
+                           (case_id, step_id))["n"] > 0
+    return {"unsure": unsure, "can_confirm": asks.fields(flow, step_id) == [],
+            "approval": flow.steps[step_id].type == "approval.gate"}
+
+
+def _plain(trigger: dict) -> dict:
+    """What started the case, without nested data."""
+    return {k: v for k, v in trigger.items() if isinstance(v, (str, int, float))}
+
+
+def _last_task(eng, case: dict) -> str:
+    """The last task a person did in this case, which says more than the flow's name."""
+    return next((e["data"]["title"] for e in reversed(eng.journal(case["case_id"]))
+                 if e["kind"] == "step_waiting" and e["data"].get("title")), case["flow_id"].replace("_", " "))
+
+
+def _task_message(eng, case_id: str, step_id: str) -> dict:
+    """What the person was sent with their task."""
     for r in eng.store.all("SELECT body FROM outbox WHERE case_id = ? AND tenant = ? ORDER BY created_at DESC", (case_id, eng.tenant)):
         body = loads(r["body"])
         if body.get("kind") == "human_task" and body.get("step") == step_id:
-            return body.get("text") or ""
-    return ""
+            return body
+    return {}
 
 
 def data(session) -> dict:
@@ -79,17 +111,19 @@ def data(session) -> dict:
         for c in session.engine_for("look").cases(status, limit=MAX_CASES):
             stuck += _stuck(session, c)
 
+    stuck.sort(key=lambda s: not s["mine"])  # this person's own first; the rest keep their order
+
     done = []
     for c in session.engine_for("look").cases("completed", limit=RECENT):
         rs = [r for r in by_case.get(c["case_id"], []) if r["status"] in ("approved", "rejected")]
         no = next((r for r in rs if r["status"] == "rejected"), None)
-        card = _approval_card(rs[-1]) if rs else {"message": c["flow_id"].replace("_", " "), "facts": {}}
+        card = _approval_card(rs[-1]) if rs else {"message": _last_task(session.engine_for("look"), c), "facts": {}}
         done.append({**card, "case_id": c["case_id"], "at": c["updated_at"], "note": no["note"] if no else None,
                      "result": "rejected" if no else "approved" if rs else "finished",
                      "by": [no["approver"]] if no else [r["approver"] for r in rs]})
     working = len(session.engine_for("look").cases("running", limit=MAX_CASES))
     return {"me": {"tenant": session.user.tenant, "user_id": session.user.user_id, "can_approve": session.can("approve")},
-            "mine": mine, "others": others, "stuck": stuck, "done": done, "working": working}
+            "forms": intake.forms(session), "mine": mine, "others": others, "stuck": stuck, "done": done, "working": working}
 
 
 STYLE = """
@@ -99,7 +133,7 @@ STYLE = """
 body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,sans-serif}
 main{max-width:44rem;margin:0 auto;padding:1rem 1rem 4rem}
 header{display:flex;justify-content:space-between;align-items:center;gap:1rem;padding:.5rem 0 1rem}
-h1{font-size:1.35rem;margin:0}h2{font-size:1.05rem;margin:2rem 0 .6rem}h3{font-size:1.05rem;margin:0;overflow-wrap:anywhere}
+h1{font-size:1.35rem;margin:0}h2{font-size:1.05rem;margin:2rem 0 .6rem}h3{font-size:1.05rem;margin:0;overflow-wrap:anywhere}h4{font-size:1rem;margin:1rem 0 0}
 p{margin:.35rem 0}.soft{color:var(--soft);font-size:.9rem;overflow-wrap:anywhere}
 .card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:1rem;margin:0 0 .75rem}
 dl{display:grid;grid-template-columns:minmax(6rem,auto) 1fr;gap:.2rem 1rem;margin:.75rem 0;font-size:.95rem}
@@ -110,7 +144,7 @@ button.go{background:var(--go);border-color:var(--go);color:var(--go-ink)}button
 button:disabled{opacity:.55;cursor:default}
 :focus-visible{outline:3px solid var(--go);outline-offset:2px}
 label{display:block;margin:.8rem 0 .3rem}
-input,textarea{font:inherit;width:100%;padding:.6rem;border:1px solid var(--soft);border-radius:8px;background:var(--bg);color:var(--ink)}
+input,textarea,select{font:inherit;width:100%;padding:.6rem;border:1px solid var(--soft);border-radius:8px;background:var(--bg);color:var(--ink)}
 .bad{font-weight:600}
 summary{cursor:pointer;min-height:32px}
 [hidden]{display:none!important}
@@ -196,8 +230,73 @@ function more(a) { const d = el('details'); d.append(el('summary', 'Details', 's
 function stuckCard(s) {
   const c = card(s);
   if (s.why) c.append(el('p', s.why));
-  c.append(el('p', (s.with ? 'With ' + s.with.replace(/_/g, ' ') : 'Needs a person to fix it') + ' since ' + when(s.since), 'soft'));
+  c.append(el('p', (s.mine ? 'With you' : s.with ? 'With ' + s.with.replace(/_/g, ' ') : 'Needs a person to fix it') + ' since ' + when(s.since), 'soft'));
+  if (Object.keys(s.facts).length) c.append(more(s));
+  const at = '/cases/' + s.case_id + '/steps/' + s.step;
+  if (s.finish && !s.finish.simple) c.append(el('p', 'This one needs a longer answer than this page can take. Ask your Devil.ai engineer.', 'soft'));
+  else if (s.finish) actions(c, [{label: s.finish.fields.length ? 'Finish' : 'Mark as done', go: true, fields: s.finish.fields.map(f => ({...f, label: words(f.name)})),
+    send: v => call('POST', at + '/finish', {output: v}), done: 'Saved.'}]);
+  if (s.fix) {
+    const why = [{name: 'note', label: 'What did you check or change?', kind: 'long', required: true}];
+    const act = (label, action, help, done, go) => ({label, go, help, fields: why, send: v => call('POST', at + '/resolve', {action, note: v.note}), done});
+    if (s.fix.unsure) {
+      c.append(el('p', 'It may already have gone through. Look in the other system before you choose.', 'bad'));
+      if (!s.fix.can_confirm) c.append(el('p', 'If it did go through, ask your Devil.ai engineer to record it. Do not send it again.', 'soft'));
+      actions(c, [...(s.fix.can_confirm ? [act('It went through', 'confirm_effect', 'The work carries on from here. Nothing is sent again.', 'Recorded.', true)] : []),
+        act('It did not, send it again', 'clear_effect', 'Only choose this if you looked and it is not there. Otherwise it happens twice.', 'Trying again.')]);
+    } else actions(c, [act(s.fix.approval ? 'Ask for approval again' : 'Try again', 'retry', 'Use this once the cause is fixed.', 'Trying again.', true),
+      act('Skip this step', 'skip', 'The steps that depend on it will not run.', 'Skipped.')]);
+  }
   return c;
+}
+function field(f, id) {
+  const box = el('div'), label = el('label', f.label + (f.required ? '' : ' (optional)'));
+  let input;
+  if (f.kind === 'yesno') { input = el('select'); for (const [v, t] of [['', 'Choose'], ['yes', 'Yes'], ['no', 'No']]) { const o = el('option', t); o.value = v; input.append(o); } }
+  else if (f.kind === 'number') { input = el('input'); input.type = 'number'; input.step = 'any'; }
+  else if (f.kind === 'long' || f.kind === 'text' && (f.max || 999) > 300) { input = el('textarea'); input.rows = 3; }
+  else { input = el('input'); input.type = {email: 'email', url: 'url', phone: 'tel'}[f.kind] || 'text'; }
+  if (f.max) input.maxLength = f.max;
+  if (f.value !== null && f.value !== undefined) input.value = f.kind === 'yesno' ? (f.value ? 'yes' : 'no') : f.value;
+  input.id = id; input.required = f.required; label.htmlFor = id;
+  box.append(label, input);
+  const read = () => { const v = input.value.trim(); return v === '' ? undefined : f.kind === 'number' ? Number(v) : f.kind === 'yesno' ? v === 'yes' : v; };
+  return {box, input, read, name: f.name, label: f.label, required: f.required};
+}
+let ids = 0;
+function actions(c, list) {
+  const row = el('div', null, 'row'); c.append(row);
+  for (const a of list) {
+    const b = el('button', a.label, a.go ? 'go' : ''); row.append(b);
+    b.onclick = () => {
+      busy = true; row.hidden = true;
+      const form = el('form'), inputs = a.fields.map(f => field(f, 'f' + ++ids));
+      const send = el('button', a.fields.length ? 'Send' : 'Confirm', 'go'), back = el('button', 'Go back'), buttons = el('div', null, 'row'), wrong = el('p', '', 'bad');
+      back.type = 'button'; wrong.setAttribute('role', 'alert'); form.noValidate = true; buttons.append(send, back);
+      form.append(el('h4', a.label)); if (a.help) form.append(el('p', a.help, 'soft'));
+      form.append(...inputs.map(i => i.box), wrong, buttons); c.append(form); (inputs[0] ? inputs[0].input : send).focus();
+      form.oninput = () => { wrong.textContent = ''; };
+      const once = crypto.randomUUID ? crypto.randomUUID() : String(Date.now()) + Math.random().toString(36).slice(2);
+      back.onclick = () => { form.remove(); row.hidden = false; busy = false; b.focus(); };
+      form.onsubmit = async e => {
+        e.preventDefault();
+        const v = {}, missing = [];
+        for (const i of inputs) { const x = i.read(); if (x !== undefined) v[i.name] = x; else if (i.required) missing.push(i); }
+        if (missing.length) { wrong.textContent = 'Fill in: ' + missing.map(i => i.label).join(', ') + '.'; missing[0].input.focus(); return; }
+        send.disabled = back.disabled = true; wrong.textContent = '';
+        try { await a.send(v, once); busy = false; await load(true); say(a.done); $('status').focus(); }
+        catch (err) {
+          send.disabled = back.disabled = false;
+          wrong.textContent = err.status ? err.message : 'No connection. ' + (a.safe ? 'Press Send again, it will not be sent twice.' : 'It may not be saved. Go back and check before trying again.');
+        }
+      };
+    };
+  }
+}
+function newForms(forms) {
+  const box = $('new'); box.replaceChildren(); box.hidden = !forms.length;
+  if (forms.length) actions(box, forms.map(f => ({label: f.title, fields: f.fields, safe: true, done: 'Sent. It shows up below in a moment.',
+    send: (v, once) => call('POST', '/app/submit', {door: f.door, values: v, submission_id: once})})));
 }
 function doneCard(d) {
   const c = card(d), by = d.by.length ? ' by ' + names(d.by) : '';
@@ -226,13 +325,14 @@ async function load(force) {
   if (text === last && !force) return;
   last = text;
   $('who').textContent = names([d.me.user_id]) + ' at ' + d.me.tenant;
-  fill('mine', d.mine, mineCard, d.me.can_approve ? 'Nothing is waiting for you.' : 'Your role can look but not approve.');
+  newForms(d.forms);
+  fill('mine', d.mine, mineCard, d.me.can_approve ? 'Nothing to approve.' : 'Your role can look but not approve.');
   fill('others', d.others, othersCard, 'Nothing is waiting for anyone else.');
-  fill('stuck', d.stuck, stuckCard, 'Nothing is stuck.');
+  fill('stuck', d.stuck, stuckCard, 'No tasks, and nothing is stuck.');
   fill('done', d.done, doneCard, 'Nothing has finished yet.');
   $('working').textContent = d.working ? d.working + ' in progress now.' : '';
 }
-function out() { key = ''; last = ''; busy = false; sessionStorage.removeItem('key'); $('login').hidden = false; $('app').hidden = true; $('leave').hidden = true; $('who').textContent = ''; for (const i of ['mine', 'others', 'stuck', 'done']) $(i).replaceChildren(); }
+function out() { key = ''; last = ''; busy = false; sessionStorage.removeItem('key'); $('login').hidden = false; $('app').hidden = true; $('leave').hidden = true; $('who').textContent = ''; for (const i of ['new', 'mine', 'others', 'stuck', 'done']) $(i).replaceChildren(); }
 $('login').onsubmit = e => { e.preventDefault(); key = $('key').value.trim(); $('key').value = ''; sessionStorage.setItem('key', key); say(''); load(true); };
 $('leave').onclick = () => { out(); say('You are signed out.'); };
 if (key) load(true); else $('login').hidden = false;
@@ -246,13 +346,13 @@ def _section(id_: str, title: str) -> str:
 
 PAGE = f"""<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Approvals</title><style>{STYLE}</style></head><body><main>
-<header><div><h1>Approvals</h1><div id="who" class="soft"></div></div><button id="leave" hidden>Sign out</button></header>
+<title>Your work</title><style>{STYLE}</style></head><body><main>
+<header><div><h1>Your work</h1><div id="who" class="soft"></div></div><button id="leave" hidden>Sign out</button></header>
 <p id="status" role="status" tabindex="-1"></p>
 <form id="login" class="card" hidden><label for="key">Your access key</label>
 <input id="key" type="password" autocomplete="off" required><p class="soft">You get this key from the person who set up your account.</p>
 <div class="row"><button class="go">Open</button></div></form>
-<div id="app" hidden>{_section("mine", "Waiting for you")}{_section("stuck", "Needs checking")}{_section("others", "Waiting for others")}{_section("done", "Recently finished")}
+<div id="app" hidden><div id="new"></div>{_section("mine", "To approve")}{_section("stuck", "Tasks and problems")}{_section("others", "Waiting for others")}{_section("done", "Recently finished")}
 <p id="working" class="soft"></p></div>
 <noscript>This page needs JavaScript.</noscript></main><script>{SCRIPT}</script></body></html>"""
 
