@@ -30,9 +30,16 @@ before interviewing real staff.
 
 | | AI | Code |
 | --- | --- | --- |
-| Interviewer | picks the next question, writes the record | sends the opening promise word for word, removes secrets, blocks unsafe questions, ends on time, removes numbers and quotes nobody said |
+| Interviewer | picks the next question, writes the record | sends the opening promise word for word, asks the set questions about tools at the end, removes secrets, blocks unsafe questions, ends on time, removes numbers and quotes nobody said |
 | Mapper | decides if two people described the same work or step | joins them, compares numbers, limits, channels and by-hand against automatic, links handoffs |
 | Diagnoser | fit for automation, risk, where to keep a person | hours, cost, ranking; can raise the risk but never lower it |
+
+Each agent's own text is in [devil_flow/agents](../agents/README.md): who it is, its rules, and its skill.
+
+**The last 2 minutes:** when the main talk is over, code asks up to four set questions: other tools in use, where the data is
+kept (a database, AWS, Drive, a sheet), what is connected (an API, an MCP connector, an export) and what it costs. A topic
+the person already covered is skipped, except other tools. The answers become one tool list for the company, which goes to
+the owner's map and to the Architect. What nobody knew, the Architect asks once more before it designs.
 
 **The formula:** hours a month = (runs × minutes × people at once + runs × share that goes wrong × minutes to fix) / 60.
 Cost = hours × the department's average hourly cost + money staff said is lost. A month is 26 days of 8 hours. Waiting time
@@ -57,7 +64,7 @@ the team's view marks those operations (`may_reveal_who`).
 
 ## Not done yet
 
-- Real Claude, real staff, languages other than English (the opening message is English only).
+- Real Claude, real staff, languages other than English (the opening message and the questions about tools are English only).
 - Voice, WhatsApp and a screen. Interviews go through `Discovery.answer(session, text)`; nothing is connected to it.
 - Names are removed by matching the staff list, so a nickname or a misspelt name would stay. The team should read the owner's
   view before sharing it.

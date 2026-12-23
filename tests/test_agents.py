@@ -1,0 +1,29 @@
+"""Every agent is three files: who it is, its rules, and the skills it always has."""
+import pytest
+
+from devil_flow import agents
+
+
+def test_every_agent_has_its_three_parts():
+    assert agents.names() == ("architect", "diagnoser", "interviewer", "mapper", "recorder")
+    for a in agents.names():
+        text = agents.instructions(a)
+        assert agents.own_skills(a), a
+        assert text.index("<agent>") < text.index("<rules>") < text.index("<skill ")
+        assert "---" not in text  # the lines at the top of a file are for code, not for the model
+
+
+def test_every_skill_says_when_to_use_it():
+    for p in agents.SKILLS.glob("*/SKILL.md"):
+        s = agents.skill(p.parent.name)
+        assert s["description"] and s["text"]
+
+
+def test_skills_about_one_field_are_kept_apart_from_the_agents():
+    assert set(agents.field_skills()) == {"content-production"}
+
+
+@pytest.mark.parametrize("name", ["nope", "../agents/architect", ""])
+def test_a_skill_that_does_not_exist_is_refused(name):
+    with pytest.raises(KeyError):
+        agents.skill(name)

@@ -11,6 +11,7 @@ import hashlib
 import re
 from itertools import combinations
 
+from .. import tech
 from . import prompts
 from .llm import Model
 from .schema import STR, STRS, _list, _obj
@@ -390,6 +391,8 @@ class Mapper:
         for s in sessions:
             gaps += [{**g, "operation": None, "sources": [s["id"]]} for g in s["record"]["gaps"]]
         return {
+            "tech": tech.merge([(s["id"], s["record"].get("tech") or []) for s in sessions],
+                               {t for s in sessions for t in s["record"].get("tech_asked") or []}),
             "operations": ops, "handoffs": links, "contradictions": diffs, "maybe_same": unsure, "gaps": gaps,
             "interview_next": [{**p, "sources": [s["id"]]} for s in sessions for p in s["record"]["people_to_interview"]],
             "flags": [{"id": _id("flag", s["id"], f), "text": f, "sources": [s["id"]]}

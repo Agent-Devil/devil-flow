@@ -1,4 +1,4 @@
-"""Design checks: rules from the Architect rulebook that code can decide, on top of the engine's validator.
+"""Design checks: the design rules that code can decide, on top of the engine's validator.
 
 The model proposes; these checks decide. Every problem is one plain sentence that says what to change, because
 it is sent back to the model for repair and shown to a person when repair fails.

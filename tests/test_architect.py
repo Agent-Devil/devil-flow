@@ -2,18 +2,20 @@
 is refused, and that nothing goes live or outside without a person. They say nothing about how well Claude drafts."""
 import copy
 import json
+import re
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 import pytest
 
-from devil_flow import default_registry
+from devil_flow import agents, default_registry
 from devil_flow.architect import (Architect, ArchitectDesk, BrainError, ClaudeBrain, Company, CompanyInvalid,
                                   DeskError, PracticeBrain, job_from_brief, to_markdown)
 from devil_flow.architect.evals import load_job, misses
 from devil_flow.architect.prompt import SCHEMA, SYSTEM
 from devil_flow.security import sign
+from devil_flow.tech import ASK_COMPANY
 
 FOLDER = Path(__file__).parent.parent / "examples" / "architect"
 JOBS = sorted((FOLDER / "jobs").glob("*.json"))
@@ -122,7 +124,7 @@ BAD = {
 @pytest.mark.parametrize("name", BAD)
 def test_bad_designs_are_never_ready(name, company):
     change, expected = BAD[name]
-    r = copy.deepcopy(sample("marketing_post")["replies"][0])
+    r = copy.deepcopy(sample("marketing_post")["replies"][-1])
     change(r)
     d = design("marketing_post", company, [r, r, r])
     assert d["outcome"] == "failed" and len(d["attempts"]) == 3
@@ -131,7 +133,7 @@ def test_bad_designs_are_never_ready(name, company):
 
 
 def test_failure_in_the_practice_run_is_a_problem(company):
-    r = copy.deepcopy(sample("marketing_post")["replies"][0])
+    r = copy.deepcopy(sample("marketing_post")["replies"][-1])
     _params(r, "post", lambda p: p.update(caption="=trigger.caption * 2"))
     d = design("marketing_post", company, [r], max_attempts=1)
     assert d["outcome"] == "failed" and "practice run" in d["problems"][0]
@@ -168,7 +170,7 @@ def test_a_branch_for_nothing_found_is_accepted(company):
 
 
 def test_a_refusal_nobody_hears_about_is_a_problem(company):
-    r = copy.deepcopy(sample("marketing_post")["replies"][0])
+    r = copy.deepcopy(sample("marketing_post")["replies"][-1])
     r["flow"]["steps"] = [s for s in r["flow"]["steps"] if s["id"] != "tell_no"]
     r["flow"]["edges"] = [e for e in r["flow"]["edges"] if e["to"] != "tell_no"]
     d = design("marketing_post", company, [r], max_attempts=1)
@@ -178,7 +180,7 @@ def test_a_refusal_nobody_hears_about_is_a_problem(company):
 # ------------------------------------------------------------------------------------------ asking first
 
 def test_draft_with_a_blank_brief_becomes_questions(company):
-    r = copy.deepcopy(sample("marketing_post")["replies"][0])
+    r = copy.deepcopy(sample("marketing_post")["replies"][-1])
     r["brief"]["success"] = {"answer": "More followers", "quote": "", "not_applicable": False}  # nobody said this
     d = design("marketing_post", company, [r])
     assert d["outcome"] == "questions" and [q["about"] for q in d["questions"]] == ["success"]
@@ -192,6 +194,64 @@ def test_staff_disagreements_are_settled_before_the_model_is_called(company):
     brain = PracticeBrain([])
     d = Architect(brain).design(job, company, settle_first=settle)
     assert d["outcome"] == "questions" and d["questions"][0]["question"] == settle[0] and brain.messages == []
+
+
+# ------------------------------------------------------------------------------------------ fetching first
+
+def test_a_company_nobody_asked_about_its_tools_is_asked_before_the_model_is_called(profile):
+    del profile["tech"]
+    company = Company(profile, default_registry())
+    brain, j = PracticeBrain(sample("sales_lead")["replies"]), sample("sales_lead")
+    d = Architect(brain).design(j["job"], company, j["answers"])
+    assert d["outcome"] == "questions" and [q["question"] for q in d["questions"]] == list(ASK_COMPANY.values())
+    assert brain.messages == []
+    said = [{"question": q["question"], "answer": "I don't know"} for q in d["questions"]]  # an answer too: asked once only
+    d = Architect(brain).design(j["job"], company, j["answers"] + said)
+    assert d["outcome"] == "draft"
+
+
+def test_only_the_open_part_is_asked_and_the_interviews_come_before_the_profile(company):
+    brain, j = PracticeBrain(sample("sales_lead")["replies"]), sample("sales_lead")
+    tech = {"tools": [{"name": "Zoho", "kind": "app", "holds": ["leads"], "costs": []}], "settled": ["connections"]}
+    d = Architect(brain).design(j["job"], company, j["answers"], tech=tech)
+    assert [q["question"] for q in d["questions"]] == ["What do you pay for Zoho, by the month or the year?"]
+    tech["tools"][0]["costs"] = [{"amount": 900, "per": "month"}]
+    d = Architect(brain).design(j["job"], company, j["answers"], tech=tech)
+    assert d["outcome"] == "draft" and "Zoho" in brain.messages[0] and "order history" not in brain.messages[0]
+
+
+def test_it_sees_only_names_of_skills_until_it_reads_one(company):
+    brain, j = PracticeBrain(sample("marketing_post")["replies"]), sample("marketing_post")
+    d = Architect(brain).design(j["job"], company, j["answers"])
+    text = agents.skill("content-production")["text"]
+    assert '"content-production"' in brain.messages[0] and "2.5 words" not in brain.messages[0]
+    assert text in brain.messages[1] and "<library>" not in brain.messages[1]
+    assert d["fetched"] == ["content-production"] and len(d["attempts"]) == 1  # reading does not use up an attempt
+    page = to_markdown(d, company)
+    assert "## This may cause a problem" in page and "Posts wait whenever Meera is away." in page and "Why this way" in page
+
+
+def test_asking_for_the_same_thing_again_or_for_nothing_real_ends(company):
+    fetch = sample("marketing_post")["replies"][0]
+    d = design("marketing_post", company, [fetch] * 4)  # read once, then three wasted attempts
+    assert d["outcome"] == "failed" and len(d["attempts"]) == 3 and "nothing new" in d["problems"][0]
+    assert design("marketing_post", company, [{**fetch, "fetch": ["../../secrets"]}] * 3)["fetched"] == []
+
+
+def test_it_can_read_the_companys_own_documents_with_private_details_masked(profile):
+    profile["documents"] = {"returns": {"description": "How returns work", "text": "Call 98480 22338 within 15 days."}}
+    company = Company(profile, default_registry())
+    replies = sample("marketing_post")["replies"]
+    brain, j = PracticeBrain([{**replies[0], "fetch": ["company/returns"]}, replies[1]]), sample("marketing_post")
+    assert Architect(brain).design(j["job"], company, j["answers"])["outcome"] == "draft"
+    assert "within 15 days" not in brain.messages[0] and "within 15 days" in brain.messages[1]
+    assert not any("22338" in m for m in brain.messages)
+
+
+def test_the_architect_itself_knows_no_field_of_work():
+    own = agents.instructions("architect").lower()
+    for word in ("video", "reel", "caption", "instagram", "footage", "premiere", "invoice", "gst"):
+        assert not re.search(rf"\b{word}s?\b", own), word
 
 
 # ------------------------------------------------------------------------------------------ company profile

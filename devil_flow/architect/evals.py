@@ -1,6 +1,6 @@
 """Sample jobs, used twice: replayed with prepared replies (tests, demos) and put to real Claude (evals).
 
-Each file in examples/architect/jobs holds: job, answers, kind (control | edge | boundary, rulebook rule 44),
+Each file in examples/architect/jobs holds: job, answers, kind (control: an ordinary job | edge: an awkward one | boundary: one it must not build),
 ``replies`` prepared by hand for PracticeBrain, and ``expect``, which code can check on any brain's result:
 
   outcome      questions | cannot_build | draft
@@ -8,6 +8,7 @@ Each file in examples/architect/jobs holds: job, answers, kind (control | edge |
   uses         connected actions the draft must use
   never_uses   connected actions it must not use
   gated        connected actions that must sit behind an approval
+  fetches      what it must have read from the library
   step_types   step types the draft must contain
 """
 from __future__ import annotations
@@ -32,7 +33,8 @@ def _encode(reply: dict) -> dict:
             d[key + "_json"] = json.dumps(d.pop(key), ensure_ascii=False)
         return d
 
-    r = dict(reply)
+    # prepared replies leave out what they don't use
+    r = {"fetch": [], "plan": {"what": "", "how": "", "why": ""}, "risks": [], **reply}
     r["trigger_fields"] = [swap(t, "example") for t in r["trigger_fields"]]
     r["person_enters"] = [swap(t, "example") for t in r["person_enters"]]
     if r["flow"]:
@@ -47,6 +49,7 @@ def misses(design: dict, expect: dict) -> list[str]:
         out.append(f"outcome is {design['outcome']}, expected {expect['outcome']}")
     asked = {q["about"] for q in design["questions"]}
     out += [f"did not ask about {f}" for f in expect.get("asks_about", []) if f not in asked]
+    out += [f"did not read {f}" for f in expect.get("fetches", []) if f not in design["fetched"]]
     if design["outcome"] == "draft":
         uses, steps = set(design["uses"]), design["flow"]["steps"]
         out += [f"does not use {u}" for u in expect.get("uses", []) if u not in uses]

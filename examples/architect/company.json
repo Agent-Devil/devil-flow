@@ -179,5 +179,136 @@
         }
       }
     }
+  },
+  "tech": {
+    "tools": [
+      {
+        "name": "Instagram",
+        "kind": "app",
+        "used_for": [
+          "posts"
+        ],
+        "holds": [
+          "posts"
+        ],
+        "connects_to": [],
+        "connects_by": [],
+        "costs": [],
+        "cost_notes": [
+          "free"
+        ]
+      },
+      {
+        "name": "CRM",
+        "kind": "app",
+        "used_for": [
+          "leads"
+        ],
+        "holds": [
+          "leads"
+        ],
+        "connects_to": [],
+        "connects_by": [],
+        "costs": [
+          {
+            "amount": 6000,
+            "per": "month"
+          }
+        ],
+        "cost_notes": []
+      },
+      {
+        "name": "Support desk",
+        "kind": "app",
+        "used_for": [
+          "customer tickets"
+        ],
+        "holds": [
+          "tickets"
+        ],
+        "connects_to": [],
+        "connects_by": [],
+        "costs": [
+          {
+            "amount": 3000,
+            "per": "month"
+          }
+        ],
+        "cost_notes": []
+      },
+      {
+        "name": "Website shop",
+        "kind": "app",
+        "used_for": [
+          "orders"
+        ],
+        "holds": [
+          "orders"
+        ],
+        "connects_to": [],
+        "connects_by": [],
+        "costs": [
+          {
+            "amount": 2500,
+            "per": "month"
+          }
+        ],
+        "cost_notes": []
+      },
+      {
+        "name": "AWS",
+        "kind": "cloud",
+        "used_for": [
+          "servers and backups"
+        ],
+        "holds": [
+          "backups",
+          "order history"
+        ],
+        "connects_to": [],
+        "connects_by": [],
+        "costs": [
+          {
+            "amount": 18000,
+            "per": "month"
+          }
+        ],
+        "cost_notes": []
+      },
+      {
+        "name": "Google Drive",
+        "kind": "files",
+        "used_for": [
+          "original images and documents"
+        ],
+        "holds": [
+          "images",
+          "CVs"
+        ],
+        "connects_to": [],
+        "connects_by": [],
+        "costs": [],
+        "cost_notes": [
+          "free"
+        ]
+      },
+      {
+        "name": "WhatsApp",
+        "kind": "app",
+        "used_for": [
+          "messages between staff"
+        ],
+        "holds": [],
+        "connects_to": [],
+        "connects_by": [],
+        "costs": [],
+        "cost_notes": [
+          "free"
+        ]
+      }
+    ],
+    "settled": [
+      "connections"
+    ]
   }
 }

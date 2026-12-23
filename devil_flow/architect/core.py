@@ -4,6 +4,8 @@ from __future__ import annotations
 import json
 import re
 
+from .. import tech as company_tech
+from ..agents import field_skills
 from ..privacy import Masker
 from . import checks
 from .company import Company
@@ -15,6 +17,7 @@ def job_from_brief(brief: dict) -> tuple[str, list[str]]:
     """Turn the Diagnoser's architect_brief/1 into (job text, questions a person must settle first)."""
     if brief.get("format") != "architect_brief/1":
         raise ValueError(f"unknown brief format {brief.get('format')!r}")
+    # brief["tech"] is not part of the job: pass it to design(tech=...)
     keep = {k: brief.get(k) for k in ("problem", "steps", "baseline", "missing")}
     p = brief["problem"]
     return (f"{p['name']}: {p.get('summary', '')}\n\nWhat we found out about how this work is done today:\n"
@@ -22,16 +25,20 @@ def job_from_brief(brief: dict) -> tuple[str, list[str]]:
 
 
 class Architect:
-    def __init__(self, brain, max_attempts: int = 3):
+    def __init__(self, brain, max_attempts: int = 3, skills: dict[str, dict] | None = None):
+        """skills: {name: {description, text}} it may read, by default every field skill in devil_flow/skills."""
         self.brain = brain
+        self.skills = field_skills() if skills is None else skills
         self.max_attempts = max_attempts
 
     def design(self, job: str, company: Company, answers: list[dict] | None = None, feedback: list[str] | None = None,
                last: dict | None = None, settle_first: list[str] | None = None, prefix: str = "",
-               secrets: list[str] | None = None) -> dict:
+               secrets: list[str] | None = None, tech: dict | None = None) -> dict:
         """answers: [{question, answer}]. feedback/last: a person's change requests and the reply they are about.
         secrets: the client's stored secret values, so none can reach the model. Private details are masked before
         each call and put back in the reply, so everything after the call works on the real text.
+        tech: what the interviews found out about the company's tools; the company profile's own ``tech`` otherwise.
+        What nobody has said about it is asked before the model is called.
 
         Returns a dict whose ``outcome`` is questions | cannot_build | draft | failed. "failed" means the model's
         design still broke a rule after every attempt; its problems are listed and it can never be approved.
@@ -41,9 +48,13 @@ class Architect:
             raise ValueError("describe the job first")
         answered = {a["question"] for a in answers if str(a.get("answer") or "").strip()}
         open_questions = [q for q in settle_first or [] if q not in answered]
-        if open_questions:
-            return _result("questions", summary="Your team described this work differently. Settle this first.",
-                           questions=[{"about": "other", "question": q} for q in open_questions])
+        tech = company.tech if tech is None else tech
+        about_tech = [q for q in company_tech.open_questions(tech) if q["question"] not in answered]
+        if open_questions or about_tech:
+            why = (["Your team described this work differently. Settle this first."] if open_questions else []) + (
+                ["I need to know what you already use before I design anything, so that it fits."] if about_tech else [])
+            return _result("questions", summary=" ".join(why),
+                           questions=[{"about": "other", "question": q} for q in open_questions] + about_tech)
 
         said = _norm(job + "\n" + "\n".join(str(a.get("answer") or "") for a in answers))
         usage = {"model": None, "input_tokens": 0, "output_tokens": 0}
@@ -51,27 +62,36 @@ class Architect:
         problems: list[str] | None = None
         result = None
         masker = _masker(company, secrets or [])
-        for n in range(1, self.max_attempts + 1):
+        library = {**self.skills, **{f"company/{n}": d for n, d in company.documents.items()}}
+        fetched: list[str] = []
+        while len(attempts) < self.max_attempts:
             reply, used = self.brain.complete(
-                SYSTEM, user_message(job, answers, company, masker, last, problems, feedback), SCHEMA)
+                SYSTEM, user_message(job, answers, company, masker, last, problems, feedback, tech, library, fetched), SCHEMA)
             reply = masker.unmask(reply)
             usage = {"model": used["model"], **{k: usage[k] + used[k] for k in ("input_tokens", "output_tokens")}}
+            wanted = _wanted(reply, library, fetched)
+            if wanted:  # reading is not an attempt at a design; it ends because each round must read something new
+                fetched += wanted
+                continue
             result = self._judge(reply, said, company, prefix)
             problems = result["problems"]
-            attempts.append({"attempt": n, "outcome": reply.get("outcome"), "problems": problems})
+            attempts.append({"attempt": len(attempts) + 1, "outcome": reply.get("outcome"), "problems": problems})
             if not problems:
                 break
             last = reply
         if problems:
             result["outcome"] = "failed"
-        return {**result, "attempts": attempts, "usage": usage}
+        return {**result, "attempts": attempts, "usage": usage, "fetched": fetched}
 
     # -------------------------------------------------------------------------------------------- one reply
 
     def _judge(self, reply: dict, said: str, company: Company, prefix: str) -> dict:
         try:
             outcome = reply["outcome"]
-            common = {k: reply[k] for k in ("summary", "brief", "assumptions", "could_not_do", "missing")}
+            common = {k: reply[k] for k in ("summary", "brief", "assumptions", "could_not_do", "missing", "plan", "risks")}
+            if outcome == "fetch":
+                return _result("failed", problems=["outcome is 'fetch' but nothing new from <library> was named; go on "
+                                                  "with what you have"], reply=reply, **common)
             questions = [q for q in reply["questions"] if q["question"].strip()]
             if outcome == "questions":
                 problems = [] if questions else ["outcome is 'questions' but no question was asked"]
@@ -103,6 +123,11 @@ class Architect:
                            reply=reply)
 
 
+def _wanted(reply: dict, library: dict, fetched: list[str]) -> list[str]:
+    names = reply.get("fetch") if reply.get("outcome") == "fetch" else None
+    return [n for n in dict.fromkeys(names or []) if n in library and n not in fetched]
+
+
 def _masker(company: Company, secrets: list[str]) -> Masker:
     """Everyone's name and address is hidden. Ids and roles stay: the model must be able to name an approver."""
     people = {pid: {k: v for k, v in p.items() if str(v).lower() not in company.people}
@@ -122,7 +147,7 @@ def inspect(doc: dict, company: Company, trigger: dict, person_enters: dict) -> 
 
 
 def _result(outcome: str, **kw) -> dict:
-    base = {"outcome": outcome, "summary": "", "brief": {}, "questions": [], "missing": [], "assumptions": [],
+    base = {"outcome": outcome, "summary": "", "plan": {}, "risks": [], "fetched": [], "brief": {}, "questions": [], "missing": [], "assumptions": [],
             "could_not_do": [], "flow": None, "trigger_fields": [], "trigger_example": {}, "person_enters": {},
             "problems": [], "unchecked": [], "uses": [], "gated": [], "practice": None, "reply": None,
             "attempts": [], "usage": {"model": None, "input_tokens": 0, "output_tokens": 0}}

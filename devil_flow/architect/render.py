@@ -37,7 +37,12 @@ def to_markdown(design: dict, company: Company, setup_needed: list[str] | None =
             out.extend([f"## {title}", "", *[f"- {i}" for i in items], ""])
 
     bullets("Please answer", [q["question"] for q in design["questions"]] if design["outcome"] == "questions" else [])
+    plan = design.get("plan") or {}
+    if design["outcome"] == "draft":
+        bullets("The plan", [f"{label}: {plan[k]}" for k, label in (("what", "What"), ("how", "How"), ("why", "Why this way"))
+                             if plan.get(k)])
     bullets("What is missing", [f"{m['need']}: {m['why']} Until then: {m['until_then']}" for m in design["missing"]])
+    bullets("This may cause a problem", [f"{r['risk']} {r['prevent']}".strip() for r in design.get("risks") or []])
     bullets("What went wrong", design["problems"])
     if design["outcome"] == "draft":
         flow = parse_flow(design["flow"])

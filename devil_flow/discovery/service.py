@@ -218,7 +218,7 @@ class Discovery:
         brief = architect_brief(self.tenant, self._need("company")["company"], self._need("map"), problem, viewer.name,
                                 self.clock.now())
         no_names = self._no_names()
-        for part in ("problem", "steps", "settle_first", "missing"):
+        for part in ("problem", "steps", "tech", "settle_first", "missing"):
             brief[part] = clean(brief[part], no_names)
         self._put("picked", brief, problem_id)
         return brief
@@ -267,6 +267,8 @@ class Discovery:
             "contradictions": [c for c in m["contradictions"] if c["operation"] in ids or c.get("other_operation") in ids],
             "flags": flags,
         }
+        if viewer.kind == "owner":  # what the company pays is not for every department
+            seen["tech"] = m.get("tech", {"tools": [], "settled": []})
         return clean(_without(seen, {"sources", "one_teller", "may_reveal_who", "also_called"}), self._no_names())
 
     def see_map(self, viewer: Viewer) -> dict:

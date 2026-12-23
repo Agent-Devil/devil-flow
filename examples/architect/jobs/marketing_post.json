@@ -17,12 +17,61 @@
     ],
     "step_types": [
       "approval.gate"
+    ],
+    "fetches": [
+      "content-production"
     ]
   },
   "replies": [
     {
+      "outcome": "fetch",
+      "fetch": [
+        "content-production"
+      ],
+      "summary": "",
+      "brief": {
+        "deliverable": {
+          "answer": "",
+          "quote": "",
+          "not_applicable": false
+        },
+        "volume": {
+          "answer": "",
+          "quote": "",
+          "not_applicable": false
+        },
+        "success": {
+          "answer": "",
+          "quote": "",
+          "not_applicable": false
+        },
+        "tools": {
+          "answer": "",
+          "quote": "",
+          "not_applicable": false
+        },
+        "originals": {
+          "answer": "",
+          "quote": "",
+          "not_applicable": false
+        }
+      },
+      "questions": [],
+      "missing": [],
+      "flow": null,
+      "trigger_fields": [],
+      "person_enters": [],
+      "assumptions": [],
+      "could_not_do": []
+    },
+    {
       "outcome": "draft",
       "summary": "Asha's post is checked, Meera approves it, and it is published on Instagram once.",
+      "plan": {
+        "what": "A check, one approval and one publish for each Instagram post.",
+        "how": "Code checks the caption length, Meera approves on her phone, and the post goes out through the Instagram account you already have.",
+        "why": "Your only risk is a wrong post going public, so one approval right before publishing covers it."
+      },
       "brief": {
         "deliverable": {
           "answer": "publish it",
@@ -52,6 +101,12 @@
       },
       "questions": [],
       "missing": [],
+      "risks": [
+        {
+          "risk": "Posts wait whenever Meera is away.",
+          "prevent": "Name a second person who may approve."
+        }
+      ],
       "flow": {
         "id": "instagram_post",
         "name": "Instagram post with approval",

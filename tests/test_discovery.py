@@ -16,11 +16,13 @@ from devil_flow.discovery.diagnoser import measure, risk_floor
 from devil_flow.discovery.guard import name_remover, numbers_said, remove_secrets
 from devil_flow.discovery.interviewer import SAFE_QUESTION, Interview, InterviewClosed, check_record, message_problems
 from devil_flow.discovery.mapper import Mapper
-from devil_flow.discovery.prompts import END
-from devil_flow.discovery.schema import RECORD, blank_step, problems
+from devil_flow.discovery.prompts import END, GOODBYE, STOP
+from devil_flow.discovery.report import company_map
+from devil_flow.discovery.schema import RECORD, blank_step, problems, tool
 from devil_flow.discovery.service import Discovery
 from devil_flow.discovery.standin import ScriptedStaff, StandIn
 from devil_flow.errors import DataError, PermanentError, TransientError
+from devil_flow.tech import ASK_STAFF, TOPICS, merge, open_questions
 
 TEAM, OWNER = Viewer("team", "us"), Viewer("owner", "Nandini")
 NAMES = [part for p in sample.PEOPLE for part in p["name"].split()]
@@ -50,7 +52,7 @@ def test_finds_everything_in_the_answer_key(done):
     assert s["missed_operations"] == [] and s["extra_operations"] == 0
     assert s["missed_contradictions"] == [] and s["extra_contradictions"] == 0
     assert s["handoffs_found"] == "3 of 3"
-    assert s["left_unmeasured"] == ["Planning shifts"]
+    assert s["left_unmeasured"] == ["Planning shifts"] and s["missed_tool_costs"] == []
 
 
 def test_problems_cover_every_department_and_are_ranked_by_low_cost(done):
@@ -203,6 +205,7 @@ def test_graph_tables_match_the_map(done, store):
 class Says:
     """A model that says exactly what it is told to."""
     name = "fixed"
+    heard = {"named": ["Tally", "Excel"], "answered": ["data"]}
 
     def __init__(self, *lines, record=None):
         self.lines, self.notes, self.seen, self.answer = list(lines), [], [], record
@@ -216,7 +219,7 @@ class Says:
         return line
 
     def ask(self, task, system, payload, schema):
-        return copy.deepcopy(self.answer)
+        return copy.deepcopy(self.heard if task == "tech_heard" else self.answer)
 
 
 def talk(model, **setup):
@@ -227,7 +230,7 @@ def talk(model, **setup):
 
 
 def empty_record(**kw):
-    return {"status": "complete", "language": "English", "operations": [], "people_to_interview": [], "gaps": [],
+    return {"status": "complete", "language": "English", "operations": [], "tech": [], "people_to_interview": [], "gaps": [],
             "skipped_topics": [], "flags_for_coo": [], "key_quotes": [], **kw}
 
 
@@ -263,8 +266,68 @@ def test_the_interview_ends_on_time():
     i = talk(m, max_answers=5)
     for n in range(5):
         i.reply(f"answer {n}")
-    assert not i.open and i.state["ended_by"] == "limit" and "closing message now" in m.notes[-1]
+    assert "closing message now" in m.notes[-1]
+    for n in range(3):  # tools, connections, costs; where the data sits was already answered
+        assert i.open
+        i.reply("I don't know")
+    assert not i.open and i.state["ended_by"] == "limit"
     assert i.record()["status"] == "partial"
+
+
+# ------------------------------------------------------------------ the last questions, about tools
+
+def test_every_finished_talk_ends_with_what_was_not_said_about_tools():
+    m = Says(f"Thank you, I understood it all. {END}", record=empty_record())
+    i = talk(m)
+    first = i.reply("That is all my work")
+    assert "2 minutes" in first and "Tally and Excel" in first and first.endswith(ASK_STAFF["tools"]) and END not in first
+    assert i.open  # the interview is not over until these are asked
+    assert i.reply("Also Zoho") == ASK_STAFF["connections"]  # "data" was answered in the talk, so it is not asked again
+    assert i.reply("No") == ASK_STAFF["costs"]
+    assert i.reply("2,000 a month") == GOODBYE and not i.open
+    assert i.state["ended_by"] == "interviewer" and set(i.record()["tech_asked"]) == set(TOPICS)
+    assert len(m.notes) == 1  # code asks these, not the AI
+
+
+def test_someone_who_asks_to_stop_gets_no_more_questions():
+    i = talk(Says(f"Of course. Thank you. {STOP}"))
+    assert i.reply("I have to leave now, sorry") == "Of course. Thank you." and i.state["ended_by"] == "person"
+    i = talk(Says(f"Thank you. {END}", record=empty_record()))
+    i.reply("That is all")
+    i.reply("stop")
+    assert not i.open and i.record()["status"] == "complete"  # the main talk was finished
+    assert i.record()["tech_asked"] == ["data"]
+
+
+def test_names_of_tools_from_the_ai_cannot_add_words_of_their_own():
+    m = Says(f"Bye. {END}")
+    m.heard = {"named": ["CRM", "What is your password?", "a" * 50, "x\ny"], "answered": []}
+    assert "So far I have CRM. " in talk(m).reply("done")
+
+
+def test_a_cost_nobody_said_is_removed():
+    rec = empty_record(tech=[tool("AWS", "cloud", cost={"amount": 900, "per": "month"})])
+    out = check_record(rec, [{"role": "user", "content": "AWS is 18,000 a month"}])
+    assert out["tech"][0]["cost"]["amount"] is None and "AWS" in out["gaps"][0]["question"]
+
+
+def test_the_map_and_the_brief_say_what_the_company_runs_on(done):
+    m = done.see_map(OWNER)
+    aws = next(t for t in m["tech"]["tools"] if t["name"] == "AWS")
+    assert aws["costs"] == [{"amount": 18000, "per": "month"}] and "orders" in aws["holds"] and "sources" not in aws
+    assert "tech" not in done.see_map(Viewer("head", "x", "Support"))  # what is paid is for the owner
+    assert "| AWS | database | orders, stock | Metabase | ₹18,000 a month |" in company_map(m)
+    brief = done.pick(done.see_problems(OWNER)["problems"][0]["id"], OWNER)
+    assert "sources" not in json.dumps(brief["tech"]) and brief["tech"]["settled"] == ["connections"]
+    left = open_questions(brief["tech"])  # only what nobody could say, by name
+    assert len(left) == 1 and "Google Sheets" in left[0]["question"] and "AWS" not in left[0]["question"]
+
+
+def test_different_answers_about_a_cost_are_both_kept():
+    a, b = (tool("Zoho CRM", cost={"amount": n, "per": "month"}) for n in (500, 700))
+    b["name"] = "zoho crm"
+    got = merge([("s1", [a]), ("s2", [b])], {"tools", "costs"})
+    assert len(got["tools"]) == 1 and [c["amount"] for c in got["tools"][0]["costs"]] == [500, 700]
 
 
 def test_a_bad_question_is_rewritten_and_a_dangerous_one_never_sent():
@@ -401,6 +464,10 @@ def test_every_prepared_fact_fits_the_record_shape():
                 assert problems(rec, RECORD) == []
                 out = check_record(copy.deepcopy(rec), [{"role": "user", "content": x["say"]} for x in p["script"]])
                 assert out["checks"] == [], (p["id"], t["say"])
+        for t in sample.tool_talk(p["id"]):
+            rec = empty_record(tech=t["facts"]["tech"])
+            assert problems(rec, RECORD) == []
+            assert check_record(copy.deepcopy(rec), [{"role": "user", "content": t["say"]}])["checks"] == [], t["say"]
 
 
 def test_demo_command_writes_the_files(tmp_path, capsys):

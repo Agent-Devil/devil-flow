@@ -25,9 +25,17 @@ Example (see examples/architect/company.json for a full one)::
 anything that changes another system; set it to false only for safe writes such as adding a CRM contact.
 ``returns`` is a sample answer: practice runs use it, and drafts may only read fields that are in it.
 A connected step type that is not plain HTTP is listed the same way with its own ``step``.
+
+Two optional parts help the Architect start from facts:
+
+* ``tech``: the tools the company uses, connected here or not, where its data sits and what it pays (see devil_flow/tech.py).
+  Without it the Architect asks before it designs anything.
+* ``documents``: {name: {"description": ..., "text": ...}}, things it may read when a job calls for them, such as a
+  price policy or how returns work.
 """
 from __future__ import annotations
 
+from .. import tech
 from ..steps import Registry
 
 
@@ -53,6 +61,8 @@ class Company:
         self.go_live_approvers: list[str] = doc.get("go_live_approvers") or []
         self.channels: list[str] = doc.get("channels") or ["console"]
         self.config: dict = doc.get("config") or {}
+        self.tech: dict | None = doc.get("tech")
+        self.documents: dict[str, dict] = doc.get("documents") or {}
         self.actions: dict[str, dict] = {}
         for sys_id, system in (doc.get("systems") or {}).items():
             for act_id, act in (system.get("actions") or {}).items():
@@ -86,6 +96,11 @@ class Company:
                 problems.append(f"{name}: '{st.name}' does not connect to a system")
             elif st.connector == "http" and not act.get("url"):
                 problems.append(f"{name}: url (a path in config) is missing")
+        if self.tech is not None:
+            problems += tech.problems(self.tech)
+        for name, d in self.documents.items():
+            if not (isinstance(d, dict) and d.get("description") and d.get("text")):
+                problems.append(f"documents.{name} needs a description and a text")
         if problems:
             raise CompanyInvalid("company profile: " + "; ".join(problems))
 

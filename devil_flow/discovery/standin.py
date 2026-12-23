@@ -15,7 +15,8 @@ from .guard import remove_secrets
 from .llm import Model
 from .mapper import mentions, overlap
 from .prompts import END
-from .sample import PEOPLE
+from .sample import NOT_SOFTWARE, PEOPLE, tool_talk
+from .schema import tool
 
 _PHYSICAL = re.compile(r"\b(fit|pack|count the racks|walk|install)\w*", re.I)
 _JUDGEMENT = re.compile(r"\b(complaint|angry|hire|negotiate)\w*", re.I)
@@ -50,9 +51,10 @@ class StandIn:
 
     def _record(self, payload: dict) -> dict:
         role = payload["person"]["role"]
-        script = next(p["script"] for p in self.people if p["role"] == role)
+        person = next(p for p in self.people if p["role"] == role)
+        script = person["script"] + tool_talk(person["id"])
         heard = [m["text"] for m in payload["chat"] if m["from"] == "person"]
-        out: dict = {"status": "complete", "language": "English", "operations": [], "people_to_interview": [], "gaps": [],
+        out: dict = {"status": "complete", "language": "English", "operations": [], "tech": [], "people_to_interview": [], "gaps": [],
                      "skipped_topics": [], "flags_for_coo": [], "key_quotes": []}
         for turn in script:
             if remove_secrets(turn["say"]) not in heard:
@@ -63,6 +65,13 @@ class StandIn:
                 ops.append({**facts["operation"], "pain_points": [], "steps": []})
             if "step" in facts:
                 ops[-1]["steps"].append(facts["step"])
+            named = [tool(n) for n in facts.get("step", {}).get("tools", []) if n not in NOT_SOFTWARE]
+            for t in named + facts.get("tech", []):
+                old = next((x for x in out["tech"] if x["name"] == t["name"]), None)
+                if old is None:
+                    out["tech"].append(t)
+                elif t not in named:
+                    old.update({k: v for k, v in t.items() if v not in ("", [], {"amount": None, "per": None})})
             if "pains" in facts:
                 ops[-1]["pain_points"] += facts["pains"]
             if "confirm" in facts:
@@ -72,6 +81,11 @@ class StandIn:
             out["gaps"] += facts.get("gaps", [])
             out["key_quotes"] += facts.get("quotes", [])
         return out
+
+    def _tech_heard(self, payload: dict) -> dict:
+        heard = " ".join(m["text"] for m in payload["chat"] if m["from"] == "person")
+        names = {n for p in self.people for t in p["script"] for n in t["facts"].get("step", {}).get("tools", [])}
+        return {"named": sorted(n for n in names - NOT_SOFTWARE if n in heard), "answered": []}
 
     def _same_work(self, payload: dict) -> dict:
         out = []
@@ -119,7 +133,7 @@ class ScriptedStaff:
     """Plays one made-up person: gives their prepared answers in order, whatever is asked."""
 
     def __init__(self, person: dict):
-        self.lines = ["Yes, happy to."] + [t["say"] for t in person["script"]]
+        self.lines = ["Yes, happy to."] + [t["say"] for t in person["script"] + tool_talk(person["id"])]
 
     def answer(self, question: str) -> str:
         return self.lines.pop(0) if self.lines else "That's all from me, thank you."
@@ -130,7 +144,7 @@ class RolePlayStaff:
 
     def __init__(self, model: Model, person: dict):
         self.model = model
-        facts = "\n".join(f"- {t['say']}" for t in person["script"])
+        facts = "\n".join(f"- {t['say']}" for t in person["script"] + tool_talk(person["id"]))
         self.system = (
             f"You play {person['name']}, {person['role']} at a small lamp company, in a test interview. Answer like a busy "
             "person at work: one to three short sentences, only what was asked. Everything you know is below. If asked "
