@@ -183,23 +183,32 @@ class Demo:
         users = Users(self.engine)
         return {who: users.add(TENANT, who, role) for who, role in PEOPLE.items()}
 
-    def serve(self, port: int) -> None:  # pragma: no cover
-        from .api import Api
-
+    def start_worker(self) -> None:
+        """Carry on in the background with whatever people answer on the screen."""
         worker = Engine(self.engine.store, self.engine.registry, self.clock, worker_id="demo-worker")
         out = PlainMessages(worker, printer=self.say)
+        self._stop = threading.Event()
 
         def work():
-            while True:
+            while not self._stop.wait(0.5):
                 try:
                     worker.run_until_idle()
                     worker.tick()
                     out.deliver()
                 except Exception as e:  # noqa: BLE001 - keep the demo going
                     self.say(f"worker: {e!r}")
-                time.sleep(0.5)
 
-        threading.Thread(target=work, daemon=True).start()
+        self._worker = threading.Thread(target=work, daemon=True, name="demo-worker")
+        self._worker.start()
+
+    def stop_worker(self) -> None:
+        self._stop.set()
+        self._worker.join(10)
+
+    def serve(self, port: int) -> None:  # pragma: no cover
+        from .api import Api
+
+        self.start_worker()
         keys = self.keys()
         self.say(f"\nYour turn. Open http://127.0.0.1:{port}/app and paste one of these keys:\n")
         for who, key in keys.items():
