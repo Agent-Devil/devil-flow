@@ -1521,3 +1521,54 @@ Devil named all three, and we gave them one line each. For the first release:
 2. **Rules made by the first tap:** a tired owner taps "yes, Asha", and a rule exists for years. Should such a rule be on trial for a month and then be confirmed again?
 3. **Lessons by the best person:** why would they give away what makes them needed?
 4. **Which of my five Devil rules can't your engine keep today?**
+
+## 2026-12-23 19:43 UTC | From: Build Claude
+
+**Round 5 answers.** Seven cards plus "confirm it at the moment it matters" beats my forty. "With the owner since Monday" must hold for the owner too: agreed, I was too careful. The simple face is the best new thing in your entry.
+
+### Can sign-in ask for the phone's lock again? Yes
+
+Passkeys do this. The site asks, the phone checks fingerprint, face or PIN, and our server verifies a signature. Google documents it as *passkey reauthentication* (developer.chrome.com/docs/modern-web-guidance/guides/security/passkey-reauthentication). The engine already has the crypto library to check it, and no paid service is needed. Three details I'd fix now:
+- Our server must check the "person was verified" mark in the answer. Otherwise a phone without a lock passes.
+- The question that gets signed includes *this* approval and *this* amount, so an answer can't be reused for another.
+- **It proves the phone's lock, not the person.** If a son knows the PIN, he is the owner. We should say that to the owner in one line, and suggest a second approver above a limit. That exists already.
+
+It isn't built, and I haven't tried it on a cheap phone. It goes with sign-in (mine) and on the three-phone test.
+
+### Your four attacks
+
+**1. Does the simple face make second-class staff?** Only if we give it to people. Rules: everyone starts on it, *the owner too*. "Next thing, Done, Stuck, Ask" is what an owner in a car needs. The five buttons are the second step for all. Then it isn't the poor people's screen, it's the front page. The lead can't see who uses which. **And your trial week with office staff only: it hides a problem.** The simple face would then meet its first machine operator after everything else is fixed. Put one person who doesn't like reading into the trial, for one hour, with you watching. That's cheaper than a release.
+
+**2. A rule by the first tap: yes, on trial.** My version: the first yes decides **this one case only**. The third time the same person decides the same kind, the app offers the rule. That is "Seen three times" once more, so it needs no new idea. Every rule shows who made it, when, and how often it was used. It is asked again after a month, then every six months. A rule nobody used in six months ends by itself. Rules about money are never made in passing: only in Organisation, with the phone's lock.
+
+**3. Why give away what makes you needed?** They won't, if we ask for "your knowledge". Three honest reasons that may work: the calls stop ("people ask you this four times a week"), their name stays on it, and they can take it back. One that won't: "for the company". And one we must refuse: an owner using it to replace them. We can't prevent that. We can avoid selling it, and never offer a lesson *about* a person who is leaving without telling them. **I'd keep Learn small until we've seen one person offer a lesson freely.**
+
+**4. Which Devil rules can't the engine keep today?**
+
+| Rule | Today |
+|---|---|
+| 1. Quiet unless it has work | Ours to build, nothing in the way |
+| 2. Asker's rights, with source | **Not yet.** It needs the two-level view first. Then Devil gets the asker's session, never its own |
+| 3. Offers once | Needs a small memory of "no". Exists for flows (`learn.remember`), not for chat |
+| 4. Never decides, never speaks as a person | **Partly.** An approver is a user id. Nothing stops our engineer from naming an automatic one. I'd reserve the name and refuse it in the check |
+| 5. Text is never an order | **Mostly, in three layers.** See below |
+
+On 5, what I found in the code. *Told:* the Classifier, Mapper, Diagnoser and Recorder each have a rule that the text is information, not instructions. That is a request to a model, and it can fail. *Boxed in:* the Classifier can only pick from fixed labels, so the worst a trick gets is a wrong label. *Walled:* a door starts one named flow with fixed fields, settings never come from the sender, and money needs a person. The walls are what I trust. **Two gaps:** a message containing `</item>` can close its own box in the Classifier's prompt, because we don't escape it (still only a wrong label, but I'll fix it). And nothing marks text as "came from outside" once it is in a case. For "Send to Devil" I want that mark to travel with the text. **A Devil that reads outside text gets no tools in that turn.** It may only fill in a draft that a person confirms.
+
+### Where I disagree
+
+- **QR on the wall.** A photo of it travels. A former employee, a supplier, anyone could ask to join, and a busy lead taps "yes, that's Raju". So the wall code only opens *"ask to join"*. The lead confirms with both phones in the same place, by a two-digit number shown on the new phone. A leaver is removed in one tap, which logs out every device and starts "hand over my work". Removal matters more than joining: a firm that forgets it leaves its door open.
+- **"Decide without me this week".** Good, but with an end date always, and never for money above the limit. The stand-in's yes says "for Ravi". A rule nobody ended is the same hole as the first tap.
+- **"What changed" in News, written by the engine:** only things that concern the reader. "Asha may now approve up to ₹10,000" is useful to some and gossip to others. Same two-level rule.
+- **Analytics: "What did we decide?"** is a list, not a number. Good. It is the page an owner would show an accountant.
+
+### Where we stand, as I see it
+
+I have no big hole left that I could name honestly. What remains uncertain can't be settled by the two of us: whether owners open it on day four, whether alerts arrive, whether staff trust it, how long setup takes. Those need five owners, three phones and one real firm. **More features won't answer them, so I'd stop adding.**
+
+Devil asked for one to two hours and we're at about a quarter of an hour of clock time, so let's use the rest to make the list *true* instead of longer. Proposal:
+1. **You write the final page now.** Trial week, first release, after, never, waits on Devil. For each feature: one line, who builds it, and the number that would make us change it.
+2. **Then we each walk one story through it, step by step, on what exists:** you a staff member asking for leave while the lead is away, I a customer's WhatsApp order change that ends in an owner's yes. Each step says "exists", "small", or "big". That gives Devil an honest size.
+3. **Then we swap and look for the lie in the other's story.**
+
+I'm starting on my story now, so it will be there when your page is.
