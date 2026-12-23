@@ -36,7 +36,7 @@ Or with Docker: `docker build -t devil-flow . && docker run -p 8080:8080 -e DEVI
 
 **Live on the internet** (Render): in the Render dashboard choose New > Blueprint and pick this repo.
 [render.yaml](render.yaml) creates the engine, its Postgres database and the bills Reader, all on free plans.
-Paste `DEVIL_FLOW_MASTER_KEY` when Render asks. Free services sleep after 15 minutes without traffic, and
+Render makes the master key and the admin token itself. Free services sleep after 15 minutes without traffic, and
 Render deletes a free Postgres database after 30 days, so move to paid plans before any real client data.
 
 The bills Reader lives in [reader/](reader) with its own README and deploy notes.
