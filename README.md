@@ -50,6 +50,10 @@ finished. They approve or reject, finish a task, get a stuck step moving and sen
 ([devil_flow/screen.py](devil_flow/screen.py)). To try it with made-up posts and leads: `python examples/screen_demo.py`,
 then paste the key it prints.
 
+**Setting up a client:** on the same screen, Devil.ai's engineer sees who is interviewed, makes the problem list, reads it and
+shows it to the owner, who picks what to fix ([devil_flow/company_screen.py](devil_flow/company_screen.py)). To try it with a
+made-up company and no AI: `python examples/company_demo.py`.
+
 **Ways in:** a "door" lets a client's website or staff start one named flow and nothing else, with limits
 ([devil_flow/intake.py](devil_flow/intake.py)). Make one with `python -m devil_flow door add <client> <name> --file door.json`.
 The website's server then sends entries to `POST /intake` with the door's key. Nothing comes in from WhatsApp or

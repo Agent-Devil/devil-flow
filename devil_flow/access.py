@@ -9,9 +9,10 @@
 | member   | client staff                 | also start cases and finish tasks                                |
 | manager  | client team leads            | also approve what was sent to them, fix stuck steps, cancel,     |
 |          |                              | correct wrong answers                                            |
-| owner    | the client's owner           | also set passwords and keys, add or remove people, see savings   |
-| engineer | Devil.ai's engineer          | build flows and settings, start and fix cases. Never approves,   |
-|          |                              | and cannot add people                                            |
+| owner    | the client's owner           | also set passwords and keys, add or remove people, see savings,  |
+|          |                              | pick which problem to fix                                        |
+| engineer | Devil.ai's engineer          | build flows and settings, start and fix cases, follow the        |
+|          |                              | interviews. Never approves or picks, and cannot add people       |
 
 A session belongs to one client and uses an engine locked to that client. The name written in the record is
 always the logged-in person, never one they typed. For someone to approve, their user id must be the approver
@@ -37,8 +38,8 @@ ROLES: dict[str, set[str]] = {
     "viewer": _LOOK,
     "member": _DO,
     "manager": _DO | {"approve", "fix"},
-    "owner": _DO | {"approve", "fix", "secrets", "people", "savings"},
-    "engineer": _DO | {"fix", "secrets", "build", "savings"},
+    "owner": _DO | {"approve", "fix", "secrets", "people", "savings", "pick"},
+    "engineer": _DO | {"fix", "secrets", "build", "savings", "interviews"},
 }
 _USER_RE = re.compile(r"[a-z][a-z0-9_.-]{0,62}")
 
