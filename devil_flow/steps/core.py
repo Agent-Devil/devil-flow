@@ -86,7 +86,8 @@ class ApprovalGateStep(StepType):
       amount        number the policy bands are chosen by (e.g. the bill total)
       message       what the approver reads
       facts         the evidence shown with the request (vendor, bill no., amount, checks)
-      maker         who created the request; they can never approve it (maker-checker)
+      maker         who created the request; they can never approve it (maker-checker), and
+                    neither can whoever started the case
       policy        {"bands": [{"up_to": 50000, "approvers": ["owner"], "quorum": 1},
                                {"up_to": null,  "approvers": ["owner", "partner"], "quorum": 2}]}
       timeout_hours how long before the request expires (default 24)

@@ -177,7 +177,7 @@ that connector wait 2 minutes instead of hammering it. **Money steps never retry
 
 ### 7. Approvals
 `approval.gate` picks approvers by amount band (e.g. up to ₹50,000 the owner; above, owner and partner),
-removes the maker (maker-checker), sends each approver a request with signed Approve and Reject buttons,
+removes the maker and whoever started the case (maker-checker), sends each approver a request with signed Approve and Reject buttons,
 and pauses. A decision is accepted only if its signature matches, it comes from the person it was sent to
 (for WhatsApp, the same phone number), and it is before the deadline. One rejection rejects. If nobody
 answers, it escalates once, then hands the case to a person.

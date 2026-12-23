@@ -791,9 +791,12 @@ class Engine:
     def _open_approval(self, ctx: Ctx, approvers: list[dict], quorum: int, timeout_s: float, message: str,
                        facts: dict, maker: str | None = None, escalate_to: list[dict] | None = None,
                        channel: str = "console", round_: int = 1) -> None:
-        eligible = [a for a in approvers if a["id"] != maker]
-        if maker and len(eligible) < len(approvers):
-            ctx.note("maker removed from approvers (maker-checker)", maker=maker)
+        # The maker can be a name someone typed, so whoever started the case may not approve it either.
+        own = {maker, ctx.env["case"]["started_by"]} if maker else set()
+        eligible = [a for a in approvers if a["id"] not in own]
+        if len(eligible) < len(approvers):
+            ctx.note("maker removed from approvers (maker-checker)", maker=maker,
+                     removed=[a["id"] for a in approvers if a["id"] in own])
         if len(eligible) < quorum:
             raise DataError(f"only {len(eligible)} eligible approver(s) for a quorum of {quorum}", maker=maker)
         deadline = self.clock.now() + timeout_s
@@ -930,6 +933,11 @@ class Engine:
         return {"case_id": case_id, "step": step_id, "action": "needs_human"}
 
     # ------------------------------------------------------------------ people resolving stuck steps
+
+    def assignee(self, case_id: str, step_id: str) -> str | None:
+        """Who a human.task step was given to, or None when it has not been given to a person."""
+        return next((e["data"].get("assignee") for e in reversed(self.journal(case_id))
+                     if e["step_id"] == step_id and e["kind"] == "step_waiting"), None)
 
     def complete_human(self, case_id: str, step_id: str, output: dict, actor: str) -> None:
         """Finish a waiting human.task step with the data the person entered."""

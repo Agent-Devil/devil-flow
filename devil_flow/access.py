@@ -6,9 +6,9 @@
 
 | role     | who                          | may                                                              |
 | viewer   | client staff, auditors       | look at cases, approvals and the record                          |
-| member   | client staff                 | also start cases and finish tasks                                |
-| manager  | client team leads            | also approve what was sent to them, fix stuck steps, cancel,     |
-|          |                              | correct wrong answers                                            |
+| member   | client staff                 | also start cases and finish the tasks given to them              |
+| manager  | client team leads            | also approve what was sent to them, finish anyone's task, fix    |
+|          |                              | stuck steps, cancel, correct wrong answers                       |
 | owner    | the client's owner           | also set passwords and keys, add or remove people, see savings,  |
 |          |                              | pick which problem to fix                                        |
 | engineer | Devil.ai's engineer          | build flows and settings, start and fix cases, follow the        |
@@ -152,6 +152,8 @@ class Session:
 
     def finish_task(self, case_id: str, step_id: str, output: dict) -> None:
         self._need("finish_task")
+        if not self.can("fix") and self._engine.assignee(case_id, step_id) != self.user.user_id:
+            raise AccessDenied("this task was given to someone else")
         self._engine.complete_human(case_id, step_id, output, actor=self.user.user_id)
 
     def decide(self, approval_id: str, decision: str, note: str | None = None) -> dict:
