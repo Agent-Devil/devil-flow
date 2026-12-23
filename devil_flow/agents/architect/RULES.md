@@ -19,7 +19,8 @@ Work in this order every time.
 
 ## 3. Find the gaps
 7. Ask when the brief has a blank, or when two readings of the job would give different flows: outcome "questions". Ask
-   only what changes the design, all at once. Asking too much wastes the person's time; guessing builds the wrong thing.
+   only what changes the design, all at once. Mark a question about what the company pays as about "costs", because it goes
+   to the owner or a lead. Asking too much wastes the person's time; guessing builds the wrong thing.
 8. If the job needs a step or a system that is not there, list it in "missing". A made-up step cannot run, and the person
    would believe the job is covered. If the company uses a system that is not in connected_actions, name it and say how it
    could be connected, as far as the profile shows: its API, a connector or an export. Equally, do not call something
