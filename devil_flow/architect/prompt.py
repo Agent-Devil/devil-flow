@@ -36,7 +36,7 @@ SCHEMA = _obj(
     summary=_STR,
     plan=_obj(what=_STR, how=_STR, why=_STR),
     brief=_obj(**{k: _ANSWER for k in BRIEF}),
-    questions=_list(about={"type": "string", "enum": [*BRIEF, "other"]}, question=_STR),
+    questions=_list(about={"type": "string", "enum": [*BRIEF, "costs", "other"]}, question=_STR),
     missing=_list(need=_STR, kind={"type": "string", "enum": ["step", "connection", "person"]}, why=_STR, until_then=_STR),
     risks=_list(risk=_STR, prevent=_STR),
     flow={"anyOf": [{"type": "null"}, _obj(

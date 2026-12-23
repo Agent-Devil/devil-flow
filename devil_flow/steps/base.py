@@ -3,6 +3,8 @@ from __future__ import annotations
 
 from typing import Any, Callable
 
+NOT_DONE = object()  # what reconcile returns when the outside system is certain the effect did not happen
+
 
 class StepType:
     """One kind of step. Subclass it and register an instance.
@@ -33,7 +35,8 @@ class StepType:
 
     def reconcile(self, ctx, idem_key: str, effect: str) -> dict | None:
         """After a crash between 'intent' and 'committed', ask the outside system whether the effect happened.
-        Return its result if it did, None if unknown (a person then checks)."""
+        Return its result if it did, NOT_DONE if it certainly did not (it is then done now), None if unknown
+        (a person then checks). Raise TransientError to ask again later."""
         return None
 
     def check(self, step, flow) -> list[str]:

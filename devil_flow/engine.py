@@ -35,6 +35,7 @@ from .errors import (AccessDenied, ApprovalError, DataError, FlowInvalid, Perman
                      TenantBreach, TransientError)
 from .flow import Flow, canonical, parse_flow, validate
 from .security import SecretStore, mask, scrub, sign, verify
+from .steps.base import NOT_DONE
 from .store import SHARED, Store, check_tenant, dumps, loads
 
 GENESIS = "0" * 64
@@ -711,6 +712,9 @@ class Engine:
             return result or {}
         if row and row["status"] == "intent":
             result = st.reconcile(ctx, key, name) if st else None
+            if result is NOT_DONE:
+                self._abandon_effect(ctx, key, name, "the outside system says it was not done")
+                return self._effect(ctx, name, fn, resend_safe)
             if result is None:
                 raise DataError(
                     f"an earlier attempt may already have done '{name}' and we cannot tell; "
@@ -727,13 +731,16 @@ class Engine:
             result = ctx.scrub(fn(key))
         except StepError as e:
             if e.details.get("not_applied"):
-                with self.store.tx():
-                    self.store.run("DELETE FROM effects WHERE idem_key = ? AND status = 'intent'", (key,))
-                    self._append(ctx.case_id, "effect_abandoned", ctx.step_id,
-                                 {"effect": name, "idem_key": key, "error": ctx.scrub(e.message)})
+                self._abandon_effect(ctx, key, name, ctx.scrub(e.message))
             raise
         self._commit_effect(ctx, key, name, result or {}, reconciled=False)
         return result or {}
+
+    def _abandon_effect(self, ctx: Ctx, key: str, name: str, why: str) -> None:
+        """The change certainly did not happen, so the next attempt may do it as if for the first time."""
+        with self.store.tx():
+            self.store.run("DELETE FROM effects WHERE idem_key = ? AND status = 'intent'", (key,))
+            self._append(ctx.case_id, "effect_abandoned", ctx.step_id, {"effect": name, "idem_key": key, "error": why})
 
     def _commit_effect(self, ctx: Ctx, key: str, name: str, result: dict, reconciled: bool) -> None:
         with self.store.tx():
@@ -881,8 +888,12 @@ class Engine:
         self._succeed(task, flow, output, edges, actor=actor, check_lease=False)
 
     def tick(self) -> list[dict]:
-        """Handle approvals past their deadline: escalate once if the gate says so, else hand to a person."""
+        """Start the cases that timers owe (schedule.py), then handle approvals past their deadline: escalate once
+        if the gate says so, else hand to a person. Returns what happened to the approvals."""
+        from .schedule import Timers
+
         self._all_clients_only("the approval clock")
+        Timers(self).start_due()
         happened = []
         now = self.clock.now()
         overdue = self.store.all("SELECT * FROM approvals WHERE status = 'pending' AND deadline < ?", (now,))

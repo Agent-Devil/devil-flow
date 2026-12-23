@@ -5,6 +5,7 @@ One small HTTP server (standard library only) plays:
   Instagram   POST /instagram/v1/{account}/media           {image_url, caption} -> {id}   (a draft "container")
               POST /instagram/v1/{account}/media_publish   {creation_id}        -> {id}   (publishes it, once)
               GET  /instagram/v1/{account}/media                                -> {data: [...]}
+              GET  /instagram/v1/{container}?fields=status_code                 -> {id, status_code}
   WhatsApp    POST /whatsapp/v1/{phone_id}/messages        a Cloud API message  -> {messages: [{id}]}
   CRM         GET  /crm/v1/contacts?email=&phone=                               -> {data: [...]}
               POST /crm/v1/contacts                        {name, email, ...}   -> {id}  (409 if the email exists)
@@ -315,6 +316,11 @@ def make_handler(world: World):
             svc = parts[0]
             jbody = lambda: json.loads(raw) if raw else {}  # noqa: E731
             w = world
+            if svc == "instagram" and len(parts) == 3 and method == "GET":
+                c = w.ig_containers.get(parts[2])
+                if not c:
+                    return 400, {"error": {"message": "unknown container"}}
+                return 200, {"id": c["id"], "status_code": "PUBLISHED" if c["published_as"] else c["status"]}
             if svc == "instagram" and len(parts) >= 4:
                 account, what = parts[2], parts[3]
                 if what == "media" and method == "POST":

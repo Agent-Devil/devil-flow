@@ -1,7 +1,7 @@
 {
   "flow": "lead_followup",
   "name": "Website lead: dedupe, add to CRM, assign a call",
-  "description": "One case per enquiry from the website form. The same person enquiring twice goes to a person instead of creating a second CRM record. An enquiry with no email and no phone goes to the salesperson, not the CRM. New leads are added to the CRM once, and a salesperson is asked to call. If a CRM call fails unclearly it is sent again only for leads with an email, because the CRM must refuse a second contact with the same email; a phone-only lead goes to a person.",
+  "description": "One case per enquiry from the website form. The same person enquiring twice goes to a person instead of creating a second CRM record. An enquiry with no email and no phone goes to the salesperson, not the CRM. New leads are added to the CRM once, and a salesperson is asked to call. Phone numbers are put in one form first (+91 is assumed for ten digits; set config.country_code for another country), so a number typed differently still counts as the same person. If a CRM call fails unclearly it is sent again only for leads with an email, because the CRM must refuse a second contact with the same email; a phone-only lead goes to a person.",
   "case_key": "=trigger.lead_id",
   "steps": {
     "lead": {
@@ -9,7 +9,7 @@
       "params": {
         "name": "=trim(trigger.name)",
         "email": "=lower(trim(trigger.email))",
-        "phone": "=trim(coalesce(trigger.phone, ''))",
+        "phone": "=phone(trigger.phone, coalesce(config.country_code, '91'))",
         "source": "=coalesce(trigger.source, 'website')",
         "message": "=coalesce(trigger.message, '')",
         "reachable": "=trim(trigger.email) != '' or trim(trigger.phone) != ''"

@@ -96,6 +96,7 @@ maps how the company works and ranks its problems by cost. It is tested with a s
 | [devil_flow/channels.py](devil_flow/channels.py) | Sending messages (console, file, WhatsApp Cloud API) and reading WhatsApp button replies |
 | [devil_flow/api.py](devil_flow/api.py) | HTTP API, approval links, WhatsApp webhook, Tally bridge endpoints |
 | [devil_flow/bridge.py](devil_flow/bridge.py) | Tally bridge agent that runs on the client's PC next to Tally and connects out to us |
+| [devil_flow/schedule.py](devil_flow/schedule.py) | Timers: start a flow for every hour (or day) by itself, catch up missed hours, never start one twice |
 | [devil_flow/audit.py](devil_flow/audit.py) | A readable audit record of one case (Markdown, for a CA) |
 | [devil_flow/savings.py](devil_flow/savings.py) | The owner's monthly report of time freed and what it is worth, from the journal |
 | [devil_flow/learning.py](devil_flow/learning.py) | Corrections: saved per client, used on the next similar case, replayed as tests before a release |
@@ -113,6 +114,10 @@ maps how the company works and ranks its problems by cost. It is tested with a s
 ### 1. Starting a case
 `start_case` works out the case key (a post id, a lead id, an hour window, or a bill file's SHA-256). If a case with that key already exists,
 it records "same trigger again" and stops. Otherwise it writes `case_started` and queues the first steps.
+
+A **timer** does this by itself for flows that work through time, like the data sync:
+`python -m devil_flow timer add acme data_sync --every 60 --config acme.json`. Any running worker keeps the timers
+going. A timer remembers its next hour, so hours missed in an outage are caught up in order, each once.
 
 ### 2. Claiming a step
 A worker runs one query to take the oldest ready step. In Postgres the query uses `FOR UPDATE SKIP LOCKED`,
@@ -133,7 +138,8 @@ Anything that changes the outside world (posting to Tally, paying, sending a mes
 3. write "committed" with the result.
 
 On a re-run, a committed effect is reused, not repeated. If there is an intent with no commit (we crashed
-in the middle), the step asks the outside system whether it happened (`reconcile`). If that can't be known,
+in the middle), the step asks the outside system whether it happened (`reconcile`; for `http.post`, set `check_done`,
+as the Instagram flow does). A plain refusal (wrong key, bad data, too many requests) counts as not done. If it can't be known,
 a person checks and tells the engine (`confirm_effect` or `clear_effect`).
 
 ### 5. Recording the result and moving on

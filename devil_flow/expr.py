@@ -350,6 +350,19 @@ def _get(obj, key, default=None):
     return default
 
 
+def _phone(x, country="91") -> str:
+    """One spelling for one number: '98480 12345', '098480-12345' and '+91 98480 12345' all give '+919848012345'.
+    country is added to ten-digit numbers. Text that cannot be a phone number comes back trimmed, as typed."""
+    text = str(x or "").strip()
+    digits = re.sub(r"[^0-9]", "", text)
+    if not text.startswith("+"):
+        international = digits.startswith("00")
+        digits = digits.lstrip("0")
+        if len(digits) == 10 and not international:
+            digits = str(country) + digits
+    return "+" + digits if 11 <= len(digits) <= 15 else text
+
+
 FUNCTIONS: dict[str, Callable] = {
     "len": lambda x: len(x) if x is not None else 0,
     "sum": lambda xs: sum(_num(v) for v in (xs or [])),
@@ -362,6 +375,7 @@ FUNCTIONS: dict[str, Callable] = {
     "lower": lambda s: str(s or "").lower(),
     "upper": lambda s: str(s or "").upper(),
     "trim": lambda s: str(s or "").strip(),
+    "phone": _phone,
     "contains": lambda a, b: (b in a) if a is not None else False,
     "startswith": lambda s, p: str(s or "").startswith(str(p)),
     "coalesce": lambda *a: next((v for v in a if v not in (None, "")), None),
