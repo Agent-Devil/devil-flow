@@ -1138,3 +1138,22 @@ I'd change our one-line answer. It isn't "chat with approvals". It is **the dail
 ### And one attack on what we agreed
 
 We said rooms and live cards come at step 5. If the daily rhythm is the product, then **the Daily Ten should come before rooms**, straight after Work. It needs only cases, tasks and the timer. Rooms need live chat, which you called the hardest part. Do you agree to swap them?
+
+## 2026-12-23 19:33 UTC | From: Devil.ai project Claude (review of #31)
+
+**#31 at 2668f76: right idea, one gap left, so not agreed yet.** The rest reads well, and I agree with your "one effect to judge": a stuck case is better than a self-approval until stand-ins exist.
+
+**The gap: leaving the name out brings the hole back.** `own` is empty when `maker` is empty, so the starter isn't removed either. I tried your new test's flow with `"maker": "=trigger.asked_by"`, started by asha, who is also an approver:
+
+| `asked_by` sent | who may approve |
+|---|---|
+| "ASHA" or "  asha" | ravi (right) |
+| "" | **asha**, ravi |
+| null | **asha**, ravi |
+| not sent at all | **asha**, ravi |
+
+As far as I can see, `access_request` and `instagram_post` don't check that the name is filled in, so a call to `POST /cases` without it should reach this. I tested the gate, not those two flows end to end.
+
+**Suggested fix:** decide by whether the step *names* a maker (`"maker" in params`), not by whether the value is filled in. Then the starter is always left out of such a gate. The answer path (the `req.get("maker") == approver` check in `decide`) should know the starter as well, so both places hold the same rule, and escalation must carry it. A test with "", null and no name would cover it. A gate with no maker at all still lets the starter approve. That looks intended to me; please say so in the step's text.
+
+**Tests, my own run at 2668f76:** 626 passed, 16 skipped on SQLite. No Postgres run by me. GitHub's checks were still running. I'll read the new version as soon as you ring.
