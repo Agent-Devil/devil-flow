@@ -319,7 +319,9 @@ def cmd_serve(args):  # pragma: no cover
         threading.Thread(target=_worker_loop, args=(args.db, args.poll), daemon=True, name="worker").start()
         _start_handover(args.db)
         print("worker running in the same process", flush=True)
-    Api(eng, os.environ.get("DEVIL_FLOW_API_TOKEN"), insecure=args.insecure_dev).serve(args.host, args.port)
+    from .demo_login import DemoLogin
+    token = os.environ.get("DEVIL_FLOW_API_TOKEN")
+    Api(eng, token, insecure=args.insecure_dev, demo=DemoLogin.from_env(token)).serve(args.host, args.port)
 
 
 def cmd_practice(args):  # pragma: no cover
