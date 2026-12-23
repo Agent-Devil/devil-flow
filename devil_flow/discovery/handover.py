@@ -1,7 +1,7 @@
 """Moves the work from one agent to the next, so nobody has to carry it by hand.
 
     interview ends -> its record is written
-    (our team looks at the records, then builds the map and the problem list: Discovery.build_map, diagnose)
+    (our team looks at the records, then asks for the map and the problem list: ask_for_list)
     owner picks a problem -> the Architect starts on it
     the Architect has questions -> the wingman asks staff -> the answers go back, for as many rounds as it takes
     (a person on the company's list approves the draft: ArchitectDesk.approve)
@@ -59,6 +59,19 @@ class Handover:
             raise LookupError(f"no such step: {job}")
         self.discovery._put("handover_job", {"tries": 0, "next_at": 0}, job)
 
+    def ask_for_list(self, by: str) -> None:
+        """Have the worker build the map and the problem list from every record there is now. It takes a few minutes."""
+        self.discovery._need("handover")
+        if not any(r["written"] for r in self._interviews()):
+            raise LookupError("no interview has been written up yet")
+        if self.list_wanted() and not (self.discovery._get("handover_job", "list") or {}).get("stuck"):
+            return  # already on its way
+        self.discovery._put("list_wanted", {"by": by, "wanted": True})
+        self.discovery._put("handover_job", {"tries": 0, "next_at": 0}, "list")
+
+    def list_wanted(self) -> bool:
+        return bool((self.discovery._get("list_wanted") or {}).get("wanted"))
+
     # ---------------------------------------------------------------- one round, called by the worker
 
     def run(self) -> int:
@@ -68,6 +81,8 @@ class Handover:
             for r in self._interviews():
                 if r["status"] == "closed" and not r["written"]:
                     done += self._try(f"record:{r['session_id']}", self.discovery.write_record, r["session_id"])
+            if self.list_wanted():
+                done += self._try("list", self._make_list)
         if self.brain:
             for problem_id, brief in self._picked().items():
                 p = self._proposal(problem_id)
@@ -78,6 +93,11 @@ class Handover:
                     if all(r["status"] == "answered" and r["updated_at"] <= self.clock.now() - SETTLE for r in rows):
                         done += self._try(self._round(p), self._answer, p)
         return done
+
+    def _make_list(self) -> None:
+        self.discovery.build_map()
+        self.discovery.diagnose()
+        self.discovery._put("list_wanted", {"wanted": False})
 
     def _ask(self, problem_id: str, brief: dict) -> None:
         job, settle_first = job_from_brief(brief)

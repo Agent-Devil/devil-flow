@@ -56,7 +56,8 @@ replaces the two functions marked VOICE in `call_page.py`.
 `handover.py` moves the work along, once our team has turned it on for a client with `Handover.set_up(company profile)`:
 
 1. An interview ends, and its record is written.
-2. **Our team** reads the records, then builds the map and the problem list (`build_map`, `diagnose`).
+2. **Our team** reads the records, then asks for the map and the problem list on the screen (`ask_for_list`). The
+   owner sees the list only after our team has read it.
 3. **The owner** picks a problem (`pick`), and the Architect starts on it.
 4. The Architect's questions go to staff through the wingman, and the answers go back, for as many rounds as it takes. What
    staff can't answer waits for our team (`Wingman.answer_for`).
@@ -106,7 +107,7 @@ the team's view marks those operations (`may_reveal_who`).
 ## Not done yet
 
 - Real Claude, real staff, languages other than English (the opening message is English only).
-- A real voice service, a real WhatsApp number, and a screen for our team. Setting up and inviting is Python only.
+- A real voice service and a real WhatsApp number. Setting up and inviting is Python only; the rest is on the screen (`company_screen.py`).
 - Anyone who has an interview link can use it, so it lasts 7 days and shows nothing once the interview is finished.
 - Names are removed by matching the staff list, so a nickname or a misspelt name would stay. The team should read the owner's
   view before sharing it.
