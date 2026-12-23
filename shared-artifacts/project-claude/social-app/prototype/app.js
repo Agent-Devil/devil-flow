@@ -568,7 +568,7 @@ function draw(){
   const T=([k,i,n],j)=>{const c=[per?palChats().filter(unread).length:nC,0,per?0:nW,0,per?(S.per.asks[S.me]||[]).length:0][j],on=r===k||(j===0&&!V[r]);
     return `<button data-do="root" data-id="${k}" class="${on?'on':''} ${j===2?'mid':''}" ${j===2?`data-hold aria-label="${n}${c?', '+c+' waiting':''}. Press and hold for ${name}${other2?', '+other2+' new there':''}"`:''}>${j===2?`<i>${ic(i)}<b></b></i>`:ic(i)}<span>${n}</span>${c?`<span class="dot">${c}</span>`:''}${j===2&&other2?'<u></u>':''}</button>`};
   const L=myLoc();set('loc',L?`<div class="locbar">${ic('map-pin','s')}<button class="grow" data-do="locgo">${per?'Location on for '+L.to.map(first).join(', ')+', '+left(L.until):'Your location is on'}</button><button data-do="locoff"><b>Stop</b></button></div>`:'');
-  set('tabs',`<div class="brand">${face('devil','m')}Devil Circle</div>`+SIDES[per?'me':'work'].map(T).join('')+(S.flipped||!root?'':`<div class="tip"><span>Press and hold for ${name}</span><button data-do="tipoff" aria-label="Got it">${ic('x','s')}</button></div>`));
+  set('tabs',`<div class="brand">${face('devil','m')}Devil Circle</div>`+SIDES[per?'me':'work'].map(T).join('')+(S.flipped||!['work','mine'].includes(r)?'':`<div class="tip"><span>Press and hold for ${name}</span><button data-do="tipoff" aria-label="Got it">${ic('x','s')}</button></div>`));
   const F=root?FABS[r]:null;set('fab',F?`<button data-do="${F[0]}" ${F[1]?`data-id="${F[1]}"`:''} aria-label="${F[2]}">${ic(F[3])}</button>`:'');
   const a=document.activeElement,fid=a&&a.id==='q'?a.selectionStart:null;
   const strips=[...view.querySelectorAll('.seg,.board,.stories,.rail')].map(e=>e.scrollLeft);
