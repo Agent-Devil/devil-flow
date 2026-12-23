@@ -389,6 +389,12 @@ class Booking:
                 self._ask_again(b)
         elif status == "connected" and not s.get("session"):
             b["next_at"], s["why"] = None, "got the link but has not opened it"
+        elif status == "connected" and now < s["link_until"]:
+            b["next_at"] = s["link_until"]
+        elif status == "connected" and self.discovery.close_after_main_talk(s["session"]):
+            b["status"], b["next_at"] = "done", None  # they only left out the last questions, about tools
+        elif status == "connected":
+            b["next_at"], s["why"] = None, "started the interview but did not finish it"
         else:
             b["next_at"] = None
 
@@ -413,7 +419,7 @@ class Booking:
             b = self._by_id(booking_id)
             b["state"].setdefault("session", session)
             b["state"].pop("why", None)
-            b["next_at"] = None
+            b["next_at"] = b["state"]["link_until"]
             self._save(b)
             return b["state"]["session"]
 

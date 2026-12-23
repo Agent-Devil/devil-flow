@@ -142,6 +142,20 @@ class Discovery:
     def is_open(self, session: str) -> bool:
         return self._interview(session)["status"] == "open"
 
+    def close_after_main_talk(self, session: str) -> bool:
+        """Close an interview whose main talk is over but whose last questions, about tools, were left unanswered.
+        Returns whether the interview is closed now. What was not answered stays open for the Architect to ask."""
+        row = self._interview(session)
+        state = loads(row["state"])
+        if row["status"] == "open" and state.get("main_ended_by"):
+            state.update(status="closed", ended_by=state["main_ended_by"])
+            with self.store.tx():
+                n = self.store.run("UPDATE discovery_interviews SET state = ?, status = 'closed', turn = turn + 1, updated_at = ? "
+                                   "WHERE tenant = ? AND session_id = ? AND turn = ?",
+                                   (dumps(state), self.clock.now(), self.tenant, session, row["turn"]))
+            return n == 1
+        return row["status"] == "closed"
+
     def last_message(self, session: str) -> str:
         return loads(self._interview(session)["state"])["messages"][-1]["content"]
 

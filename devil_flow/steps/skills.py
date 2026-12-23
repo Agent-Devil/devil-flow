@@ -16,6 +16,7 @@ import re
 import urllib.error
 import urllib.request
 
+from ..agents import instructions
 from ..errors import DataError, PermanentError, TransientError
 from ..expr import _format_inr
 from .base import StepType
@@ -123,8 +124,7 @@ class ClassifyStep(StepType):
     @staticmethod
     def _claude(ctx, p, labels):
         model = p.get("model") or "claude-haiku-5-5"
-        system = ("You sort business items into exactly one label. Answer with JSON only: "
-                  '{"label": <one of the labels, or null if none fits>, "confidence": <0 to 1>, "reason": <short>}.')
+        system = instructions("classifier")
 
         def call(masked):
             user = ((masked["instructions"] or "") + "\n<labels>" + json.dumps(masked["labels"], ensure_ascii=False)

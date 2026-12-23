@@ -15,7 +15,7 @@ Everything here ran inside the project. Nothing was sent to any outside service.
 | `testset/out/bills/` | **The 50 test bills**: 21 digital PDFs, 6 scanned PDFs, 23 WhatsApp-style phone photos |
 | `testset/out/truth/` | The right answer for each bill (JSON), including which problem it should be stopped for |
 | `testset/out/index.csv` | One-line summary of every test bill |
-| `devil_reader/` | The Reader: `extract.py` (PDF text / OCR), `parse.py` (fields), `reader.py` (checks, human gate, fixed JSON), `tally.py` (Tally XML + CSV), `llm.py` (Claude engine, not run yet) |
+| `devil_reader/` | The Reader: `extract.py` (PDF text / OCR), `parse.py` (fields), `reader.py` (checks, human gate, fixed JSON), `tally.py` (Tally XML + CSV), `llm.py` (Claude engine, not run yet), `agents/` and `skills/` (what that engine is told: who it is, its rules, and what it knows about bills) |
 | `config/client.json` | The client profile: their GSTIN, vendor master (as it would come from Tally), Tally ledger names |
 | `evals/run_eval.py` | Runs the Reader on a test set and scores it (offline) |
 | `app/main.py`, `Dockerfile`, `render.yaml` | The Reader as a web service (upload a bill, get JSON + Tally XML), ready for Render |
