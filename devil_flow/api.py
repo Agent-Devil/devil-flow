@@ -33,7 +33,8 @@ Public routes, each with its own check:
   GET  /approve?id=&d=&sig=                a confirm page for a link sent to an approver (signature checked)
   POST /approve                            the confirm page's form
   GET  /webhooks/whatsapp                  Meta's subscription check (hub.verify_token)
-  POST /webhooks/whatsapp                  button replies (X-Hub-Signature-256 checked with the app secret)
+  POST /webhooks/whatsapp                  button replies and booking chats (X-Hub-Signature-256 checked with the app secret)
+  GET|POST /interview/{token}              the interview page behind a private link (signature in the token)
   GET  /bridge/jobs                        Tally bridge: jobs for its tenant (Bearer = tenant secret bridge_token)
   POST /bridge/jobs/{msg_id}               Tally bridge: report what Tally said
   GET  /health
@@ -50,6 +51,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from . import audit, insights, screen
 from .channels import handle_whatsapp_replies, verify_meta_signature
 from .access import Session, Users
+from .discovery import booking, call_page
 from .errors import AccessDenied, ApprovalError, FlowInvalid, TenantBreach
 from .security import same, verify
 from .store import loads
@@ -152,8 +154,9 @@ def person_route(s: Session, method: str, path: str, q: dict, body: dict) -> tup
 
 
 class Api:
-    def __init__(self, engine, token: str | None, insecure: bool = False):
+    def __init__(self, engine, token: str | None, insecure: bool = False, interviewer=None):
         self.engine = engine
+        self.interviewer = interviewer  # the AI model for interviews; None: Claude if there is a key
         self.token = token
         self.insecure = insecure
         if not token and not insecure:
@@ -166,13 +169,15 @@ class Api:
             server_version = "DevilFlow/0.1"
 
             def log_message(self, fmt, *args):  # quieter logs, no bodies
-                print("%s %s" % (self.address_string(), fmt % args))
+                print("%s %s" % (self.address_string(), re.sub(r"/interview/\S+", "/interview/***", fmt % args)))
 
-            def _send(self, code, obj=None, ctype="application/json", raw: bytes | None = None):
+            def _send(self, code, obj=None, ctype="application/json", raw: bytes | None = None, headers: dict | None = None):
                 data = raw if raw is not None else (json.dumps(obj, default=str, ensure_ascii=False).encode() if ctype == "application/json" else str(obj).encode())
                 self.send_response(code)
                 self.send_header("Content-Type", ctype + ("; charset=utf-8" if "json" in ctype or "text" in ctype else ""))
                 self.send_header("Content-Length", str(len(data)))
+                for k, v in (headers or {}).items():
+                    self.send_header(k, v)
                 self.end_headers()
                 self.wfile.write(data)
 
@@ -225,7 +230,14 @@ class Api:
                         secret = os.environ.get("DEVIL_FLOW_WA_APP_SECRET", "")
                         if not secret or not verify_meta_signature(secret, raw, self.headers.get("X-Hub-Signature-256")):
                             return self._send(401, {"error": "bad signature"})
-                        return self._send(200, {"results": handle_whatsapp_replies(eng, self._json(raw))})
+                        hook = self._json(raw)
+                        return self._send(200, {"results": handle_whatsapp_replies(eng, hook), "bookings": booking.handle_whatsapp(eng, hook)})
+                    if path.startswith("/interview/"):
+                        model = api.interviewer or call_page.default_model()
+                        code, ctype, page = call_page.handle(eng, method, path.removeprefix("/interview/"), raw,
+                                                             "json" in (self.headers.get("Accept") or ""), model)
+                        return self._send(code, ctype=ctype, raw=page.encode(), headers={
+                            **call_page.HEADERS, **({"Location": path} if code == 303 else {})})
                     if path.startswith("/bridge/"):
                         tenant = self._bridge_tenant()
                         if not tenant:

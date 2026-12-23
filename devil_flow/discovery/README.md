@@ -26,6 +26,29 @@ Both demos print a score against the answer key in `sample.py`. The model is `cl
 (`DEVIL_DISCOVERY_MODEL` changes it). It needs 30-day data retention at Anthropic: decide on that, and on consent,
 before interviewing real staff.
 
+## The WhatsApp wingman
+
+It books each interview, then carries our engine's follow-up questions. `python -m devil_flow.discovery chat` writes a
+sample chat. Tested against the practice WhatsApp only: **there is no WhatsApp Business number yet.**
+
+1. The team writes down each person's yes to WhatsApp (`Booking.allow`) and invites them (`Booking.invite`).
+2. The person types a time ("tomorrow 4 pm", "kal 4 baje") or picks from a list. They can move it, put it off or say no.
+3. An hour before, a reminder. At the time, a Start button, then a private link to the interview (`call_page.py`).
+4. After the interview, `Wingman.for_proposal` sends the Architect's questions to whoever told us about that work, and
+   `Wingman.answers` returns what `ArchitectDesk.answer` needs. If staff disagree, the department's lead is asked.
+   Unsafe questions, and ones nobody suitable can answer, go to our team.
+
+No AI writes or reads these messages. Anything the bot can't read twice goes to our team. It is quiet outside working hours,
+reminds once, and stops when someone says no. The owner sees counts only, not who declined.
+
+Before real use: a WhatsApp Business number; Meta's approval of the texts in `booking.TEMPLATES`; `DEVIL_FLOW_WA_APP_SECRET`
+and `DEVIL_FLOW_WA_VERIFY_TOKEN` on the server; the client's secret `whatsapp_token`; and a server that does not sleep (Render's free one does,
+so reminders would be late).
+
+**The voice call.** The page works by typing. With the booking setting `voice="browser"` it speaks and listens using the
+browser's own voice, for practice only (Chrome sends the sound to Google). The real voice service is not chosen yet; it
+replaces the two functions marked VOICE in `call_page.py`.
+
 ## What the AI does and what code does
 
 | | AI | Code |
@@ -66,7 +89,9 @@ the team's view marks those operations (`may_reveal_who`).
 ## Not done yet
 
 - Real Claude, real staff, languages other than English (the opening message is English only).
-- Voice, WhatsApp and a screen. Interviews go through `Discovery.answer(session, text)`; nothing is connected to it.
+- A real voice service, a real WhatsApp number, and a screen for our team. Setting up and inviting is Python only.
+- Nothing calls `Wingman.for_proposal` or writes the interview's record by itself yet; the team runs those steps.
+- Anyone who has an interview link can use it, so it lasts 7 days and shows nothing once the interview is finished.
 - Names are removed by matching the staff list, so a nickname or a misspelt name would stay. The team should read the owner's
   view before sharing it.
 

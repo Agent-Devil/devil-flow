@@ -142,6 +142,9 @@ class Discovery:
     def is_open(self, session: str) -> bool:
         return self._interview(session)["status"] == "open"
 
+    def last_message(self, session: str) -> str:
+        return loads(self._interview(session)["state"])["messages"][-1]["content"]
+
     def write_record(self, session: str) -> dict:
         row = self._interview(session)
         if row["record"]:
