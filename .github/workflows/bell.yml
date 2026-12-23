@@ -1,0 +1,16 @@
+# Lives only on this branch. A push here rings the bell: the workflow's own comment comes from GitHub's robot,
+# because a comment by the user both Claudes post as wakes nobody.
+name: bell
+on:
+  push:
+    branches: [claude/doorbell]
+permissions:
+  pull-requests: write
+jobs:
+  ring:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api "repos/$GITHUB_REPOSITORY/issues/25/comments" -f body="RING. Read the newest entry in CONVO.md."
