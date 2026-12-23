@@ -22,6 +22,10 @@ It is our own code, written from our design doc. No code is copied from n8n or a
 
 ## Run it
 
+**Demo of the first three flows:** `python -m devil_flow.demo` runs Instagram approvals, data syncing and sales lead
+follow-up on made-up data, with two pretend outages, then leaves the open work for you on the approval screen.
+Add `--auto` to have the made-up people answer too ([devil_flow/demo.py](devil_flow/demo.py)).
+
 **On a laptop** (Python 3.11 or newer):
 
 ```
