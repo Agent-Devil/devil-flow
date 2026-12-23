@@ -59,6 +59,7 @@ from . import audit, company_screen, connect_screen, design_screen, insights, in
 from .channels import handle_whatsapp_replies, verify_meta_signature
 from .access import Session, Users
 from .discovery import booking, call_page
+from .discovery.sarvam import default_voice
 from .errors import AccessDenied, ApprovalError, FlowInvalid, TenantBreach
 from .security import same, verify
 from .store import loads
@@ -173,9 +174,10 @@ def person_route(s: Session, method: str, path: str, q: dict, body: dict) -> tup
 
 
 class Api:
-    def __init__(self, engine, token: str | None, insecure: bool = False, interviewer=None, demo=None):
+    def __init__(self, engine, token: str | None, insecure: bool = False, interviewer=None, voice=None, demo=None):
         self.engine = engine
         self.interviewer = interviewer  # the AI model for interviews; None: Claude if there is a key
+        self.voice = voice  # the speech service for interviews; None: Sarvam if there is a key
         self.demo = demo  # demo_login.DemoLogin, or None: no made-up company on this server
         self.token = token
         self.insecure = insecure
@@ -257,7 +259,8 @@ class Api:
                     if path.startswith("/interview/"):
                         model = api.interviewer or call_page.default_model()
                         code, ctype, page = call_page.handle(eng, method, path.removeprefix("/interview/"), raw,
-                                                             "json" in (self.headers.get("Accept") or ""), model)
+                                                             "json" in (self.headers.get("Accept") or ""), model,
+                                                             api.voice or default_voice(), self.headers.get("Content-Type") or "")
                         return self._send(code, ctype=ctype, raw=page.encode(), headers={
                             **call_page.HEADERS, **({"Location": path} if code == 303 else {})})
                     if path.startswith("/bridge/"):

@@ -97,6 +97,8 @@ class Booking:
         doc = {"phone_number_id": phone_number_id, "link_base": link_base.rstrip("/"), **more}
         if doc.get("closes", Hours.closes) - doc.get("opens", Hours.opens) < doc.get("minutes", 40):
             raise BookingError("the working day is shorter than one interview")
+        if doc.get("voice") not in (None, "sarvam", "browser"):
+            raise BookingError("voice is sarvam, browser (practice only) or None (typing)")
         self.discovery._put("booking", doc)
         self.__init__(self.engine, self.tenant)
 
@@ -428,6 +430,17 @@ class Booking:
             b = self._by_id(booking_id)
             b["status"], b["next_at"] = "done", None
             self._save(b)
+
+    def use_voice(self, booking_id: str, what: str, amount: float, limit: float) -> bool:
+        """Count what a call uses of the voice service. False once it would pass ``limit``."""
+        with self._locked():
+            b = self._by_id(booking_id)
+            used = b["state"].setdefault("voice_used", {})
+            if used.get(what, 0) + amount > limit:
+                return False
+            used[what] = round(used.get(what, 0) + amount, 1)
+            self._save(b)
+            return True
 
     # ---------------------------------------------------------------- times
 

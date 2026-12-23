@@ -78,7 +78,8 @@ class Interview:
             "minutes": self.setup.get("minutes", 40), "known_map": self.setup.get("known_map") or "",
             "open_gaps": "\n".join(f"- {g}" for g in self.setup.get("open_gaps") or []),
         }
-        return re.sub(r"\{(\w+)\}", lambda m: str(values[m.group(1)]), prompts.INTERVIEWER)
+        text = re.sub(r"\{(\w+)\}", lambda m: str(values[m.group(1)]), prompts.INTERVIEWER)
+        return text + prompts.SPOKEN if self.setup.get("spoken") else text
 
     def start(self) -> str:
         if self.state["status"] != "not_started":

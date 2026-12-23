@@ -36,6 +36,14 @@ Open questions this person may be able to answer:
 {open_gaps}
 </open_gaps>"""
 
+SPOKEN = """
+
+This interview is a voice call: your message is read aloud, and theirs reaches you through speech recognition.
+- Use one or two short sentences a person can follow by ear. No lists, links, symbols or emoji.
+- Write each language in its own script (Hindi in Devanagari, Telugu in Telugu letters) and keep common English words in
+  English. Hindi in English letters is read out badly.
+- Words may be misheard. When a number, a name or a tool sounds unlikely, say what you heard and ask if it is right."""
+
 RECORDER = instructions("recorder")
 
 # the main talk is over: what is still open about the tools?

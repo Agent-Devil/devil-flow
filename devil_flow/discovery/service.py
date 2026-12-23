@@ -82,13 +82,13 @@ class Discovery:
 
     # ---------------------------------------------------------------- 1. interviews
 
-    def open_interview(self, person_id: str, minutes: int = 40, max_answers: int = 50) -> tuple[str, str]:
-        """Returns (session id, the opening message to send)."""
+    def open_interview(self, person_id: str, minutes: int = 40, max_answers: int = 50, spoken: bool = False) -> tuple[str, str]:
+        """``spoken``: it is a voice call. Returns (session id, the opening message to send)."""
         info = self._need("company")
         person = next((p for p in info["people"] if p["id"] == person_id), None)
         if person is None:
             raise LookupError(f"no such person: {person_id}")
-        setup = {"company": info["company"], "person": person, "minutes": minutes, "max_answers": max_answers,
+        setup = {"company": info["company"], "person": person, "minutes": minutes, "max_answers": max_answers, "spoken": spoken,
                  "known_map": self._known(person["department"]), "open_gaps": self._open_gaps(person)}
         setup["stand_in_key"] = os.urandom(4).hex()
         talk = Interview(self._ai(setup), setup)
