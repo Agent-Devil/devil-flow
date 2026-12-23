@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Devil Circle</title>
+<meta name="claude:search" content="A tap-through prototype of a work social app for a made-up spice company. People chat in team servers, approve requests, read company news and see how work is going. A separate personal side holds friends, status and shares. White and gold by day, black and gold by night. Also: company social network, team chat, employee app.">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="app">
+  <nav id="tabs" aria-label="Main"></nav>
+  <div id="col">
+    <header id="top"></header>
+    <div id="loc"></div>
+    <main id="view" tabindex="-1"></main>
+    <footer id="foot"></footer>
+    <div id="fab"></div>
+  </div>
+  <aside id="side" aria-label="At a glance"></aside>
+</div>
+<div id="over"></div>
+<div id="toast" role="status" aria-live="polite"></div>
+<input type="file" id="pick" accept="image/*" hidden>
+<script src="icons.js"></script>
+<script src="art.js"></script>
+<script src="data.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
