@@ -24,7 +24,7 @@ from .architect.desk import ArchitectDesk
 from .discovery.service import Discovery
 from .discovery.when import IST
 from .intake import KINDS, _doors
-from .schedule import Timers
+from .schedule import Timers, parse_start
 
 WINDOW = {"window", "since", "until"}  # what a timer gives a flow (schedule.py)
 
@@ -38,7 +38,8 @@ def data(session) -> list[dict]:
     for p in ArchitectDesk(engine, Architect(None)).list(tenant, "live"):
         flow_id = p["published"]["flow"]
         out.append({"proposal_id": p["proposal_id"], "title": p["design"]["flow"].get("name") or flow_id.replace("_", " "),
-                    "started_by": started_by(engine, tenant, flow_id), **_ways(p["design"])})
+                    "started_by": started_by(engine, tenant, flow_id),
+                    "has_timer": any(t["name"] == flow_id for t in Timers(engine).list(tenant)), **_ways(p["design"])})
     return out
 
 
@@ -95,6 +96,27 @@ def _first(now: float, minutes: int, at) -> str:
     return (end - dt.timedelta(minutes=minutes)).isoformat()
 
 
+def _timer(engine, tenant: str, flow_id: str, body: dict, config: dict) -> dict:
+    """Set the flow's timer, or change it. Without ``every_minutes`` an existing timer only gets the newest settings.
+    It goes on from the same window unless its times really change; the time that this leaves out is in the answer."""
+    timers = Timers(engine)
+    old = next((t for t in timers.list(tenant) if t["name"] == flow_id), None)
+    minutes = body.get("every_minutes")
+    if minutes is None and old:
+        minutes, start = int(old["every_s"] // 60), None
+    else:
+        if isinstance(minutes, bool) or not isinstance(minutes, (int, float)) or minutes != int(minutes) or not 5 <= minutes <= 7 * 1440:
+            raise ValueError("choose a whole number of minutes, from 5 to 10080 (a week)")
+        minutes, start = int(minutes), _first(engine.clock.now(), int(minutes), body.get("at"))
+        if old and old["every_s"] == minutes * 60 and (parse_start(start) - old["next_from"]) % old["every_s"] == 0:
+            start = None  # the same times as now
+    new = timers.add(tenant, flow_id, minutes, config=config, start=start)
+    if old and not old["active"]:
+        timers.pause(tenant, flow_id)
+    gap = old and new["next_from"] > old["next_from"]
+    return {"ok": True, "from": new["next_from"], "left_out_from": old["next_from"] if gap else None}
+
+
 def act(session, way: str, body: dict) -> dict:
     engine, tenant = session.engine_for("build"), session.user.tenant
     p = ArchitectDesk(engine, Architect(None)).get(tenant, str(body.get("proposal_id")))
@@ -105,11 +127,7 @@ def act(session, way: str, body: dict) -> dict:
         raise ValueError(can.get("why") or "this flow cannot be started that way")
     config = Company(Discovery(engine.store, tenant, None, engine.clock)._need("handover")["profile"], engine.registry).runtime_config()
     if way == "timer":
-        minutes = body.get("every_minutes")
-        if not isinstance(minutes, (int, float)) or minutes != int(minutes) or not 5 <= minutes <= 7 * 1440:
-            raise ValueError("choose a whole number of minutes, from 5 to 10080 (a week)")
-        Timers(engine).add(tenant, flow_id, int(minutes), config=config, start=_first(engine.clock.now(), int(minutes), body.get("at")))
-        return {"ok": True}
+        return _timer(engine, tenant, flow_id, body, config)
     title = str(body.get("title") or "").strip()[:80]
     if not title:
         raise ValueError("give the form a title")

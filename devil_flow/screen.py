@@ -376,8 +376,11 @@ function runningCard(r) {
   };
   const ways = {web: () => ({label: 'Connect the website', help: 'You get a key for the website. It is shown once.', ...form('web'), done: x => x.key ? 'Connected. Have the website send ' + x.fields.join(', ') + ' to ' + location.origin + '/intake with this key, shown only now: ' + x.key : 'Changed. The website keeps its key.'}),
     people: () => ({label: 'Add a form for staff', help: 'It shows up at the top of this screen for the company\u2019s staff.', ...form('people'), done: 'Added.'}),
-    timer: () => ({label: 'Start it on a timer', help: 'Once a day is 1440 minutes. Each run starts five minutes late, so that late entries are counted.', fields: [{name: 'every_minutes', label: 'Every how many minutes?', kind: 'number', required: true, value: 1440}, {name: 'at', label: 'First run at (India time)', kind: 'text', max: 5, required: true, value: '07:00'}], send: at('timer'), done: 'The timer is on.'})};
-  if (r.ways.length) actions(c, r.ways.map((w, i) => ({go: !i && !r.started_by.length, ...ways[w]()})));
+timer: () => ({label: r.has_timer ? 'Change the times' : 'Start it on a timer', help: 'Once a day is 1440 minutes. Each run starts five minutes late, so that late entries are counted.' + (r.has_timer ? ' If the new times start later than the next run, the time in between is left out.' : ''),
+      fields: [{name: 'every_minutes', label: 'Every how many minutes?', kind: 'number', required: true, value: 1440}, {name: 'at', label: r.has_timer ? 'Next run at (India time)' : 'First run at (India time)', kind: 'text', max: 5, required: true, value: '07:00'}], send: at('timer'),
+      done: x => 'The timer covers everything from ' + when(x.from) + '.' + (x.left_out_from ? ' Left out: ' + when(x.left_out_from) + ' to ' + when(x.from) + '.' : '')}),
+    settings: () => ({label: 'Use the newest company settings', fields: [], help: 'The times stay as they are.', send: at('timer'), done: 'Updated. The times are the same as before.'})};
+  if (r.ways.length) actions(c, (r.has_timer ? ['settings'] : []).concat(r.ways).map((w, i) => ({go: !i && !r.started_by.length, ...ways[w]()})));
   return c;
 }
 function listCard(co) {

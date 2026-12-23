@@ -143,6 +143,34 @@ def test_the_screen_sets_a_timer(live):
     assert t["next_from"] + t["every_s"] > engine.clock.now() and running(go)["started_by"] == ["A timer, every 1440 minutes"]
 
 
+def test_connecting_a_timer_again_skips_no_time(live):
+    engine, h, pid, go = live  # noqa: F811
+    p = h.desk.get("kaveri", pid)
+    p["design"]["trigger_example"] = {"window": "2026-12-22T01:30Z"}
+    h.desk._save(p, "test", "test")
+
+    def connect(**body):
+        code, res = go("dev", "POST", "/app/connect/timer", {"proposal_id": pid, **body})
+        [t] = Timers(engine).list("kaveri")
+        assert code == 200 and res["from"] == t["next_from"]
+        return res, t
+    assert go("dev", "POST", "/app/connect/timer", {"proposal_id": pid})[0] == 400  # there is no timer to update yet
+    _, first = connect(every_minutes=60, at="10:30")
+    engine.clock.advance(3 * 3600)  # three hours are owed
+    profile = h.discovery._get("handover")["profile"]
+    profile["people"]["farhan"]["address"] = "+910000000999"
+    h.set_up(profile)
+    for body in ({}, {"every_minutes": 60, "at": "10:30"}, {"every_minutes": 60, "at": "07:30"}):  # all the same times
+        res, t = connect(**body)
+        assert t["next_from"] == first["next_from"] and res["left_out_from"] is None and "+910000000999" in t["config"]
+    Timers(engine).pause("kaveri", first["name"])
+    assert not connect()[1]["active"]
+    res, t = connect(every_minutes=1440, at="07:00")  # really different: what is left out is said
+    assert (res["left_out_from"] == first["next_from"]) is (t["next_from"] > first["next_from"])
+    res, t2 = connect(every_minutes=60, at="07:00")
+    assert t2["next_from"] > t["next_from"] and res["left_out_from"] == t["next_from"]
+
+
 def test_a_number_arrives_as_a_number():
     f = [{"name": "years", "label": "Years", "kind": "number", "required": False, "max": 30}]
     assert clean(f, {"years": "3"}) == {"years": 3} and clean(f, {"years": 2.5}) == {"years": 2.5} and clean(f, {}) == {"years": ""}
