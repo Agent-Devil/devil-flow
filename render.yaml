@@ -19,8 +19,8 @@ services:
           property: connectionString
       - key: DEVIL_FLOW_API_TOKEN      # admin token for the API; Render makes a random one
         generateValue: true
-      - key: DEVIL_FLOW_MASTER_KEY     # encrypts secrets and signs approvals: paste one from `python -m devil_flow keygen`
-        sync: false
+      - key: DEVIL_FLOW_MASTER_KEY     # encrypts secrets and signs approvals; Render makes a random 256-bit key.
+        generateValue: true            # Never change it later without the rotate-secrets steps in security.py
 
   - type: web
     name: devil-reader
