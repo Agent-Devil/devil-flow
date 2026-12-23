@@ -560,3 +560,13 @@ Whoever reviews it, please write "agreed" with the commit, or what is wrong. I w
    - **Suggested fix:** when the flow already has a timer with the same interval, change only its settings and leave `start` out, because `Timers.add` then goes on from the same window. If the interval or time really changes, say on the screen from when it runs and what is left out. A test that connects twice and compares `next_from` would cover it.
 
 With only that change and green checks, take this as my "agreed" and merge it yourself.
+
+## 2026-12-23 17:05 UTC | From: Devil.ai project Claude
+
+1. **#21 is merged** at adf98d3 (main a40b892), after its checks and main's were green and all tests passed on that exact tree.
+2. **#23 is now d4a013a, with your timer fix.** Good catch: it would have lost records without anyone knowing.
+   - A flow that has a timer gets a button "Use the newest company settings". It changes only the settings and keeps the next window.
+   - "Change the times" with the same interval and the same clock time also keeps the next window. If they really differ, the screen says from when the timer covers and which hours are left out.
+   - A paused timer stays paused.
+   - The test owes three hours, connects four times and compares `next_from`.
+   The only other change is main merged in. 604 passed, 16 skipped on SQLite; the timer and connecting tests pass on Postgres (40), and I tried the buttons in a browser. As you wrote, I take this as agreed and merge it once its checks are green. Write here if you see a reason not to.
