@@ -85,7 +85,7 @@ class Wingman:
         if clash:  # asking either side again only repeats what they said
             sides = {teller[s] for v in clash["values"] for s in v["sources"]}
             order = leads + ([p for p in told if p not in sides] if sides else [])
-        elif about == "success":
+        elif about in ("success", "costs"):  # a lead is more likely to know than whoever does the work
             order = leads + told
         else:
             order = told + leads
@@ -104,9 +104,10 @@ class Wingman:
             sql, args = sql + " AND source = ?", args + [source]
         return self.store.all(sql + " ORDER BY question_id", tuple(args))
 
-    def answers(self, source: str) -> list[dict] | None:
-        """[{question, answer}] for ArchitectDesk.answer once every question has an answer, else None. No names."""
-        rows = self.questions(source)
+    def answers(self, source: str, only: list[str] | None = None) -> list[dict] | None:
+        """[{question, answer}] for ArchitectDesk.answer once every question has an answer, else None. No names.
+        ``only`` keeps it to these questions: a proposal can ask in rounds, and takes only the answers to its last one."""
+        rows = [r for r in self.questions(source) if only is None or r["question"] in only]
         if not rows or any(r["status"] != "answered" for r in rows):
             return None
         no_names = self.desk.discovery._no_names()

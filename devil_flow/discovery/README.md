@@ -51,6 +51,21 @@ so reminders would be late).
 browser's own voice, for practice only (Chrome sends the sound to Google). The real voice service is not chosen yet; it
 replaces the two functions marked VOICE in `call_page.py`.
 
+## From the last interview to a running flow
+
+`handover.py` moves the work along, once our team has turned it on for a client with `Handover.set_up(company profile)`:
+
+1. An interview ends, and its record is written.
+2. **Our team** reads the records, then builds the map and the problem list (`build_map`, `diagnose`).
+3. **The owner** picks a problem (`pick`), and the Architect starts on it.
+4. The Architect's questions go to staff through the wingman, and the answers go back, for as many rounds as it takes. What
+   staff can't answer waits for our team (`Wingman.answer_for`).
+5. **A person on the company's list** approves the draft (`ArchitectDesk.approve`), and the flow can run.
+
+`Handover.progress(viewer)` shows where everything stands. A step that fails is tried four times, then waits for our team
+(`try_again`). The worker does all this by itself, but only on a server with an `ANTHROPIC_API_KEY`, and each step costs
+money. `tests/test_handover.py` plays the whole way on the made-up company, with a stand-in for the AI.
+
 ## What the AI does and what code does
 
 | | AI | Code |
@@ -92,7 +107,6 @@ the team's view marks those operations (`may_reveal_who`).
 
 - Real Claude, real staff, languages other than English (the opening message is English only).
 - A real voice service, a real WhatsApp number, and a screen for our team. Setting up and inviting is Python only.
-- Nothing calls `Wingman.for_proposal` or writes the interview's record by itself yet; the team runs those steps.
 - Anyone who has an interview link can use it, so it lasts 7 days and shows nothing once the interview is finished.
 - Names are removed by matching the staff list, so a nickname or a misspelt name would stay. The team should read the owner's
   view before sharing it.
