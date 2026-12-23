@@ -30,6 +30,7 @@ The screen for a client's people (screen.py):
   GET  /app/data                           what it shows (needs a person's token)
   POST /app/submit                         {door, values, submission_id?}  send in a form (needs a person's token)
   POST /app/design/approve|decline         {proposal_id, seen, note?}  (needs an approver's token; design_screen.py)
+  POST /app/connect/web|people|timer       what starts a live flow (needs our engineer's token; connect_screen.py)
   POST /app/company/{action}               the owner's pick, our team's set-up steps (needs a person's token; company_screen.py)
 
 Public routes, each with its own check:
@@ -52,7 +53,7 @@ import re
 import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-from . import audit, company_screen, design_screen, insights, intake, screen
+from . import audit, company_screen, connect_screen, design_screen, insights, intake, screen
 from .channels import handle_whatsapp_replies, verify_meta_signature
 from .access import Session, Users
 from .discovery import booking, call_page
@@ -115,6 +116,9 @@ def person_route(s: Session, method: str, path: str, q: dict, body: dict) -> tup
     m = re.fullmatch(r"/app/design/([a-z]+)", path)
     if m and method == "POST":
         return 200, design_screen.act(s, m.group(1), body)
+    m = re.fullmatch(r"/app/connect/([a-z]+)", path)
+    if m and method == "POST":
+        return 200, connect_screen.act(s, m.group(1), body)
     if route == ("GET", "/me"):
         return 200, {"tenant": s.user.tenant, "user_id": s.user.user_id, "role": s.user.role}
     if route == ("GET", "/cases"):

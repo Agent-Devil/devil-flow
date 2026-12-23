@@ -4,6 +4,7 @@
   GET /app/data    what the page shows, for the logged-in person's own client (access.py)
   POST /app/submit a form the client's people can fill in to start work (intake.py)
   POST /app/design/...  read a finished design and approve or decline it (design_screen.py)
+  POST /app/connect/... our engineer connects a live flow to what starts it (connect_screen.py)
   POST /app/company/... the owner's pick and our team's steps while a client is being set up (company_screen.py)
 
 Answers go through the ordinary routes (/approvals/{id}/decide, /cases/{id}/steps/{step}/finish and /resolve), so
@@ -149,6 +150,7 @@ button:disabled{opacity:.55;cursor:default}
 label{display:block;margin:.8rem 0 .3rem}
 input,textarea,select{font:inherit;width:100%;padding:.6rem;border:1px solid var(--soft);border-radius:8px;background:var(--bg);color:var(--ink)}
 .bad{font-weight:600}
+#status{overflow-wrap:anywhere}
 .part{margin:1.4rem 0 .6rem;color:var(--soft)}.tag{color:var(--go);font-weight:600;font-size:.9rem}
 ol,ul{margin:.3rem 0;padding-left:1.3rem}li{overflow-wrap:anywhere}
 .people{list-style:none;padding:0 1rem}.people li{padding:.7rem 0;border-top:1px solid var(--line)}.people li:first-child{border:0}.people span{display:block}
@@ -290,7 +292,7 @@ function actions(c, list) {
         for (const i of inputs) { const x = i.read(); if (x !== undefined) v[i.name] = x; else if (i.required) missing.push(i); }
         if (missing.length) { wrong.textContent = 'Fill in: ' + missing.map(i => i.label).join(', ') + '.'; missing[0].input.focus(); return; }
         send.disabled = back.disabled = true; wrong.textContent = '';
-        try { await a.send(v, once); busy = false; await load(true); say(a.done); $('status').focus(); }
+        try { const r = await a.send(v, once); busy = false; await load(true); say(typeof a.done === 'function' ? a.done(r) : a.done); $('status').focus(); }
         catch (err) {
           send.disabled = back.disabled = false;
           wrong.textContent = err.status ? err.message : 'No connection. ' + (a.safe ? 'Press Send again, it will not be sent twice.' : 'It may not be saved. Go back and check before trying again.');
@@ -337,7 +339,7 @@ function designCard(d) {
 function designs(list) { const box = $('designs'); box.hidden = !list.length; box.replaceChildren(...(list.length ? [el('h2', 'New automations to approve (' + list.length + ')'), ...list.map(designCard)] : [])); }
 const post = (what, body) => () => call('POST', '/app/company/' + what, body);
 const stages = {drafting: () => 'Devil.ai is designing it.', questions: p => p.questions_open ? 'Waiting for ' + p.questions_open + (p.questions_open > 1 ? ' answers' : ' answer') + ' about how the work is done.' : 'The answers are in. Devil.ai is working on them.',
-  approval: p => p.waits_for.length ? 'The design is ready and waits for ' + p.waits_for.map(x => names([x])).join(' or ') + ' to approve it. Nothing runs before that.' : 'The design is ready, but nobody can approve it: whoever asked for it may not, and nobody else is on the list.', live: p => 'Running. ' + (p.cases ? 'Used ' + p.cases + (p.cases > 1 ? ' times' : ' time') + ' so far.' : 'Not used yet.'),
+  approval: p => p.waits_for.length ? 'The design is ready and waits for ' + p.waits_for.map(x => names([x])).join(' or ') + ' to approve it. Nothing runs before that.' : 'The design is ready, but nobody can approve it: whoever asked for it may not, and nobody else is on the list.', live: p => !p.connected ? 'Approved. Our team is connecting what starts it.' : 'Running. ' + (p.cases ? 'Used ' + p.cases + (p.cases > 1 ? ' times' : ' time') + ' so far.' : 'Not used yet.'),
   declined: () => 'The design was turned down.', cannot_build: () => 'It cannot be built with the tools the company has now.', failed_checks: () => 'The design did not pass our checks.', stuck: () => 'Held up. Devil.ai is looking at it.'};
 function part(box, title, items) { if (items.length) box.append(el('h3', title, 'part'), ...items); }
 function problemCard(p, co) {
@@ -362,10 +364,26 @@ function pickedCard(p, co) {
   }
   return c;
 }
+function runningCard(r) {
+  const c = card({message: r.title}), at = way => v => call('POST', '/app/connect/' + way, {proposal_id: r.proposal_id, ...v});
+  c.append(el('p', r.started_by.length ? 'Started by: ' + r.started_by.join(', ') + '.' : 'Nothing starts it yet.', r.started_by.length ? 'soft' : 'bad'));
+  if (r.why) c.append(el('p', 'It cannot be connected here: ' + r.why + '.', 'soft'));
+  const form = way => {
+    const ask = r.fields || [], first = [{name: 'title', label: way === 'web' ? 'Name of the website form' : 'Name staff see on the button', kind: 'text', max: 80, required: true, value: r.title}];
+    return {fields: first.concat(ask.map(f => ({name: 'always_' + f.name, label: 'Is it always filled in? ' + f.label, kind: 'yesno', required: true, value: true}))),
+      send: v => at(way)({title: v.title, optional: ask.filter(f => !v['always_' + f.name]).map(f => f.name)})};
+  };
+  const ways = {web: () => ({label: 'Connect the website', help: 'You get a key for the website. It is shown once.', ...form('web'), done: x => x.key ? 'Connected. Have the website send ' + x.fields.join(', ') + ' to ' + location.origin + '/intake with this key, shown only now: ' + x.key : 'Changed. The website keeps its key.'}),
+    people: () => ({label: 'Add a form for staff', help: 'It shows up at the top of this screen for the company\u2019s staff.', ...form('people'), done: 'Added.'}),
+    timer: () => ({label: 'Start it on a timer', fields: [{name: 'every_minutes', label: 'Every how many minutes?', kind: 'number', required: true, value: 60}], send: at('timer'), done: 'The timer is on.'})};
+  if (r.ways.length) actions(c, r.ways.map((w, i) => ({go: !i && !r.started_by.length, ...ways[w]()})));
+  return c;
+}
 function listCard(co) {
   const c = el('article', null, 'card'), i = co.interviews, waiting = i.finished - i.records_written, list = [];
   c.append(el('p', i.finished + ' finished, ' + i.records_written + ' written up.' + (waiting ? ' The rest follow by themselves.' : '')));
   if (!co.ready) c.append(el('p', 'The automatic steps are off for this client, so no list can be made yet.', 'bad'));
+  else if (co.ignored) c.append(el('p', 'The problem list was asked for, but nothing has started on it. The worker may be off, or the server may have no Claude key.', 'bad'));
   else if (co.making) c.append(el('p', 'The problem list is being made. This takes a few minutes.'));
   else if (i.records_written) {
     if (co.problems.length && !co.up_to_date) c.append(el('p', 'The problem list is out of date, so the owner cannot pick from it.', 'bad'));
@@ -394,6 +412,7 @@ function company(co) {
     part(box, 'Interviews', [listCard(co)]);
     if (co.people.length) { const ul = el('ul', null, 'card people'); ul.append(...co.people.map(personRow)); box.append(ul); }
     part(box, 'Picked by the owner', co.picked.map(p => pickedCard(p, co)));
+    part(box, 'Live automations', co.running.map(runningCard));
     if (co.care.length) { const c = el('article', null, 'card'); c.append(...co.care.map(t => el('p', t))); part(box, 'Look at this first', [c]); }
     part(box, 'Problem list', co.problems.map(p => problemCard(p, co)));
     return;

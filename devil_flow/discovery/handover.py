@@ -66,7 +66,7 @@ class Handover:
             raise LookupError("no interview has been written up yet")
         if self.list_wanted() and not (self.discovery._get("handover_job", "list") or {}).get("stuck"):
             return  # already on its way
-        self.discovery._put("list_wanted", {"by": by, "wanted": True})
+        self.discovery._put("list_wanted", {"by": by, "wanted": True, "at": self.clock.now()})
         self.discovery._put("handover_job", {"tries": 0, "next_at": 0}, "list")
 
     def list_wanted(self) -> bool:

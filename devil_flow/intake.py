@@ -34,7 +34,7 @@ from .store import check_tenant, dumps, loads
 MAX_BYTES = 20_000   # one website entry
 PER_MINUTE = 30      # entries a web door takes, unless the door says otherwise
 PER_DAY = 500
-KINDS = {"text": 300, "long": 5000, "email": 254, "phone": 40, "url": 2000}  # field kind -> longest answer
+KINDS = {"text": 300, "long": 5000, "email": 254, "phone": 40, "url": 2000, "number": 30}  # field kind -> longest answer
 
 _DOOR_RE = re.compile(r"[a-z][a-z0-9_-]{0,40}")
 _FIELD_RE = re.compile(r"[a-z][a-z0-9_]{0,40}")
@@ -99,7 +99,7 @@ def check_door(doc: dict) -> dict:
 
 
 def clean(fields: list[dict], values: dict) -> dict:
-    """The declared fields only, as trimmed text. Anything else that was sent is dropped, not stored."""
+    """The declared fields only, as trimmed text or a number. Anything else that was sent is dropped, not stored."""
     if not isinstance(values, dict):
         raise ValueError("the entry must be a set of named fields")
     out, wrong = {}, []
@@ -121,6 +121,10 @@ def clean(fields: list[dict], values: dict) -> dict:
             wrong.append(f"{f['label']} is not a phone number")
         elif v and f["kind"] == "url" and not re.fullmatch(r"https://[^\s/]+\S*", v):
             wrong.append(f"{f['label']} must be a link starting with https://")
+        elif v and f["kind"] == "number" and not re.fullmatch(r"-?\d+(\.\d+)?", v):
+            wrong.append(f"{f['label']} must be a number")
+        elif v and f["kind"] == "number":
+            v = float(v) if "." in v else int(v)
         out[f["name"]] = v
     if wrong:
         raise ValueError(". ".join(wrong) + ".")
