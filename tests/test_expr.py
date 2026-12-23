@@ -61,3 +61,16 @@ def test_division_by_zero_is_an_expression_error():
 
 def test_roots():
     assert expr.roots("read.a + gst.b > config.x") == {"read", "gst", "config"}
+
+
+@pytest.mark.parametrize("typed, want", [
+    ("+91 98480 12345", "+919848012345"), ("98480-12345", "+919848012345"), ("098480 12345", "+919848012345"),
+    ("919848012345", "+919848012345"), ("0091 98480 12345", "+919848012345"), (9848012345, "+919848012345"),
+    ("+1 415 555 0100", "+14155550100"), ("", ""), (None, ""), (" call the shop ", "call the shop"), ("12345", "12345"),
+    ("98480 12345 / 98480 54321", "98480 12345 / 98480 54321")])
+def test_phone_numbers_get_one_spelling(typed, want):
+    assert expr.evaluate("phone(trigger.p)", {"trigger": {"p": typed}}) == want
+
+
+def test_phone_takes_another_country():
+    assert expr.evaluate("phone('55 1234 5678', '52')", {}) == "+525512345678"

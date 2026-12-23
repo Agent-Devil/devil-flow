@@ -22,6 +22,10 @@ It is our own code, written from our design doc. No code is copied from n8n or a
 
 ## Run it
 
+**Demo of the first three flows:** `python -m devil_flow.demo` runs Instagram approvals, data syncing and sales lead
+follow-up on made-up data, with two pretend outages, then leaves the open work for you on the approval screen.
+Add `--auto` to have the made-up people answer too ([devil_flow/demo.py](devil_flow/demo.py)).
+
 **On a laptop** (Python 3.11 or newer):
 
 ```
@@ -41,9 +45,15 @@ Render deletes a free Postgres database after 30 days, so move to paid plans bef
 
 The bills Reader lives in [reader/](reader) with its own README and deploy notes.
 
-**The approval screen:** open `/app` on the running server. A client's people see what waits for them, what is stuck and
-what is finished, and approve or reject from a phone ([devil_flow/screen.py](devil_flow/screen.py)). To try it with made-up
-Instagram posts: `python examples/screen_demo.py`, then paste the key it prints.
+**The screen:** open `/app` on the running server. A client's people see what waits for them, what is stuck and what is
+finished. They approve or reject, finish a task, get a stuck step moving and send in new work, from a phone
+([devil_flow/screen.py](devil_flow/screen.py)). To try it with made-up posts and leads: `python examples/screen_demo.py`,
+then paste the key it prints.
+
+**Ways in:** a "door" lets a client's website or staff start one named flow and nothing else, with limits
+([devil_flow/intake.py](devil_flow/intake.py)). Make one with `python -m devil_flow door add <client> <name> --file door.json`.
+The website's server then sends entries to `POST /intake` with the door's key. Nothing comes in from WhatsApp or
+Instagram messages yet.
 
 **Practice world (no real accounts needed):** `python -m devil_flow practice` starts stand-ins for Instagram,
 WhatsApp, a CRM, a shop, a courier, S3-style storage, a database and Claude
@@ -86,6 +96,7 @@ maps how the company works and ranks its problems by cost. It is tested with a s
 | [devil_flow/channels.py](devil_flow/channels.py) | Sending messages (console, file, WhatsApp Cloud API) and reading WhatsApp button replies |
 | [devil_flow/api.py](devil_flow/api.py) | HTTP API, approval links, WhatsApp webhook, Tally bridge endpoints |
 | [devil_flow/bridge.py](devil_flow/bridge.py) | Tally bridge agent that runs on the client's PC next to Tally and connects out to us |
+| [devil_flow/schedule.py](devil_flow/schedule.py) | Timers: start a flow for every hour (or day) by itself, catch up missed hours, never start one twice |
 | [devil_flow/audit.py](devil_flow/audit.py) | A readable audit record of one case (Markdown, for a CA) |
 | [devil_flow/savings.py](devil_flow/savings.py) | The owner's monthly report of time freed and what it is worth, from the journal |
 | [devil_flow/learning.py](devil_flow/learning.py) | Corrections: saved per client, used on the next similar case, replayed as tests before a release |
@@ -103,6 +114,10 @@ maps how the company works and ranks its problems by cost. It is tested with a s
 ### 1. Starting a case
 `start_case` works out the case key (a post id, a lead id, an hour window, or a bill file's SHA-256). If a case with that key already exists,
 it records "same trigger again" and stops. Otherwise it writes `case_started` and queues the first steps.
+
+A **timer** does this by itself for flows that work through time, like the data sync:
+`python -m devil_flow timer add acme data_sync --every 60 --config acme.json`. Any running worker keeps the timers
+going. A timer remembers its next hour, so hours missed in an outage are caught up in order, each once.
 
 ### 2. Claiming a step
 A worker runs one query to take the oldest ready step. In Postgres the query uses `FOR UPDATE SKIP LOCKED`,
@@ -123,7 +138,8 @@ Anything that changes the outside world (posting to Tally, paying, sending a mes
 3. write "committed" with the result.
 
 On a re-run, a committed effect is reused, not repeated. If there is an intent with no commit (we crashed
-in the middle), the step asks the outside system whether it happened (`reconcile`). If that can't be known,
+in the middle), the step asks the outside system whether it happened (`reconcile`; for `http.post`, set `check_done`,
+as the Instagram flow does). A plain refusal (wrong key, bad data, too many requests) counts as not done. If it can't be known,
 a person checks and tells the engine (`confirm_effect` or `clear_effect`).
 
 ### 5. Recording the result and moving on
@@ -278,8 +294,8 @@ For anything that changes another system, wrap the call: `ctx.effect("name", lam
   real payouts need a licensed provider, a lawyer's review and the client's consent).
 - **Rates are placeholders:** TDS rates, thresholds and MSME days in `examples/kaveri_config.json` must
   be set by the client's CA.
-- **No visual editor**; flows are JSON files. The approval screen (`/app`) covers approvals only: work that needs
-  fixing is listed but must be fixed through the CLI or API. It has no password or one-time code yet, only an access key.
+- **No visual editor**; flows are JSON files. The screen (`/app`) has no password or one-time code yet, only an access
+  key, and a task whose answer is a whole document (a corrected bill) must still be finished through the CLI or API.
 - **Savings are unproven:** no real client has used the report. The minutes per approval, task and fix are typed in, not timed.
 - **No AI writer connected** to the savings report yet; it uses fixed sentences.
 - **No loops** inside a flow: start one case per item instead.

@@ -1,7 +1,7 @@
 {
   "flow": "instagram_post",
   "name": "Marketing post: check, approve, publish to Instagram",
-  "description": "One case per draft post from the content team. Drafts that break the basic rules go back to the writer. Nothing is published until the brand manager approves. Publishing is two calls, as on Instagram: make a draft container, then publish it; each happens once even if a step is retried.",
+  "description": "One case per draft post from the content team. Drafts that break the basic rules go back to the writer, and the corrected draft is checked again. Nothing is published until the brand manager approves (the marketing head, when the brand manager wrote the post). Publishing is two calls, as on Instagram: make a draft container, then publish it; the post is published once even if a step is retried. If it is unclear whether the publish call worked, the flow asks Instagram for the status of the draft container, and a person looks only if that does not settle it.",
   "case_key": "=trigger.post_id",
   "steps": {
     "check": {
@@ -17,7 +17,7 @@
       "params": {
         "assignee": "=trigger.submitted_by",
         "title": "Fix draft post {{ trigger.post_id }}",
-        "instructions": "The caption must be 1 to 2,200 characters and the image must be an https link.",
+        "instructions": "Please fix your draft post {{ trigger.post_id }}. The caption must be 1 to 2,200 characters and the image must be an https link.",
         "data": "=trigger"
       }
     },
@@ -26,7 +26,15 @@
       "join": "any",
       "params": {
         "caption": "=coalesce(fix.caption, trigger.caption)",
-        "image_url": "=coalesce(fix.image_url, trigger.image_url)"
+        "image_url": "=coalesce(fix.image_url, trigger.image_url)",
+        "ok": "=len(coalesce(fix.caption, trigger.caption)) > 0 and len(coalesce(fix.caption, trigger.caption)) <= 2200 and startswith(coalesce(fix.image_url, trigger.image_url), 'https://')"
+      }
+    },
+    "tell_still_wrong": {
+      "type": "notify.message",
+      "params": {
+        "to": "=trigger.submitted_by",
+        "text": "Post {{ trigger.post_id }} still breaks the rules after your fix, so it was not sent for approval. The caption must be 1 to 2,200 characters and the image must be an https link. Please send it again as a new post."
       }
     },
     "gate": {
@@ -49,7 +57,7 @@
             {
               "up_to": null,
               "approvers": [
-                "brand_manager"
+                "=if(trigger.submitted_by == 'brand_manager', 'marketing_head', 'brand_manager')"
               ],
               "quorum": 1
             }
@@ -65,16 +73,29 @@
         "json": {
           "caption": "=post.caption",
           "image_url": "=post.image_url"
-        }
+        },
+        "safe_to_resend": true
       }
     },
     "publish": {
       "type": "http.post",
+      "retry": {
+        "max_attempts": 5,
+        "backoff_s": 60,
+        "max_backoff_s": 120
+      },
       "params": {
         "url": "{{ config.instagram.api_base }}/{{ config.instagram.account_id }}/media_publish",
         "auth_secret": "instagram_token",
         "json": {
           "creation_id": "=container.json.id"
+        },
+        "check_done": {
+          "url": "{{ config.instagram.api_base }}/{{ container.json.id }}?fields=status_code",
+          "field": "status_code",
+          "done": ["PUBLISHED"],
+          "not_done": ["FINISHED"],
+          "wait": ["IN_PROGRESS"]
         }
       }
     },
@@ -82,14 +103,14 @@
       "type": "notify.message",
       "params": {
         "to": "=trigger.submitted_by",
-        "text": "Your post {{ trigger.post_id }} is live on Instagram (media {{ publish.json.id }})."
+        "text": "Your post {{ trigger.post_id }} is live on Instagram{{ if(publish.checked, '', ' (media ' + publish.json.id + ')') }}."
       }
     },
     "tell_rejected": {
       "type": "notify.message",
       "params": {
         "to": "=trigger.submitted_by",
-        "text": "Post {{ trigger.post_id }} was not approved by {{ gate.rejected_by }}: {{ gate.note }}"
+        "text": "Post {{ trigger.post_id }} was not approved by {{ gate.rejected_by }}: {{ coalesce(gate.note, 'no reason given') }}"
       }
     }
   },
@@ -110,7 +131,13 @@
     },
     {
       "from": "post",
-      "to": "gate"
+      "to": "gate",
+      "when": "=post.ok"
+    },
+    {
+      "from": "post",
+      "to": "tell_still_wrong",
+      "when": "=not post.ok"
     },
     {
       "from": "gate",
