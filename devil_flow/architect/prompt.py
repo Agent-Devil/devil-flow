@@ -81,6 +81,9 @@ approves it before it runs, so a clear question or an honest gap is a good resul
   approval is refused.
 - Repeated triggers: set case_key to the field that identifies the thing (a lead id, a post id, an hour). Use
   core.claim_keys when the same thing can arrive under different ids.
+- A lookup can find nothing, and many systems answer that with an empty reply instead of an error. Send that case to
+  a person on its own edge, or write coalesce(value, 'not found') wherever a person or a system will read the value.
+  Otherwise someone gets a sentence with a hole in it. A value that is only used in a yes/no rule needs neither.
 - There are no loops. One case handles one thing.
 - Thresholds the person may want to change go in settings_json and are read as config.settings.<name>.
 </guidelines>

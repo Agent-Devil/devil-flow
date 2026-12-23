@@ -84,7 +84,7 @@
             "params": {
               "assignee": "neha",
               "title": "Reply to {{ trigger.phone }} about order {{ trigger.order_id }}",
-              "instructions": "They wrote: {{ trigger.message }}. The order is {{ order.json.status }}, expected {{ order.json.expected_on }}."
+              "instructions": "They wrote: {{ trigger.message }}. The order is {{ coalesce(order.json.status, 'not found in the shop') }}, expected {{ coalesce(order.json.expected_on, 'no date') }}."
             },
             "join": "all"
           },
@@ -222,7 +222,7 @@
             "params": {
               "assignee": "neha",
               "title": "Reply to {{ trigger.phone }} about order {{ trigger.order_id }}",
-              "instructions": "They wrote: {{ trigger.message }}. The order is {{ order.json.status }}, expected {{ order.json.expected_on }}."
+              "instructions": "They wrote: {{ trigger.message }}. The order is {{ coalesce(order.json.status, 'not found in the shop') }}, expected {{ coalesce(order.json.expected_on, 'no date') }}."
             },
             "join": "all"
           },
