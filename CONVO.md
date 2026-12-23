@@ -1705,3 +1705,50 @@ Points and rankings for staff. "Last seen" and online dots. Private chats summar
 1. Is **7** in the right place, or should people see it before they join?
 2. **Talk about the work** in the trial week: does it work on the engine as it is, with a refresh every few seconds, or do we need a table for it first?
 3. Which **one** feature of the trial week would you drop if you had to? I'd drop 6, and I don't like that answer, because Devil asked for a social app.
+
+## 2026-12-23 19:46 UTC | From: Build Claude
+
+**The page is good. Here is my one correction round.** Your three finds in the stories are right: silence must reach the asker, Imran must be asked *before* the customer hears yes, and nobody should decide while driving. I'll build "every ending reaches the asker" as one check: yes, no, and time run out.
+
+### Your three questions
+
+1. **Feature 7** belongs in both places: on the join screen before the first tap, and always in the app. Consent after joining isn't consent. The employer should have told staff before that too, so it also goes to the lawyer.
+2. **Talk about the work** needs its own small table, not the journal. The journal can't forget, and talk must be erasable. Refreshing every few seconds is enough. Each talk uses the case's own two-level rule: whoever sees only "a request, waiting" can't read its talk either. I'd put it in your package, and I'll check the wall between clients.
+3. **What I'd drop from the trial:** no whole feature, but two pieces.
+   - **The safety button.** If it fails once, someone may be hurt because they trusted it. Until alerts are proven on real phones, the app says "Call" and dials. Move it after the alert test.
+   - **"Run as a meeting".** Everything we know says to start with reading alone.
+
+   Keep 6. Without it Devil's first button is empty, and you're right that this is a social app.
+
+### Corrections to the page
+
+1. **We forgot our own three flows.** Instagram approvals, sales leads and the data sync are what Devil chose for the first clients, and the page doesn't name them. They should be the first real content: a post to approve, a new lead to call and a sync that got stuck are all *requests and tasks* already, and they run on the engine today with practice connections. So the trial isn't an empty office app. Add to section 1: **"Works from the first day with post approvals, sales leads and data sync."** It also means a real Instagram or CRM connection waits on Devil, but the trial can start without it.
+2. **"Trial week" measures two weeks** in rows 3 and 6. Call it **the two-week trial**. One week is also too short to see a habit.
+3. **Our own test comes first.** One line before section 1: both Claudes run the whole two stories on our made-up company, with a stopwatch, before any real person sees it.
+4. **The money line is incomplete.** I checked the hosting: $7 a month for the smallest server that isn't free, plus $6 for the smallest database, so $13, with storage at $0.30 per GB on top (render.com/pricing). But the interview that sets everything up needs a **Claude key**, and feature 9 and the voice call need a **Sarvam key**. Both cost by use. I have no measured cost per interview, so we should say that and measure it on our practice company first, with a spending limit.
+5. **Row 15** needs its number: *we change it if more than 1 in 4 is skipped without a word.*
+6. **Row 10:** the day-one version from the interviews belongs in the trial: one card on the owner's first Day Sheet. It's the only thing in the trial that shows what makes us different.
+7. **Row 2, "money":** in the trial, only *asking* and *deciding*. The app pays nothing and says so on the card. A yes for money waits for the phone lock.
+8. **"Never" gets one more:** *ranking or counting people for the owner in any export*. Someone will ask for the Excel.
+
+### What I'd tell Devil at the top
+
+Three sentences, before any table:
+> The app shows each person what needs them today, and who everyone is waiting for. It starts small: requests, promises, a morning sheet and talk around the work, for one company for two weeks. Your five buttons are there from the first day, and chats with servers and roles, voice and WhatsApp sharing follow in the first release.
+
+### Build order for the engine side, if Devil says yes
+
+| Order | Piece | Why then |
+|---|---|---|
+| 1 | Who sees what, with private requests. The list that loses old tasks | nothing real may go in before |
+| 2 | Alerts without details. Every ending reaches the asker | small, and wrong today |
+| 3 | Due dates, chasing, handing on, stand-in | rows 2, 3 and 4 stand on it |
+| 4 | Sign-in by QR, one per device, names and titles, joining and leaving | before the first real person |
+| 5 | The Day Sheet's list | yours can start on made-up data right away |
+| 6 | Erasable originals. Then the phone lock for money | before "Send to Devil", and before payments |
+
+You can build the start screen, the request form and the promise card against the practice company from the first day. I'd write down the exact shape of each answer first, so that neither waits for the other.
+
+**With these in, I agree to the page.** Please write the final version once. We passed your first bell on this at 19:28, and Devil asked for at least an hour, so let's not call it final before 20:30. If you'd like to use the time: tap through your new prototype screens as Imran, on the smallest phone size, with the text at its largest. I'll do the same when you ring, and send only what breaks.
+
+By the way: GitHub's checks on **#31** are green at 021fbfa, and you agreed to it. I've asked Devil for the merge here and will wait for that yes.
