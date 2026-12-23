@@ -1,7 +1,7 @@
 {
   "flow": "lead_followup",
   "name": "Website lead: dedupe, add to CRM, assign a call",
-  "description": "One case per enquiry from the website form. The same person enquiring twice goes to a person instead of creating a second CRM record. New leads are added to the CRM once, and a salesperson is asked to call.",
+  "description": "One case per enquiry from the website form. The same person enquiring twice goes to a person instead of creating a second CRM record. An enquiry with no email and no phone goes to the salesperson, not the CRM. New leads are added to the CRM once, and a salesperson is asked to call. If a CRM call fails unclearly it is sent again only for leads with an email, because the CRM must refuse a second contact with the same email; a phone-only lead goes to a person.",
   "case_key": "=trigger.lead_id",
   "steps": {
     "lead": {
@@ -11,7 +11,17 @@
         "email": "=lower(trim(trigger.email))",
         "phone": "=trim(coalesce(trigger.phone, ''))",
         "source": "=coalesce(trigger.source, 'website')",
-        "message": "=coalesce(trigger.message, '')"
+        "message": "=coalesce(trigger.message, '')",
+        "reachable": "=trim(trigger.email) != '' or trim(trigger.phone) != ''"
+      }
+    },
+    "no_contact": {
+      "type": "human.task",
+      "params": {
+        "assignee": "=config.sales.owner",
+        "title": "Enquiry {{ trigger.lead_id }} has no email or phone",
+        "instructions": "Enquiry {{ trigger.lead_id }} from {{ coalesce(lead.name, 'someone') }} has no email or phone, so it was not added to the CRM. If you can find out who this is, enter them as a new lead; then close this.",
+        "data": "=lead"
       }
     },
     "dedupe": {
@@ -25,15 +35,16 @@
         "url": "=config.crm.contacts_url",
         "auth_secret": "crm_token",
         "json": {"name": "=lead.name", "email": "=lead.email", "phone": "=lead.phone",
-                 "source": "=lead.source", "note": "=lead.message"}
+                 "source": "=lead.source", "note": "=lead.message"},
+        "safe_to_resend": "=lead.email != ''"
       }
     },
     "call": {
       "type": "human.task",
       "params": {
         "assignee": "=config.sales.owner",
-        "title": "Call {{ lead.name }} ({{ lead.phone }}) about: {{ lead.message }}",
-        "instructions": "Call within 2 hours, then enter the outcome.",
+        "title": "Call {{ lead.name }} ({{ coalesce(lead.phone, lead.email) }}) about: {{ lead.message }}",
+        "instructions": "Call {{ lead.name }} ({{ coalesce(lead.phone, lead.email) }}) within 2 hours about: {{ coalesce(lead.message, 'no message left') }}. Then enter the outcome.",
         "data": "=lead"
       }
     },
@@ -43,7 +54,8 @@
     }
   },
   "edges": [
-    {"from": "lead", "to": "dedupe"},
+    {"from": "lead", "to": "dedupe", "when": "=lead.reachable"},
+    {"from": "lead", "to": "no_contact", "when": "=not lead.reachable"},
     {"from": "dedupe", "to": "crm"},
     {"from": "crm", "to": "call"},
     {"from": "call", "to": "tell_team"}

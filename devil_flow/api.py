@@ -28,6 +28,7 @@ These need a person's token:
 The screen for a client's people (screen.py):
   GET  /app                                the page, no data in it
   GET  /app/data                           what it shows (needs a person's token)
+  POST /app/submit                         {door, values, submission_id?}  send in a form (needs a person's token)
 
 Public routes, each with its own check:
   GET  /approve?id=&d=&sig=                a confirm page for a link sent to an approver (signature checked)
@@ -37,6 +38,7 @@ Public routes, each with its own check:
   GET|POST /interview/{token}              the interview page behind a private link (signature in the token)
   GET  /bridge/jobs                        Tally bridge: jobs for its tenant (Bearer = tenant secret bridge_token)
   POST /bridge/jobs/{msg_id}               Tally bridge: report what Tally said
+  POST /intake                             one entry from a client's website (Bearer = the door's key, intake.py)
   GET  /health
 """
 from __future__ import annotations
@@ -48,7 +50,7 @@ import re
 import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-from . import audit, insights, screen
+from . import audit, insights, intake, screen
 from .channels import handle_whatsapp_replies, verify_meta_signature
 from .access import Session, Users
 from .discovery import booking, call_page
@@ -102,6 +104,9 @@ def person_route(s: Session, method: str, path: str, q: dict, body: dict) -> tup
     route = (method, path)
     if route == ("GET", "/app/data"):
         return 200, screen.data(s)
+    if route == ("POST", "/app/submit"):
+        cid, created = intake.submit(s, body.get("door"), body.get("values"), body.get("submission_id"))
+        return (201 if created else 200), {"case_id": cid, "created": created}
     if route == ("GET", "/me"):
         return 200, {"tenant": s.user.tenant, "user_id": s.user.user_id, "role": s.user.role}
     if route == ("GET", "/cases"):
@@ -181,9 +186,9 @@ class Api:
                 self.end_headers()
                 self.wfile.write(data)
 
-            def _body(self) -> bytes:
+            def _body(self, limit: int = 5_000_000) -> bytes:
                 n = int(self.headers.get("Content-Length") or 0)
-                if n > 5_000_000:
+                if not 0 <= n <= limit:
                     raise ValueError("body too large")
                 return self.rfile.read(n) if n else b""
 
@@ -214,6 +219,8 @@ class Api:
                 path = u.path.rstrip("/") or "/"
                 eng = api.engine
                 try:
+                    if path == "/intake" and method == "POST":
+                        return self._intake()
                     raw = self._body() if method == "POST" else b""
                     if path == "/health":
                         return self._send(200, {"ok": True})
@@ -304,6 +311,24 @@ class Api:
                     return self._send(403, {"error": "not allowed"})
                 except (KeyError, ValueError) as e:
                     return self._send(400, {"error": str(e)})
+
+            def _intake(self):
+                """One entry from a client's website. The answer says only that it arrived."""
+                doors = intake.Doors(api.engine)
+                door = doors.by_key((self.headers.get("Authorization") or "").removeprefix("Bearer ").strip())
+                if door is None or door["doc"]["kind"] != "web":
+                    return self._send(401, {"error": "bad key"})
+                raw = self._body(intake.MAX_BYTES)
+                if (self.headers.get("Content-Type") or "").startswith("application/x-www-form-urlencoded"):
+                    values = {k: v[0] for k, v in urllib.parse.parse_qs(raw.decode()).items()}
+                else:
+                    values = self._json(raw)
+                sent_id = values.get("submission_id") if isinstance(values, dict) else None
+                try:
+                    doors.receive(door, values, self.headers.get("Idempotency-Key") or sent_id)
+                except intake.TooMany as e:
+                    return self._send(429, {"error": str(e)})
+                return self._send(200, {"received": True})
 
             def _approve_page(self, method, q, raw):
                 if method == "POST":

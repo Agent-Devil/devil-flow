@@ -21,6 +21,7 @@ corrections  a person's fixes per client, used on the next similar case and as r
 savings_baselines  how long work took by hand, per client and flow (append-only)
 business_keys  keys like (vendor GSTIN, bill no.) claimed by a case, to catch duplicates across cases
 users      people who can log in to one client, with their role (see access.py)
+doors      ways for work to come in from a website or a form, each for one flow (see intake.py)
 
 Keeping clients apart
 ---------------------
@@ -75,6 +76,7 @@ CLIENT_TABLES = {
     "discovery_bookings": "SELECT, INSERT, UPDATE",
     "discovery_questions": "SELECT, INSERT, UPDATE",
     "users": "SELECT",  # only Users (access.py) changes people, after checking the role
+    "doors": "SELECT",  # only Doors (intake.py) changes them: a door's settings decide who approves
 }
 
 _TENANT_RE = re.compile(r"[a-z0-9][a-z0-9_-]{0,62}")
@@ -210,6 +212,18 @@ CREATE TABLE IF NOT EXISTS users (
     created_at   DOUBLE PRECISION NOT NULL,
     expires_at   DOUBLE PRECISION NOT NULL,
     PRIMARY KEY (tenant, user_id)
+);
+CREATE TABLE IF NOT EXISTS doors (
+    tenant       TEXT NOT NULL,
+    door         TEXT NOT NULL,
+    doc          TEXT NOT NULL,
+    key_hash     TEXT UNIQUE,
+    created_at   DOUBLE PRECISION NOT NULL,
+    minute_no    BIGINT NOT NULL DEFAULT 0,
+    minute_hits  INTEGER NOT NULL DEFAULT 0,
+    day_no       BIGINT NOT NULL DEFAULT 0,
+    day_hits     INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (tenant, door)
 );
 CREATE TABLE IF NOT EXISTS sandbox_payouts (
     tenant       TEXT NOT NULL,

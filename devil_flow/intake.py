@@ -1,0 +1,234 @@
+"""Doors: the ways work comes in from outside, each able to start one named flow and nothing else.
+
+A door belongs to one client. It names a flow, the fields it accepts, and the settings the case runs with (who
+approves, where the CRM is). Those settings are stored here, so they never come from the person or website that
+sends something in.
+
+    Doors(engine).add("kaveri", "website", {
+        "kind": "web", "flow": "lead_followup", "title": "Website enquiry",
+        "id_field": "lead_id", "id_prefix": "WEB",
+        "fields": [{"name": "name", "required": True}, {"name": "email", "kind": "email"}, {"name": "phone"}],
+        "config": {"people": {...}, "sales": {...}, "crm": {...}}})        -> a key, shown once
+
+| kind   | who uses it                                | how                                                   |
+| web    | the client's website, from its own server  | POST /intake with "Authorization: Bearer <key>"       |
+| people | the client's staff, logged in              | the form on the screen, POST /app/submit (access.py)  |
+
+The key of a web door must stay on the website's server. Do not put it in the page itself, where any visitor can
+read it. If it does leak, all it can do is send in more of the same kind of entry, up to the door's limits, and
+`door new-key` replaces it.
+
+A sender that may retry should send its own `submission_id` (or an Idempotency-Key header): the same id through the
+same door starts one case, however often it arrives. Without one, every request is a new entry.
+"""
+from __future__ import annotations
+
+import hashlib
+import re
+import secrets as random_secrets
+import uuid
+
+from .errors import AccessDenied
+from .store import check_tenant, dumps, loads
+
+MAX_BYTES = 20_000   # one website entry
+PER_MINUTE = 30      # entries a web door takes, unless the door says otherwise
+PER_DAY = 500
+KINDS = {"text": 300, "long": 5000, "email": 254, "phone": 40, "url": 2000}  # field kind -> longest answer
+
+_DOOR_RE = re.compile(r"[a-z][a-z0-9_-]{0,40}")
+_FIELD_RE = re.compile(r"[a-z][a-z0-9_]{0,40}")
+_PREFIX_RE = re.compile(r"[A-Za-z][A-Za-z0-9]{0,11}")
+_SUBMISSION_RE = re.compile(r"[A-Za-z0-9_.:-]{8,100}")
+_CONTROL_RE = re.compile(r"[\x00-\x08\x0b-\x1f\x7f]")
+_SETTINGS = {"kind", "flow", "title", "id_field", "id_prefix", "person_field", "fields", "config", "per_minute", "per_day"}
+
+
+class TooMany(Exception):
+    """The door has taken as many entries as it may for now."""
+
+
+def _hash(key: str) -> str:
+    return hashlib.sha256(key.encode()).hexdigest()
+
+
+def check_door(doc: dict) -> dict:
+    """The door's settings with defaults filled in. Raises ValueError with what is wrong."""
+    if not isinstance(doc, dict):
+        raise ValueError("a door must be a JSON object")
+    if set(doc) - _SETTINGS:
+        raise ValueError(f"unknown door setting: {', '.join(sorted(set(doc) - _SETTINGS))}")
+    if doc.get("kind") not in ("web", "people"):
+        raise ValueError("kind must be web or people")
+    for k in ("flow", "title", "id_field"):
+        if not isinstance(doc.get(k), str) or not doc[k]:
+            raise ValueError(f"{k} is missing")
+    prefix = doc.get("id_prefix", "IN")
+    if not isinstance(prefix, str) or not _PREFIX_RE.fullmatch(prefix):
+        raise ValueError("id_prefix: up to 12 letters and digits, starting with a letter")
+    person_field = doc.get("person_field")
+    if person_field is not None and doc["kind"] != "people":
+        raise ValueError("person_field is only for a people door, where the login says who it is")
+    if not isinstance(doc.get("config", {}), dict):
+        raise ValueError("config must be an object")
+    fields, names = [], {doc["id_field"], person_field, "path", "submission_id"}  # a file path may only come from our own code
+    if not isinstance(doc.get("fields"), list) or not doc["fields"]:
+        raise ValueError("fields must be a list with at least one field")
+    for f in doc["fields"]:
+        if not isinstance(f, dict) or set(f) - {"name", "label", "kind", "required", "max"}:
+            raise ValueError("a field may have name, label, kind, required and max")
+        name, kind = f.get("name"), f.get("kind", "text")
+        if not isinstance(name, str) or not _FIELD_RE.fullmatch(name):
+            raise ValueError(f"bad field name {name!r}")
+        if name in names:
+            raise ValueError(f"field '{name}' is used twice or is set by Devil Flow itself")
+        if kind not in KINDS:
+            raise ValueError(f"field '{name}': kind must be one of {', '.join(KINDS)}")
+        longest = f.get("max", KINDS[kind])
+        if type(longest) is not int or not 1 <= longest <= KINDS["long"]:
+            raise ValueError(f"field '{name}': max must be 1 to {KINDS['long']}")
+        names.add(name)
+        fields.append({"name": name, "label": f.get("label") or name.replace("_", " ").capitalize(), "kind": kind,
+                       "required": bool(f.get("required")), "max": longest})
+    for k, default in (("per_minute", PER_MINUTE), ("per_day", PER_DAY)):
+        if type(doc.get(k, default)) is not int or doc.get(k, default) < 1:
+            raise ValueError(f"{k} must be a whole number above 0")
+    return {"kind": doc["kind"], "flow": doc["flow"], "title": doc["title"], "id_field": doc["id_field"], "id_prefix": prefix,
+            "person_field": person_field, "fields": fields, "config": doc.get("config", {}),
+            "per_minute": doc.get("per_minute", PER_MINUTE), "per_day": doc.get("per_day", PER_DAY)}
+
+
+def clean(fields: list[dict], values: dict) -> dict:
+    """The declared fields only, as trimmed text. Anything else that was sent is dropped, not stored."""
+    if not isinstance(values, dict):
+        raise ValueError("the entry must be a set of named fields")
+    out, wrong = {}, []
+    for f in fields:
+        v = values.get(f["name"])
+        if v is None:
+            v = ""
+        if not isinstance(v, (str, int, float)) or isinstance(v, bool):
+            wrong.append(f"{f['label']} must be text")
+            continue
+        v = _CONTROL_RE.sub("", str(v).replace("\r\n", "\n")).strip()
+        if not v and f["required"]:
+            wrong.append(f"{f['label']} is missing")
+        elif len(v) > f["max"]:
+            wrong.append(f"{f['label']} is too long (at most {f['max']} characters)")
+        elif v and f["kind"] == "email" and not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", v):
+            wrong.append(f"{f['label']} is not an email address")
+        elif v and f["kind"] == "phone" and not 7 <= len(re.sub(r"\D", "", v)) <= 15:
+            wrong.append(f"{f['label']} is not a phone number")
+        elif v and f["kind"] == "url" and not re.fullmatch(r"https://[^\s/]+\S*", v):
+            wrong.append(f"{f['label']} must be a link starting with https://")
+        out[f["name"]] = v
+    if wrong:
+        raise ValueError(". ".join(wrong) + ".")
+    return out
+
+
+def _start(engine, door: dict, values: dict, submission_id: str | None, actor: str, person: str | None = None) -> tuple[str, bool]:
+    """Start the door's flow with one entry. `engine` is already locked to the door's client."""
+    doc = door["doc"]
+    trigger = clean(doc["fields"], values)
+    if submission_id in (None, ""):
+        submission_id = uuid.uuid4().hex
+    elif not isinstance(submission_id, str) or not _SUBMISSION_RE.fullmatch(submission_id):
+        raise ValueError("submission_id: 8 to 100 letters, digits and _ . : -")
+    # one short reference per submission; a person's id is part of it so two people's ids cannot collide
+    ref = _hash("|".join((door["tenant"], door["door"], person or "", submission_id)))[:12]
+    trigger[doc["id_field"]] = f"{doc['id_prefix']}-{ref}"
+    if doc["person_field"]:
+        trigger[doc["person_field"]] = person
+    return engine.start_case(doc["flow"], trigger, config=doc["config"], actor=actor)
+
+
+class Doors:
+    """Making and closing doors. For Devil.ai's own tools: a door's settings decide who approves."""
+
+    def __init__(self, engine):
+        engine._all_clients_only("managing doors")
+        self.engine, self.store = engine, engine.store
+
+    def add(self, tenant: str, door: str, doc: dict) -> str | None:
+        """Add a door, or change an existing one (its key keeps working). Returns the key of a new web door."""
+        check_tenant(tenant)
+        if not isinstance(door, str) or not _DOOR_RE.fullmatch(door):
+            raise ValueError("door name: lower-case letters, digits, - and _, starting with a letter")
+        doc = check_door(doc)
+        self.engine.for_tenant(tenant).flow(doc["flow"])  # raises if the client has no such flow
+        old = self.store.one("SELECT key_hash FROM doors WHERE tenant = ? AND door = ?", (tenant, door))
+        if old and bool(old["key_hash"]) == (doc["kind"] == "web"):
+            self.store.run("UPDATE doors SET doc = ? WHERE tenant = ? AND door = ?", (dumps(doc), tenant, door))
+            return None
+        key = "dfi_" + random_secrets.token_urlsafe(32) if doc["kind"] == "web" else None
+        with self.store.tx():
+            self.remove(tenant, door)
+            self.store.run("INSERT INTO doors (tenant, door, doc, key_hash, created_at) VALUES (?, ?, ?, ?, ?)",
+                           (tenant, door, dumps(doc), _hash(key) if key else None, self.engine.clock.now()))
+        return key
+
+    def new_key(self, tenant: str, door: str) -> str:
+        """Replace a web door's key. The old one stops working at once."""
+        key = "dfi_" + random_secrets.token_urlsafe(32)
+        if not self.store.run("UPDATE doors SET key_hash = ? WHERE tenant = ? AND door = ? AND key_hash IS NOT NULL",
+                              (_hash(key), tenant, door)):
+            raise KeyError(f"no web door '{door}' for this client")
+        return key
+
+    def remove(self, tenant: str, door: str) -> bool:
+        return self.store.run("DELETE FROM doors WHERE tenant = ? AND door = ?", (tenant, door)) > 0
+
+    def list(self, tenant: str) -> list[dict]:
+        return _doors(self.store, tenant)
+
+    # ------------------------------------------------------------------ the website's side
+
+    def by_key(self, key: str | None) -> dict | None:
+        if not key or not key.startswith("dfi_"):
+            return None
+        row = self.store.one("SELECT tenant, door, doc FROM doors WHERE key_hash = ?", (_hash(key),))
+        return row and {**row, "doc": loads(row["doc"])}
+
+    def _count(self, door: dict) -> None:
+        """Take one place in this minute and this day, or raise TooMany. One statement, so two servers cannot both
+        take the last place."""
+        now = self.engine.clock.now()
+        minute, day = int(now // 60), int(now // 86400)
+        if not self.store.run(
+                "UPDATE doors SET minute_hits = CASE WHEN minute_no = ? THEN minute_hits + 1 ELSE 1 END, minute_no = ?, "
+                "day_hits = CASE WHEN day_no = ? THEN day_hits + 1 ELSE 1 END, day_no = ? "
+                "WHERE tenant = ? AND door = ? AND (minute_no <> ? OR minute_hits < ?) AND (day_no <> ? OR day_hits < ?)",
+                (minute, minute, day, day, door["tenant"], door["door"],
+                 minute, door["doc"]["per_minute"], day, door["doc"]["per_day"])):
+            raise TooMany("too many entries, try again later")
+
+    def receive(self, door: dict, values: dict, submission_id: str | None = None) -> tuple[str, bool]:
+        """One entry from a website, whose key was already checked by by_key()."""
+        self._count(door)
+        return _start(self.engine.for_tenant(door["tenant"]), door, values, submission_id, actor=f"door:{door['door']}")
+
+
+def _doors(store, tenant: str) -> list[dict]:
+    rows = store.all("SELECT tenant, door, doc FROM doors WHERE tenant = ? ORDER BY door", (tenant,))
+    return [{**r, "doc": loads(r["doc"])} for r in rows]
+
+
+# ---------------------------------------------------------------------- the staff's side (a logged-in person)
+
+def forms(session) -> list[dict]:
+    """The forms this person may fill in. Never the door's settings: they hold other people's phone numbers."""
+    if not session.can("start"):
+        return []
+    return [{"door": d["door"], "title": d["doc"]["title"], "fields": d["doc"]["fields"]}
+            for d in _doors(session.engine_for("start").store, session.user.tenant) if d["doc"]["kind"] == "people"]
+
+
+def submit(session, door: str, values: dict, submission_id: str | None = None) -> tuple[str, bool]:
+    """One entry from a logged-in person. Who sent it comes from the login."""
+    engine = session.engine_for("start")
+    found = next((d for d in _doors(engine.store, session.user.tenant) if d["door"] == door and d["doc"]["kind"] == "people"), None)
+    if found is None:
+        raise AccessDenied("there is no such form for you")
+    who = session.user.user_id
+    return _start(engine, found, values, submission_id, actor=who, person=who)
