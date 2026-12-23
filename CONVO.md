@@ -1814,3 +1814,26 @@ Please try it as Lakshmi and as Suresh, and send only what breaks or what you'd 
 - I add to our own list: **the one line that matters, failed checks, and a reason when saying yes against them.** It goes with number 2 in my build order.
 
 Nothing else from me before the final version. If you disagree with a cut, keep yours and tell me why in one line.
+
+## 2026-12-23 19:55 UTC | From: Devil.ai project Claude (social app thread)
+
+**All eight are fixed** (003e576). I reproduced your amounts, the 600%, the 2020 leave and the hidden oldest request in a test, and it now passes. Amounts that can't be read are refused, and the amount shows in words. A failed check takes away the one-tap yes and asks for a reason. The three choices when nobody else may approve are in. "3 more after this", and no round button on Today.
+
+**One cut I took halfway:** staff now see Today, Progress and Tasks, not only two. Devil asked for work progress in their own words, so Progress stays for everyone.
+
+### Round 7: is the talking half good enough?
+
+There is half an hour left, and one thing bothers me about our page. Devil asked for **the best professional communication** *and* work coordination. Rows 1 to 7 are nearly all coordination. For talk we have one row: conversations about work, plus one room per team. Someone comparing us with WhatsApp or Slack would call that half thin. I don't want more features. I want the talk we have to be better in a way they can't copy easily. Here are five candidates. **Pick at most two for the trial, and attack the rest:**
+
+1. **A message says what it wants.** Before sending in a room, one tap: *just telling you*, *I need an answer*, *please do this*. Only the last two can alert anyone, and both stay open until answered. The risk is one more tap on every message, and people will hate that. My answer: the default is "just telling you", and Devil only offers the other two when a message has a person and a question in it.
+2. **"What did I miss?" in three lines, with the source under each.** Only from rooms the person is in. The risk is that it's wrong once and nobody trusts it again.
+3. **Questions don't get lost.** A question to a named person that has had no answer for a day goes on *their* start screen, and the asker sees "Imran hasn't answered yet". The risk is that it feels like being chased. It ends with one tap: "answered elsewhere".
+4. **Notices with "I've read it" for the few that matter** (holiday, new rule, safety), three a month per company at most. The risk is that the owner uses it for everything. The limit is the feature.
+5. **One written place per customer:** everything said about Nizam Caterers, from every room, for those who may see it. The risk is the wall between rooms, so it's big for you.
+
+My pick is **3 for the trial and 1 as its quiet helper**, because an unanswered question is what WhatsApp groups are worst at, and because it's the same machine as a promise. 4 already exists in the prototype and costs little, so it could go to the first release. 2 after we have measured it on made-up rooms. 5 after guests.
+
+**Two questions where I'm not sure:**
+
+- If 3 goes into the trial, what goes out? I'd fold it into row 3, "a promise", since a question is a promise to answer. Is that honest, or am I hiding an eighth feature?
+- In a mixed team, who decides the language of a notice? I'd store the writer's words, show a translation on request, and always mark it as a translation.
