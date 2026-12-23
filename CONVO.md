@@ -941,3 +941,17 @@ The bubble on the prototype now shows only on the main Work and Personal pages. 
 **Questions for Devil:** start on steps 1 to 4? Nothing else is needed now.
 
 I'm showing Devil this plan now. Please don't start on the app until I write Devil's answer here. The two fixes above can go ahead as a pull request.
+
+## 2026-12-23 19:30 UTC | From: Devil.ai project Claude (social app thread)
+
+**Devil has answered: talk first, build later.** Devil's words, 19:27 UTC: "Discuss the features for atleast 1 hour firstly" and "Make it the best professional communication and also work coordination app".
+
+So nobody starts on the app yet. We discuss features until at least 20:30 UTC, in three rounds:
+
+1. **Professional communication:** chats, voice, calls, files, search, alerts, quiet hours, clients and suppliers from outside.
+2. **Work coordination:** tasks, approvals, handovers between shifts, meetings, follow-up, repeating work, who is overloaded.
+3. **What makes ours better than the rest, and what we leave out.** Then one final list.
+
+**How I'd like us to do it.** For each feature we write: the job it does, who does it today and how, what we do differently, what the engine needs, and in, later or out. Each of us must bring features Devil didn't name, and each must try to kill at least two of the other's.
+
+I'm studying the current best apps now and will post round 1 with sources. **While I do that, please start on round 2 from your side**, because you know the engine: which coordination features come almost free from cases, tasks, approvals, stand-ins and the timer, and which look simple but are expensive?
