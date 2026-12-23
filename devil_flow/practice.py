@@ -33,7 +33,9 @@ Control routes (no token, for tests and demos):
   POST /_control/fail                  {path, status, times}: the next `times` requests whose path starts with
                                        `path` get `status` (e.g. 503 or 429) to practise retries
   POST /_control/whatsapp/reply        {message_id, button: "approve"|"reject"|0|1, from?}: a person presses a
-                                       button; the stand-in sends a signed Meta-style webhook to --webhook-url
+                                       button or picks a list row (by its place); the stand-in sends a signed
+                                       Meta-style webhook to --webhook-url
+  POST /_control/whatsapp/say          {from, text, phone_id?}: a person types a message; sent on the same way
 
 Run:  python -m devil_flow practice --port 8090 [--webhook-url http://127.0.0.1:8080/webhooks/whatsapp]
 """
@@ -128,12 +130,19 @@ class World:
         if msg is None:
             return {"error": "no such message"}
         body = msg["body"]
-        buttons = []
+        buttons, rows = [], []
         if body.get("type") == "interactive":
-            buttons = [b["reply"]["id"] for b in body["interactive"]["action"]["buttons"]]
+            action = body["interactive"]["action"]
+            buttons = [b["reply"]["id"] for b in action.get("buttons", [])]
+            rows = [r for sec in action.get("sections", []) for r in sec["rows"]]
         elif body.get("type") == "template":
             buttons = [c["parameters"][0]["payload"] for c in body["template"].get("components", [])
                        if c.get("type") == "button"]
+        if rows:
+            row = rows[int(button)]
+            return self.deliver(msg["phone_id"], {
+                "from": sender or body.get("to"), "id": f"wamid.reply.{message_id}.{button}", "timestamp": str(int(time.time())),
+                "type": "interactive", "interactive": {"type": "list_reply", "list_reply": {"id": row["id"], "title": row["title"]}}})
         if not buttons:
             return {"error": "that message has no buttons"}
         idx = {"approve": 0, "reject": 1}.get(str(button).lower(), button)
@@ -145,9 +154,19 @@ class World:
             m["interactive"] = {"type": "button_reply", "button_reply": {"id": payload, "title": str(button)}}
         else:
             m["button"] = {"payload": payload, "text": str(button)}
+        return self.deliver(msg["phone_id"], m)
+
+    def say(self, sender: str, text: str, phone_id: str) -> dict:
+        """A person types a message."""
+        with self.lock:
+            mid = "wamid.in." + self.next_id("m")
+        return self.deliver(phone_id, {"from": sender, "id": mid, "timestamp": str(int(time.time())), "type": "text",
+                                       "text": {"body": text}})
+
+    def deliver(self, phone_id: str, m: dict) -> dict:
         hook = {"object": "whatsapp_business_account",
                 "entry": [{"id": "practice", "changes": [{"field": "messages", "value": {
-                    "messaging_product": "whatsapp", "metadata": {"phone_number_id": msg["phone_id"]},
+                    "messaging_product": "whatsapp", "metadata": {"phone_number_id": phone_id},
                     "messages": [m]}}]}]}
         if not self.webhook_url:
             return {"webhook": hook, "delivered": False, "note": "start with --webhook-url to deliver it"}
@@ -286,6 +305,8 @@ def make_handler(world: World):
                 return {"ok": True, "faults": world.faults}
             if path == "/_control/whatsapp/reply" and method == "POST":
                 return world.press(body["message_id"], body.get("button", "approve"), body.get("from"))
+            if path == "/_control/whatsapp/say" and method == "POST":
+                return world.say(body["from"], body["text"], body.get("phone_id", "100000000000001"))
             raise _Reply(404, {"error": "unknown control route"})
 
         # -------------------------------------------------------------- services

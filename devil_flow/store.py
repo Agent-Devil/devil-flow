@@ -72,6 +72,8 @@ CLIENT_TABLES = {
     "discovery_interviews": "SELECT, INSERT, UPDATE",
     "discovery_things": "SELECT, INSERT",
     "discovery_links": "SELECT, INSERT",
+    "discovery_bookings": "SELECT, INSERT, UPDATE",
+    "discovery_questions": "SELECT, INSERT, UPDATE",
     "users": "SELECT",  # only Users (access.py) changes people, after checking the role
 }
 
@@ -280,6 +282,21 @@ CREATE TABLE IF NOT EXISTS discovery_links (
     tenant TEXT NOT NULL, map_version INTEGER NOT NULL, from_id TEXT NOT NULL, to_id TEXT NOT NULL, kind TEXT NOT NULL,
     PRIMARY KEY (tenant, map_version, from_id, to_id, kind)
 );
+CREATE TABLE IF NOT EXISTS discovery_bookings (
+    tenant TEXT NOT NULL, booking_id TEXT PRIMARY KEY, person_id TEXT NOT NULL,
+    phone TEXT NOT NULL, line TEXT NOT NULL, status TEXT NOT NULL,
+    starts_at DOUBLE PRECISION, next_at DOUBLE PRECISION,
+    state TEXT NOT NULL, updated_at DOUBLE PRECISION NOT NULL,
+    UNIQUE (tenant, person_id)
+);
+CREATE TABLE IF NOT EXISTS discovery_questions (
+    tenant TEXT NOT NULL, question_id TEXT PRIMARY KEY, source TEXT NOT NULL, operation TEXT NOT NULL,
+    person_id TEXT, question TEXT NOT NULL, sent_text TEXT NOT NULL, status TEXT NOT NULL,
+    why TEXT, answer TEXT, created_at DOUBLE PRECISION NOT NULL, updated_at DOUBLE PRECISION NOT NULL,
+    UNIQUE (tenant, source, question)
+);
+CREATE INDEX IF NOT EXISTS discovery_bookings_due ON discovery_bookings (next_at);
+CREATE INDEX IF NOT EXISTS discovery_bookings_phone ON discovery_bookings (phone);
 """
 
 
