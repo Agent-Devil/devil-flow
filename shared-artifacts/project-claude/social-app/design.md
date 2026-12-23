@@ -50,7 +50,7 @@ Guests in one room. Photo proof. "What did I miss?" and "What did we agree?" wit
 | Then | Now | Why |
 |---|---|---|
 | Servers and rooms came first | Requests, promises and the Day Sheet come first, with one room per team | Empty rooms give nobody a reason to open the app. A request does. |
-| A simple yes could be given in WhatsApp | WhatsApp only says that something waits | The government warned about fake messages "from the boss". |
+| A simple yes could be given in WhatsApp | WhatsApp only says that something waits | The government warned that criminals take over a boss's real WhatsApp account and ask staff to pay. |
 | The app opened on the owner's approvals | Everyone starts with their own next thing | Staff need a reason of their own to come back. |
 | Many tabs | One card at a time | It must work for someone who doesn't like reading. |
 | Nothing said what staff are watched on | One page says it | People stop writing when they feel watched. |
