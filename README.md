@@ -41,6 +41,10 @@ Render deletes a free Postgres database after 30 days, so move to paid plans bef
 
 The bills Reader lives in [reader/](reader) with its own README and deploy notes.
 
+**The approval screen:** open `/app` on the running server. A client's people see what waits for them, what is stuck and
+what is finished, and approve or reject from a phone ([devil_flow/screen.py](devil_flow/screen.py)). To try it with made-up
+Instagram posts: `python examples/screen_demo.py`, then paste the key it prints.
+
 **Practice world (no real accounts needed):** `python -m devil_flow practice` starts stand-ins for Instagram,
 WhatsApp, a CRM, a shop, a courier, S3-style storage, a database and Claude
 ([devil_flow/practice.py](devil_flow/practice.py)). It prints the tenant config that points flows at it. The stand-ins
@@ -272,8 +276,8 @@ For anything that changes another system, wrap the call: `ctx.effect("name", lam
   real payouts need a licensed provider, a lawyer's review and the client's consent).
 - **Rates are placeholders:** TDS rates, thresholds and MSME days in `examples/kaveri_config.json` must
   be set by the client's CA.
-- **No visual editor** and no web dashboard yet; flows are JSON files and cases are seen through the CLI,
-  API and audit report.
+- **No visual editor**; flows are JSON files. The approval screen (`/app`) covers approvals only: work that needs
+  fixing is listed but must be fixed through the CLI or API. It has no password or one-time code yet, only an access key.
 - **Savings are unproven:** no real client has used the report. The minutes per approval, task and fix are typed in, not timed.
 - **No AI writer connected** to the savings report yet; it uses fixed sentences.
 - **No loops** inside a flow: start one case per item instead.

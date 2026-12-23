@@ -25,6 +25,10 @@ These need a person's token:
   GET  /people   POST /people              {user_id, role} -> {token}
   POST /people/{id}/remove
 
+The screen for a client's people (screen.py):
+  GET  /app                                the page, no data in it
+  GET  /app/data                           what it shows (needs a person's token)
+
 Public routes, each with its own check:
   GET  /approve?id=&d=&sig=                a confirm page for a link sent to an approver (signature checked)
   POST /approve                            the confirm page's form
@@ -43,7 +47,7 @@ import re
 import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-from . import audit, insights
+from . import audit, insights, screen
 from .channels import handle_whatsapp_replies, verify_meta_signature
 from .access import Session, Users
 from .errors import AccessDenied, ApprovalError, FlowInvalid, TenantBreach
@@ -94,6 +98,8 @@ def person_route(s: Session, method: str, path: str, q: dict, body: dict) -> tup
     if ours:
         return ours
     route = (method, path)
+    if route == ("GET", "/app/data"):
+        return 200, screen.data(s)
     if route == ("GET", "/me"):
         return 200, {"tenant": s.user.tenant, "user_id": s.user.user_id, "role": s.user.role}
     if route == ("GET", "/cases"):
@@ -206,6 +212,8 @@ class Api:
                     raw = self._body() if method == "POST" else b""
                     if path == "/health":
                         return self._send(200, {"ok": True})
+                    if path == "/app" and method == "GET":
+                        return screen.send_page(self)
                     # ---------------- public routes with their own checks
                     if path == "/approve":
                         return self._approve_page(method, q, raw)
