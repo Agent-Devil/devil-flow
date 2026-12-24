@@ -143,6 +143,11 @@ def _ids(body: dict) -> list[str]:
     return ids
 
 
+def _no_number(name: str):
+    """NaN and Infinity are not JSON, and no limit holds against them."""
+    raise ValueError(f"{name} is not a number")
+
+
 def _code(made: dict, page) -> dict:
     """A new code, with a QR code of the page's own address when it sends one. The code goes after the #, which
     browsers don't send, so it is in no server's log."""
@@ -201,7 +206,7 @@ def _person_route(s: Session, method: str, path: str, q: dict, body: dict) -> tu
     if m and method == "POST":
         return 200, connect_screen.act(s, m.group(1), body)
     if route == ("GET", "/me"):
-        return 200, {**s.me(), "new_devices": s.new_devices()}
+        return 200, {**s.me(), "new_devices": s.new_devices(), "new_locks": s.lock_news()}
     if route == ("POST", "/sign-in/codes"):
         return 201, _code(s.sign_in_code(body.get("user_id")), body.get("page"))
     if route == ("GET", "/devices"):
@@ -418,7 +423,7 @@ class Api:
                 return self.rfile.read(n) if n else b""
 
             def _json(self, raw: bytes):
-                return json.loads(raw or b"{}")
+                return json.loads(raw or b"{}", parse_constant=_no_number)
 
             def _admin(self) -> bool:
                 if api.insecure:

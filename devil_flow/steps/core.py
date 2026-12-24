@@ -1,6 +1,7 @@
 """General step types: set values, stop with a reason, claim business keys, human tasks, approval gates, HTTP."""
 from __future__ import annotations
 
+import math
 import json
 import urllib.error
 import urllib.request
@@ -159,6 +160,8 @@ class ApprovalGateStep(StepType):
 
     def run(self, ctx, p):
         amount = float(p.get("amount") or 0)
+        if not math.isfinite(amount):  # it compares as false with every limit
+            raise DataError("the amount is not a number")
         band = next(b for b in p["policy"]["bands"] if b.get("up_to") is None or amount <= float(b["up_to"]))
 
         def person(pid):
