@@ -133,6 +133,7 @@ from .counter import door_route as counter_door, person_route as counter_route
 from .discovery import booking, call_page
 from .discovery.sarvam import default_voice
 from .errors import AccessDenied, ApprovalError, FlowInvalid, TenantBreach
+from .points import NotReady
 from .flow import advice, parse_flow
 from .security import same, verify
 from .sight import with_names
@@ -494,7 +495,7 @@ def _person_route(s: Session, method: str, path: str, q: dict, body: dict) -> tu
             s.finish_task(cid, step, body.get("output") or {})
             return 200, {"ok": True}
         if method == "POST" and act == "tick":
-            s.tick(cid, step, body.get("n"), body.get("done"))
+            s.tick(cid, step, body.get("n"), body.get("done"), body.get("reason"))
             return 200, {"ok": True}
         if method == "POST" and act == "no-photo":
             s.no_photo(cid, step)
@@ -749,7 +750,7 @@ class Api:
                 except TenantBreach:
                     return self._send(403, {"error": "not allowed"})
                 except (KeyError, ValueError) as e:
-                    return self._send(400, {"error": str(e)})
+                    return self._send(400, {"error": str(e), **({"missing": e.missing} if isinstance(e, NotReady) else {})})
 
             def _intake(self):
                 """One entry from a client's website. The answer says only that it arrived."""

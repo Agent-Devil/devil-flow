@@ -304,10 +304,10 @@ class Session:
         if self._engine.assignee(case_id, step_id) != self.user.user_id and not (self.can("fix") and level == "full"):
             raise AccessDenied("this task was given to someone else")
 
-    def tick(self, case_id: str, step_id: str, n: int, done: bool) -> None:
-        """Tick a point of a task, or take the tick away (points.py)."""
+    def tick(self, case_id: str, step_id: str, n: int, done: bool, reason: str | None = None) -> None:
+        """Tick a point of a task, take the tick away, or say why it doesn't apply (points.py)."""
         self._own_task(case_id, step_id)
-        points.tick(self._engine, case_id, step_id, n, done, self.user.user_id)
+        points.tick(self._engine, case_id, step_id, n, done, self.user.user_id, reason)
 
     def no_photo(self, case_id: str, step_id: str) -> None:
         """Let a task be finished without the photo it asks for (points.py)."""
