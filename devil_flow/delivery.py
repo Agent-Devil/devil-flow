@@ -101,7 +101,7 @@ class Deliveries:
             if self._row(m["msg_id"])["status"] != "pending":  # it was sent after we made our list
                 return None
             n = self.store.one("SELECT tries FROM deliveries WHERE msg_id = ?", (m["msg_id"],))["tries"]
-            if n > 1 and self._over(m):
+            if (n > 1 or self._body(m).get("kind") == "morning") and self._over(m):
                 self._close(m["msg_id"], "dropped", "no longer needed")
                 return None
         return Turn(n, now + HOLD, f"{m['msg_id']}.{n}")

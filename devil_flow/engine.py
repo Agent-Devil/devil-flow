@@ -1226,7 +1226,6 @@ class Engine:
         start_repeats(self)
         Away(self).cover_all()
         self._duties().chase()
-        send_mornings(self)
         forget_old(self)
         forget_personal(self.store, self.clock.now())
         self.storage.warn(self)
@@ -1244,6 +1243,7 @@ class Engine:
             except Exception as e:  # noqa: BLE001 - whatever is wrong with this case, the others must still be handled
                 print(f"overdue approval in {case_id}, step {step_id}: {type(e).__name__}: {e}", flush=True)
                 one._keeps_failing(case_id, step_id, "asking again for a yes that nobody has given", e)
+        send_mornings(self)  # last, so that it counts what is left after all this
         return happened
 
     def _keeps_failing(self, case_id: str, step_id: str, what: str, error: Exception) -> None:
