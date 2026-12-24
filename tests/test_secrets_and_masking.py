@@ -218,3 +218,10 @@ def test_the_readers_claude_engine_needs_the_clients_agreement(engine, tmp_path)
     engine.run_until_idle()
     assert engine.case(cid)["status"] == "blocked"
     assert "client must agree" in dumps(engine.journal(cid))
+
+
+def test_a_phone_number_written_without_its_label_is_masked_too():
+    from devil_flow.privacy import Masker
+    for people in ({"ravi": "ravi@kaveri"}, {"ravi": {"address": "ravi@kaveri"}}, {"ravi": 5, "x": None, "asha": "ravi@kaveri"}):
+        assert "ravi@kaveri" not in str(Masker.for_client({"people": people}).mask("write to ravi@kaveri today"))
+    Masker.for_client({"people": ["ravi"]})

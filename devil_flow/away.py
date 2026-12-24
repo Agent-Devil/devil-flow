@@ -14,6 +14,7 @@ asked: it goes one step and no further.
 """
 from __future__ import annotations
 
+from .contacts import contact
 from .duties import end_of_day
 from .limits import may_decide
 from .store import loads
@@ -115,7 +116,7 @@ class Away:
 
     def contact(self, case_id: str, who: str) -> dict:
         config = loads(self.store.one("SELECT config FROM cases WHERE case_id = ?", (case_id,))["config"]) or {}
-        return {**((config.get("people") or {}).get(who) or {}), "id": who}
+        return {**(contact(config, who) or {}), "id": who}
 
     def cover_all(self) -> int:
         """For the clock: whoever's time away has begun, their requests move. For every client."""
@@ -124,5 +125,9 @@ class Away:
         for a in self.store.all("SELECT DISTINCT a.tenant, a.user_id FROM away a JOIN approvals p ON p.tenant = a.tenant AND p.approver = a.user_id "
                                 "WHERE a.stand_in IS NOT NULL AND a.starts_at <= ? AND a.ends_at > ? AND p.status = 'pending'", (t, t)):
             one = Away(self.engine.for_tenant(a["tenant"]))
-            moved += sum(one.pass_on(r) for r in one.pending(a["user_id"]))
+            for r in one.pending(a["user_id"]):
+                try:
+                    moved += one.pass_on(r)
+                except Exception as e:  # noqa: BLE001 - whatever is wrong with this case, the others must still move
+                    print(f"passing on in {r['case_id']}, step {r['step_id']}: {type(e).__name__}: {e}", flush=True)
         return moved

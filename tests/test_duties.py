@@ -182,3 +182,63 @@ def test_over_http(engine, team):
         assert "no ladder" in json.dumps(team["boss"].journal(cid)) and "Can't do it: no ladder" in team["boss"].audit(cid)
     finally:
         srv.shutdown()
+
+
+def test_a_slip_in_the_settings_stops_neither_the_clock_nor_a_decision(engine, team):
+    steps = {"g": {"type": "approval.gate", "params": {"message": "Buy a lamp?", "timeout_hours": 48, "policy": {"bands": [{"up_to": None, "approvers": ["boss"]}]}}}}
+    engine.publish({"flow": "buy", "config": {"people": {"boss": "+91900", "imran": "+91901"}}, "steps": steps})
+    cid, _ = team["imran"].start_case("buy", {})
+    engine.run_until_idle()
+    (a,) = team["boss"].approvals(cid, "pending")
+    team["boss"].decide(a["approval_id"], "approve")
+    assert engine.case(cid)["status"] in ("running", "completed") and heard(team["imran"]) == ["yes"]
+    assert len(to(engine, "+91900")) == 1 and "boss said yes" in to(engine, "+91901")[0]
+    for people in ({"imran": 91900}, {"imran": ["x"], "raju": {"address": {}}}, "nobody", ["raju"], {"raju": None}):
+        engine.publish({"flow": "mend", "config": {"people": people, "contacts": "desk", "channels": 3}, "steps": {
+            "mend": {"type": "human.task", "params": {"assignee": "raju", "title": "Mend it", "due_hours": 1}}}})
+        cid, _ = team["imran"].start_case("mend", {"n": str(people)})
+        engine.run_until_idle()
+        wait(engine, 2 * HOUR)
+        wait(engine, GRACE + 1)
+        assert engine.case(cid)["status"] == "waiting" and heard(team["imran"])[-1] == "late"
+
+
+def test_one_broken_case_does_not_stop_the_clock_for_the_others(engine, team, monkeypatch, capsys):
+    from devil_flow import Engine
+    from devil_flow.duties import Duties
+    bad, good = give(engine, team, due_hours=1), give(engine, team, by="meena", due_hours=1)
+    message, overdue = Duties._message, Engine._approval_overdue
+
+    def broken(self, case_id, *a):
+        if case_id == bad:
+            raise RuntimeError("broken")
+        return message(self, case_id, *a)
+    monkeypatch.setattr(Duties, "_message", broken)
+    wait(engine, 2 * HOUR)
+    assert "Still open" in to(engine, "raju")[-1] and capsys.readouterr().out.count(bad) == 1
+    engine.tick()
+    assert bad not in capsys.readouterr().out  # it doesn't come back every minute
+    wait(engine, GRACE + 1)
+    assert heard(team["meena"]) == ["late"] and heard(team["imran"]) == [] and good != bad
+    monkeypatch.undo()
+    wait(engine, GRACE + 1)
+    wait(engine, GRACE + 1)
+    assert heard(team["imran"]) == ["late"]
+
+    gate = {"type": "approval.gate", "params": {"message": "Yes?", "timeout_hours": 1, "policy": {"bands": [{"up_to": None, "approvers": ["boss"]}]}}}
+    engine.publish({"flow": "ask", "config": {"people": {"boss": {}}}, "steps": {"g": gate}})
+    bad, good = (team[w].start_case("ask", {"who": w})[0] for w in ("imran", "meena"))
+    engine.run_until_idle()
+
+    def also_broken(self, case_id, *a):
+        self._append(case_id, "half", None, {})
+        if case_id == bad:
+            raise RuntimeError("broken")
+        return overdue(self, case_id, *a)
+    monkeypatch.setattr(Engine, "_approval_overdue", also_broken)
+    wait(engine, 2 * HOUR)
+    assert engine.case(good)["status"] == "needs_human" and engine.case(bad)["status"] == "waiting"
+    assert "half" not in [e["kind"] for e in engine.journal(bad)]
+    monkeypatch.undo()
+    engine.tick()
+    assert engine.case(bad)["status"] == "needs_human"

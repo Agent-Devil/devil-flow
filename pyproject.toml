@@ -23,7 +23,7 @@ build-backend = "setuptools.build_meta"
 include = ["devil_flow*"]
 
 [tool.setuptools.package-data]
-devil_flow = ["agents/*.md", "agents/*/*.md", "skills/*/*.md"]
+devil_flow = ["agents/*.md", "agents/*/*.md", "skills/*/*.md", "web/*"]
 
 [tool.pytest.ini_options]
 markers = ["slow: runs the 50-bill end-to-end test (needs the Reader and tesseract)"]

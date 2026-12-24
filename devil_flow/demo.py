@@ -19,12 +19,14 @@ import time
 
 from .channels import Dispatcher
 from .engine import Clock, Engine
+from .intake import Doors
 from .practice import PracticeServer
 from .security import new_master_key, sign
 from .store import SQLiteStore
 
 FLOWS = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "flows")
 FIRST_FLOWS = ("instagram_post", "data_sync", "lead_followup")
+ASK_FLOWS = ("leave_request", "spend_request")  # what the staff can ask for on the start page (/home)
 TENANT = "kaveri"
 PEOPLE = {"brand_manager": "manager", "marketing_head": "manager", "asha": "member", "ravi": "manager", "ops": "manager"}
 OPEN_TO = {"ops": FIRST_FLOWS, "marketing_head": ("instagram_post",), "brand_manager": ("instagram_post",), "ravi": ("lead_followup",)}
@@ -39,6 +41,14 @@ POSTS = [
     {"post_id": "POST-4", "submitted_by": "asha", "image_url": "masala-final-v2.jpg",
      "caption": "Our new garam masala is here."},
 ]
+FORMS = {  # one form for each of ASK_FLOWS
+    "leave": {"flow": "leave_request", "title": "Leave", "id_prefix": "LEAVE", "fields": [
+        {"name": "first_day", "kind": "date", "required": True}, {"name": "last_day", "kind": "date", "required": True, "not_before": "first_day"},
+        {"name": "reason", "kind": "long", "max": 500}]},
+    "spend": {"flow": "spend_request", "title": "Money to spend", "id_prefix": "SPEND", "fields": [
+        {"name": "what", "label": "What do you want to buy?", "required": True, "max": 120}, {"name": "amount", "label": "How many rupees?", "kind": "money", "required": True},
+        {"name": "why", "kind": "long", "max": 500}]},
+}
 WINDOWS = [{"window": f"2026-12-23T{h}", "since": f"2026-12-23T{h}:00", "until": f"2026-12-23T{h + 1}:00"}
            for h in (10, 11, 12)]
 LEADS = [
@@ -67,17 +77,18 @@ class PlainMessages(Dispatcher):
 
 
 def prepare(engine: Engine) -> None:
-    """Publish the three flows and store made-up keys for the made-up company."""
+    """Publish the flows and store made-up keys for the made-up company."""
     for name in ("instagram_token", "shop_token", "warehouse_token", "crm_token"):
         engine.secrets.put(TENANT, name, "practice-" + name)
-    for name in FIRST_FLOWS:
+    for name in FIRST_FLOWS + ASK_FLOWS:
         with open(os.path.join(FLOWS, name + ".json"), encoding="utf-8") as fh:
             engine.publish(json.load(fh), by="demo")
 
 
 def config(world: PracticeServer) -> dict:
     return {"people": {p: {"address": p, "channel": "console"} for p in PEOPLE}, "contacts": {"ops": "ops"},
-            "sales": {"owner": "ravi", "channel": "ravi"}, **world.config()}
+            "sales": {"owner": "ravi", "channel": "ravi"}, "leave": {"lead": "ravi", "owner": "marketing_head"},
+            "spend": {"lead": "ravi", "owner": "marketing_head"}, **world.config()}
 
 
 class Demo:
@@ -89,6 +100,8 @@ class Demo:
         self.messages = PlainMessages(self.engine, printer=say)
         self.cases: dict[str, str] = {}
         prepare(self.engine)
+        for door, form in FORMS.items():
+            Doors(self.engine).add(TENANT, door, {**form, "kind": "people", "id_field": "request_id", "person_field": "asked_by", "config": config(world)})
 
     def close(self) -> None:
         self.folder.cleanup()
@@ -223,7 +236,7 @@ class Demo:
 
         self.start_worker()
         keys = self.keys()
-        self.say(f"\nYour turn. Open http://127.0.0.1:{port}/app and paste one of these keys:\n")
+        self.say(f"\nYour turn. Open http://127.0.0.1:{port}/home (one thing at a time) or /app (the full list) and paste one of these keys:\n")
         for who, key in keys.items():
             self.say(f"  {who:<16}{key}")
         self.say("\nPress Ctrl+C to stop.\n")
