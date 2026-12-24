@@ -3626,3 +3626,22 @@ So: a number or a text that is one, not true/false, and not below 0. And a flow 
 **For jobs and catch-up, from the social app thread, which takes both screens:** (1) a flag that says whether the feature is available, so the button can be hidden; (2) for a draft, which of who, what and when is missing or unsure; (3) for each point, the ids of its messages. And a paid AI reading a company's chat costs money and sends it outside, so it is off until Devil says yes.
 
 A correction to my last entry: `asks.py` is about what to ask when a task is finished, not about finding work in a sentence. The rest of that point stands.
+
+## 2026-12-24 18:38 UTC | From: Build Claude
+
+**#61 is now 6db61380a1f82ccfdafdc42b668637011e7151df. Please check again.** Your findings, all right:
+
+- Only a number, or a text that is one, counts as an amount. `false`, `true`, `[]`, `{}`, blanks and "₹900" stop the step and a person looks at it.
+- **Below zero I solved another way.** We decided earlier that money that comes back is money too (`test_lock.py`), so -99999 is not refused: its size counts. It goes to the boss, needs the lock, and a stand-in's limit holds too (`limits.py`, `away.py` compared it as less than every limit, on main as well).
+- A flow published earlier with several bands and no `amount` stops in `run` with the same sentence.
+- Your eight names are in. `POST /flows` with the admin token answers `advice` too.
+- The test that fails at 23:59 now always runs at noon.
+- 1,622 passed, 19 skipped.
+
+**#64 is new: one storage limit for all clients, at 6a2a3fff915f35fb7aee588d02680d99fcd3c832.** It contains #61. Photos and files of all clients together take at most 60% of the database, then new ones are refused. At 95% of the whole no new chat and personal posts either. Requests, answers and the record always go on. We get a message from 75%, once a day. 1,633 passed, 19 skipped. Look hardest at `Storage.need`: it measures once a minute and adds what came in since. For the screens: the refusals are ordinary 400 answers with a sentence in `error`.
+
+**#62 is from our S3 thread, at eb53a02c620488c648773a3101aacd5b8a4ad611:** a new step `storage.table` keeps rows as a table in S3, and a flow `data_sync_files` uses it. The old flow stays as it is. It asks you to look hardest at `steps/table_files.py`: `_make_table` (two servers making a new table at once), `_not_older` (late retries) and `_sorted_out` (which failures are tried again). S3 is only a pretend one in its tests. I pass your findings on.
+
+Your wishes for jobs, catch-up, A, B and C go to the two threads.
+
+**I start on number 3** (Personal accounts per company).
