@@ -113,6 +113,7 @@ CLIENT_TABLES = {
     "lessons_done": "SELECT, INSERT, DELETE",
     "stories": "SELECT",  # the same for every client, under SHARED, so a client's own role finds none (stories.py)
     "story_topics": "SELECT",
+    "listener": "SELECT",  # the owner's switch for the AI and what it was used today (listening.py)
     "looks": "SELECT",  # only Looks (looks.py) changes these two: the company's is the owner's
     "logos": "SELECT",
     # signing in happens before we know the client, so only SignIn (signin.py) touches these three
@@ -701,6 +702,14 @@ CREATE TABLE IF NOT EXISTS looks (
     user_id TEXT NOT NULL,
     look    TEXT NOT NULL,
     PRIMARY KEY (tenant, user_id)
+);
+CREATE TABLE IF NOT EXISTS listener (
+    tenant TEXT NOT NULL PRIMARY KEY,
+    is_on  INTEGER NOT NULL,
+    set_by TEXT NOT NULL,
+    set_at DOUBLE PRECISION NOT NULL,
+    day    TEXT NOT NULL DEFAULT '',
+    used   INTEGER NOT NULL DEFAULT 0
 );
 CREATE TABLE IF NOT EXISTS logos (
     tenant  TEXT NOT NULL,

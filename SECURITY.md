@@ -35,6 +35,9 @@ the reply. Passwords and keys are removed for good. [privacy.py](devil_flow/priv
 
 - It does **not** find names, street addresses or private facts in ordinary sentences, except people listed
   in `config.people`.
+- What staff write in the rooms goes to a model only with `DEVIL_FLOW_LISTENER=on` on the server and the owner's own
+  switch, at most 200 times a day for each company, and only when somebody taps for it. Names and private details are
+  masked, but the rest of the words are sent (`listening.py`). Summaries are not stored.
 - It cannot mask images or PDFs. They are refused unless the client agrees (`"ai": {"allow_documents": true}`).
   The Reader's `claude` engine inside a flow follows the same rule. The separate Reader web service in
   `reader/` does not go through this check.

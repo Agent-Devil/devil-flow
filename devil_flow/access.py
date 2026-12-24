@@ -40,6 +40,7 @@ from .leaving import Leaving
 from .lessons import Lessons
 from .looks import Looks
 from .looks import forget_person as forget_look
+from .listening import Listener
 from .lessons import forget_person as forget_lessons
 from .lock import Locks, money_lock
 from .originals import Originals, keep, kept_days, would_erase
@@ -507,6 +508,12 @@ class Session:
         """How the app looks for this person and their company (looks.py)."""
         self._need("look")
         return Looks(self._all, self.user)
+
+    @property
+    def listener(self) -> Listener:
+        """The AI that reads what people wrote, and the owner's switch for it (listening.py)."""
+        self._need("look")
+        return Listener(self._all, self.user)
 
     # signing in
     def me(self) -> dict:

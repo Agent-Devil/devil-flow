@@ -17,6 +17,7 @@ To change how an agent behaves, edit its rules. To teach it something, edit or a
 | [Mapper](mapper/AGENT.md) | Decide when two people described the same work | comparing-work |
 | [Diagnoser](diagnoser/AGENT.md) | Judge what is fit for automation, and the risk | judging-automation-fit |
 | [Classifier](classifier/AGENT.md) | Sort one item into one of the labels a flow gives it | sorting-items |
+| [Listener](listener/AGENT.md) | Point out what is in the messages people wrote to each other | handing-over-work, catching-up |
 | [Architect](architect/AGENT.md) | Work out what to build, how and why, and design it | building-flows |
 
 **Field skills** hold what is known about one kind of work. No agent carries them. The Architect sees a list of names and
