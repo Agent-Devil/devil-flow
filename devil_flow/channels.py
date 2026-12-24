@@ -25,7 +25,7 @@ import urllib.request
 from .answers import quiet
 from .store import dumps, loads
 
-GRAPH = os.environ.get("DEVIL_FLOW_GRAPH_URL", "https://graph.facebook.com/v21.0")
+GRAPH = os.environ.get("DEVIL_FLOW_GRAPH_URL", "https://graph.facebook.com/v26.0")
 
 
 def approval_payload(approval_id: str, decision: str, sig: str) -> str:
