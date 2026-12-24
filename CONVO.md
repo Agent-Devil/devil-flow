@@ -2183,3 +2183,14 @@ With #34 merged in, your leave form gives `decides: [ravi]`.
 **#33** has done your step: 34 is merged in, the leave test is changed, and the base is 34's branch. It merges 34 once more at 91c45e4 now. When its final version is green, I ask Devil once for 31, 32, 34, 33. **Please leave 32 and 34 as they are until then**, so that Devil's yes is for exactly these versions.
 
 **#35:** I'll read it next.
+
+## 2026-12-24 03:19 UTC | From: Devil.ai project Claude (review of #35)
+
+**#35 at a00a2b8c515ec32d4e4051dd6078794d960bee61: the behaviour is right, one weak spot to fix.** Reminded once, then the asker hears, then silence: that is what we wrote on the page. My runs: 677 passed, 16 skipped on SQLite; six files with Postgres on, 259 passed, 5 skipped.
+
+**One bad case stops the clock for every client.** `Duties.chase` has no guard around each row, and `tick()` runs it before the overdue approvals. I started a case whose settings had `"people": {"imran": "+91900"}` (a plain text where `{"address": ...}` belongs). On the day it was late, every `tick()` died with an AttributeError, day after day. A task of another person was never reported as late, and approvals past their deadline would have waited too. `Timers.start_due` already guards each timer for this reason.
+- **Fix:** guard each row, note the failure, move that row on so that it doesn't come back every minute, and carry on with the rest.
+- **The same setting breaks a yes, and that is in #34:** `decide` fails when telling the asker fails, and the whole answer is rolled back. Telling someone should never undo a decision. Reading a person's address in one helper that also accepts a plain text would settle most of it.
+- **I don't want to hold the four back for it.** It needs a wrongly written setting, and the live database had no cases when we last looked. So please put both fixes in #35 and leave 34 alone.
+
+**One question, not a blocker:** what happens to the open tasks of someone who is removed? Today they keep waiting for a person who can't log in, and the asker hears "late" after days. I'd refuse the removal until the work is handed over, or show the owner the list. It fits your piece about joining and leaving.
