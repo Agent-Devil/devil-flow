@@ -10,19 +10,23 @@ and the CRM, and fails on purpose twice so the recovery can be seen. Waiting tim
 from __future__ import annotations
 
 import argparse
+import datetime
 import importlib.util
 import json
 import os
+import random
 import tempfile
 import threading
 import time
 
 from .channels import Dispatcher
+from .days import DAYS, IST
 from .engine import Clock, Engine
 from .intake import Doors
 from .practice import PracticeServer
 from .security import new_master_key, sign
 from .store import SQLiteStore
+from .stories import MADE_UP, put
 
 FLOWS = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "flows")
 FIRST_FLOWS = ("instagram_post", "data_sync", "lead_followup")
@@ -60,6 +64,14 @@ LEADS = [
 ]
 
 TEAMS = {"Leads": ("kavya", "ops", "marketing_head", "ravi"), "Marketing": ("marketing_head", "brand_manager", "asha", "kavya")}
+JOBS = {  # for the weeks before today
+    "ravi": ("Call back the cafe in Jayanagar", "Send the price list", "Follow up on a sample"),
+    "asha": ("Draw the label for the new jar", "Photograph the spice shelf", "Correct a caption"),
+    "ops": ("Check the van's papers", "Count the jars", "Order cartons"),
+    "brand_manager": ("Plan next week's posts", "Answer comments"),
+    "marketing_head": ("Look at last week's numbers", "Talk to the printer"),
+    "kavya": ("Walk through the store", "Call one customer"),
+}
 TALK = [  # room, who, words, the request it points to
     ("Notices", "kavya", "The shop is closed on 26 January. Please move deliveries to the 27th.", None),
     ("Shop floor", "ops", "The van comes at 4 today, not at 3.", None),
@@ -71,6 +83,12 @@ LESSONS = [  # who adds it, what, for which team
     ("ops", {"title": "Packing glass jars", "kind": "practice", "words": "Pack three jars. Then shake the box. If you hear glass, add paper and try again."}, "Everyone"),
     ("ravi", {"title": "The first call to a new customer", "kind": "practice", "words": "Ask what they need, for when, and how many. Say it back to them. Only then talk about the price."}, "Leads"),
     ("marketing_head", {"title": "Photos in daylight", "kind": "video", "link": "https://videos.example.com/daylight"}, "Marketing"),
+]
+HEADLINES = [  # invented, every one of them
+    "Made up: Spice exports from the south grow for the third month", "Made up: A simpler GST form for small shops",
+    "Made up: New rail freight link for the port", "Made up: Free AI training for ten thousand shop owners",
+    "Made up: Festival season brings more brands to short films", "Made up: Skill training centres open on Sundays",
+    "Made up: Wheat and rice prices stay where they were", "Made up: Health check-ups for drivers at highway stops",
 ]
 
 
@@ -224,8 +242,36 @@ class Demo:
             for flow in flows:
                 users.open_flow(TENANT, flow, who, by="demo")
 
+    def live_five_weeks(self) -> None:
+        """Before today: small daily jobs, most done on their day, a few a day or two late, so that the charts have something
+        to show. The clock is put back for it and then forward again, so call this before anything else."""
+        self.engine.publish({"flow": "daily_job", "case_key": "=trigger.id", "steps": {
+            "job": {"type": "human.task", "params": {"assignee": "=trigger.who", "title": "=trigger.title", "due_hours": 8}}}}, by="demo")
+        now, luck, open_, n = time.time(), random.Random(5), [], 0
+        morning = datetime.datetime.fromtimestamp(now, IST).replace(hour=9, minute=0, second=0, microsecond=0)
+        with self.engine.store.tx():  # one write to the disk, not one for each job
+            for back in range(DAYS - 1, 0, -1):
+                day = morning - datetime.timedelta(days=back)
+                self.clock.skipped = day.timestamp() - time.time()
+                for case_id, who in [(c, w) for c, w, when in open_ if when == back]:
+                    self.engine.complete_human(case_id, "job", {}, actor=who)
+                open_ = [x for x in open_ if x[2] != back]
+                if day.weekday() == 6:
+                    continue
+                for who, jobs in JOBS.items():
+                    for title in luck.sample(jobs, luck.choice((0, 1, 1, 2))):
+                        n += 1
+                        case_id, _ = self.engine.start_case("daily_job", {"id": f"JOB-{n}", "who": who, "title": title}, tenant=TENANT)
+                        self.engine.run_until_idle()
+                        late = 0 if back <= 2 or luck.random() < 0.85 else luck.choice((1, 2))
+                        if late:
+                            open_.append((case_id, who, back - late))
+                        else:
+                            self.engine.complete_human(case_id, "job", {}, actor=who)
+        self.clock.skipped = 0.0
+
     def fill_rooms(self) -> None:
-        """A server with three rooms, a few messages and three things to learn, so that no tab is empty."""
+        """A server with three rooms, a few messages, three things to learn and some news, so that no tab is empty."""
         from .access import Session, User
         as_ = {who: Session(self.engine, User(TENANT, who, role)) for who, role in PEOPLE.items()}
         owner = as_["kavya"].servers
@@ -243,6 +289,8 @@ class Demo:
             as_[who].rooms.send(rooms[room], words, f"made-up-{i}", self.cases.get(case))
         for who, lesson, to in LESSONS:
             as_[who].lessons.give(as_[who].lessons.add(**lesson)["id"], role=roles.get(to, server["everyone"]))
+        now = self.clock.now()
+        put(self.engine, MADE_UP, [{"title": title, "link": f"https://news.example.com/{i}", "at": now - 5 * 3600 * (i + 1)} for i, title in enumerate(HEADLINES)])
 
     def start_worker(self) -> None:
         """Carry on in the background with whatever people answer on the screen."""
