@@ -15,6 +15,7 @@ import urllib.error
 import urllib.request
 from xml.sax.saxutils import escape
 
+from ..contacts import contact
 from ..errors import DataError, PermanentError, Suspend, TransientError
 from ..security import client_file
 from .base import StepType
@@ -411,8 +412,7 @@ class NotifyStep(StepType):
     description = "Send a message (WhatsApp, console, file) once. 'to' is a person id in config.people or an address."
 
     def run(self, ctx, p):
-        people = ctx.config.get("people") or {}
-        person = people.get(p["to"], {})
+        person = contact(ctx.config, p["to"]) or {}
         address = person.get("address", p["to"])
         channel = p.get("channel") or person.get("channel", "console")
         body = {"kind": "notice", "text": p["text"], "template": p.get("template"), "data": p.get("data")}

@@ -5,6 +5,9 @@
 | passed_on  | nobody answered in time, so someone else was asked                                        |
 | no_answer  | nobody answered in time and there is no one left to ask                                   |
 | held_up    | a step is stuck; the asker hears that much and never the error                            |
+| new_date   | the person who has the task said when it will be done (duties.py)                          |
+| cannot     | they said that they can't do it, and why                                                  |
+| late       | the time is over, they were reminded, and there was no word for a day                     |
 | cancelled  | someone else cancelled it                                                                 |
 | done       | it ended without a yes or no, and another person had a part in it, or it had been held up |
 
@@ -16,6 +19,7 @@ A message about a private request leaves the building without a word of what it 
 """
 from __future__ import annotations
 
+from .contacts import contact
 from .engine import new_id
 from .sight import ASKER, PRIVATE_TITLE, person
 from .store import loads
@@ -27,6 +31,8 @@ WORDS = {
     "yes": "{by} said yes: {title}", "no": "{by} said no: {title}",
     "passed_on": "No answer yet, so someone else was asked: {title}",
     "no_answer": "Nobody answered in time: {title}",
+    "new_date": "{by} gave a day for this, {day}: {title}", "cannot": "{by} can't do this: {title}",
+    "late": "No word from {by} and the time is over: {title}",
     "held_up": "Held up: {title}", "cancelled": "{by} cancelled this: {title}", "done": "Done: {title}"}
 
 
@@ -59,10 +65,11 @@ def tell(engine, case_id: str, what: str, by: str | None = None, event: int | No
             continue
         store.run("INSERT INTO news (tenant, news_id, user_id, case_id, what, by_user, event_n, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
                   (case["tenant"], new_id("news"), who, case_id, what, by, event, engine.clock.now()))
-        to = ((case["config"] or {}).get("people") or {}).get(who)
+        to = contact(case["config"], who)
         if to and who not in skip:
-            text = WORDS[what].format(by=by, title=_title(engine, case))
-            reason = _reason(engine, case_id, what, event)
+            said = _said(store, case_id, event)
+            text = WORDS[what].format(by=by, day=said.get("day"), title=_task_title(what, said) or _title(engine, case))
+            reason = _reason(what, said)
             engine.enqueue_message(case_id, to.get("channel", "console"), to.get("address", who),
                                    {"kind": "notice", "text": f"{text} ({reason})" if reason else text})
 
@@ -101,12 +108,18 @@ def _title(engine, case: dict) -> str:
     return (loads(row["request"]).get("message") if row else None) or case["flow_id"].replace("_", " ")
 
 
-def _reason(engine, case_id: str, what: str, event: int) -> str | None:
-    """What the person who said yes or no, or cancelled, wrote with it."""
-    if what not in ("yes", "no", "cancelled"):
-        return None
-    data = loads(engine.store.one("SELECT data FROM journal WHERE case_id = ? AND n = ?", (case_id, event))["data"])
-    return data.get("reason") if what == "cancelled" else data.get("note")
+def _said(store, case_id: str, event: int) -> dict:
+    return loads(store.one("SELECT data FROM journal WHERE case_id = ? AND n = ?", (case_id, event))["data"])
+
+
+def _reason(what: str, said: dict) -> str | None:
+    """What the person who answered or cancelled wrote with it."""
+    return said.get("reason") if what == "cancelled" else said.get("note") if what in ("yes", "no", "new_date", "cannot") else None
+
+
+def _task_title(what: str, said: dict) -> str | None:
+    """News about a task names the task, not the request it belongs to."""
+    return said.get("title") if what in ("new_date", "cannot", "late") else None
 
 
 class News:
@@ -123,9 +136,10 @@ class News:
         out = []
         for r in rows:
             level = levels.get(r["case_id"])
+            said = _said(self.store, r["case_id"], r["event_n"]) if level else {}
             out.append({"id": r["news_id"], "case_id": r["case_id"], "what": r["what"], "by": person(r["by_user"]), "at": r["created_at"],
-                        "title": self.sight.title(r["case_id"], level) if level else PRIVATE_TITLE,
-                        "note": _reason(self.engine, r["case_id"], r["what"], r["event_n"]) if level else None, "seen": r["seen_at"] is not None})
+                        "title": (_task_title(r["what"], said) or self.sight.title(r["case_id"], level)) if level else PRIVATE_TITLE,
+                        "note": _reason(r["what"], said), "day": said.get("day") if r["what"] == "new_date" else None, "seen": r["seen_at"] is not None})
         return out
 
     def seen(self, ids: list[str]) -> int:

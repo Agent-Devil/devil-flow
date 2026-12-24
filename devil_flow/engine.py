@@ -31,6 +31,7 @@ from dataclasses import dataclass, field
 from typing import Any, Callable
 
 from . import expr
+from .contacts import ops
 from .errors import (AccessDenied, ApprovalError, DataError, FlowInvalid, PermanentError, StepError, Suspend,
                      TenantBreach, TransientError)
 from .flow import Flow, canonical, parse_flow, validate
@@ -642,6 +643,8 @@ class Engine:
                 self._append(task["case_id"], kind, task["step_id"], data)
                 if kind == "step_waiting":
                     self._involve(task["case_id"], data.get("assignee"), "does", task["step_id"])
+                    if data.get("assignee"):
+                        self._duties().given(task["case_id"], task["step_id"], data["assignee"], data.get("due"))
                 self._refresh_case(task["case_id"])
                 if status in ("needs_human", "blocked"):
                     self._alert(task["case_id"], task["step_id"], status, data)
@@ -800,6 +803,10 @@ class Engine:
             r["body"] = loads(r["body"])
         return rows
 
+    def _duties(self):
+        from .duties import Duties
+        return Duties(self)
+
     def _tell(self, case_id: str, what: str, **more) -> None:
         """Tell whoever asked for this (answers.py)."""
         from .answers import tell
@@ -807,9 +814,9 @@ class Engine:
 
     def _alert(self, case_id: str, step_id: str, status: str, data: dict) -> None:
         cfg = loads(self.store.one("SELECT config FROM cases WHERE case_id = ?", (case_id,))["config"]) or {}
-        ops = (cfg.get("contacts") or {}).get("ops")
-        if ops:
-            self.enqueue_message(case_id, (cfg.get("channels") or {}).get("ops", "console"), ops,
+        to = ops(cfg)
+        if to:
+            self.enqueue_message(case_id, *to,
                                  {"kind": "alert", "status": status, "case_id": case_id, "step": step_id,
                                   "text": f"Case {case_id}: step '{step_id}' {status.replace('_', ' ')}: {data.get('error', '')}"})
 
@@ -820,6 +827,7 @@ class Engine:
                        channel: str = "console", round_: int = 1, own_limits: dict | None = None,
                        agreed: list[str] | None = None, prefix: str = "") -> None:
         """Ask people for a yes. `quorum` is how many of them are still needed, `agreed` who said yes before."""
+        from .duties import SHORTEST
         own = not_by or []
         eligible = [a for a in approvers if a["id"] not in own]
         if len(eligible) < len(approvers):
@@ -840,15 +848,26 @@ class Engine:
                     "INSERT INTO approvals (tenant, approval_id, case_id, step_id, approver, round, status, request, deadline) "
                     "VALUES (?, ?, ?, ?, ?, ?, 'pending', ?, ?)",
                     (ctx.tenant, aid, ctx.case_id, ctx.step_id, a["id"], round_, dumps({**request, "approver": a}), deadline))
-                to = a.get("channel", channel)
-                # The facts stay inside, except on our own console. Whoever wants them opens the app.
-                body = {"kind": "approval_request", "approval_id": aid, "text": prefix + message, **({"facts": facts} if to == "console" else {}),
-                        "approve": {"decision": "approve", "sig": sign(aid, "approve")},
-                        "reject": {"decision": "reject", "sig": sign(aid, "reject")}}
-                self.enqueue_message(ctx.case_id, to, a.get("address", a["id"]), body)
+                self._ask_approver(ctx.case_id, aid, a, {**request, "message": prefix + message})
+                if timeout_s >= SHORTEST:
+                    self._duties().given(ctx.case_id, ctx.step_id, a["id"], None, chase_at=self.clock.now() + timeout_s / 2)
             self._append(ctx.case_id, "approval_requested", ctx.step_id,
                          {"approvers": [a["id"] for a in eligible], "quorum": quorum, "round": round_,
                           "deadline": deadline, "facts": facts})
+
+    def _ask_approver(self, case_id: str, aid: str, a: dict, request: dict) -> None:
+        to = a.get("channel", request["channel"])
+        # The facts stay inside, except on our own console. Whoever wants them opens the app.
+        body = {"kind": "approval_request", "approval_id": aid, "text": request["message"], **({"facts": request["facts"]} if to == "console" else {}),
+                "approve": {"decision": "approve", "sig": sign(aid, "approve")},
+                "reject": {"decision": "reject", "sig": sign(aid, "reject")}}
+        self.enqueue_message(case_id, to, a.get("address", a["id"]), body)
+
+    def _remind_approver(self, approval_id: str) -> None:
+        row = self.store.one("SELECT case_id, step_id, approver, request FROM approvals WHERE approval_id = ?", (approval_id,))
+        req = loads(row["request"])
+        self._append(row["case_id"], "reminded", row["step_id"], {"who": row["approver"]})
+        self._ask_approver(row["case_id"], approval_id, req["approver"], {**req, "message": "[Reminder] " + req["message"]})
 
     def approvals(self, case_id: str | None = None, status: str | None = None) -> list[dict]:
         sql, params = "SELECT * FROM approvals WHERE 1=1", []
@@ -930,12 +949,14 @@ class Engine:
         self._succeed(task, flow, output, edges, actor=actor, check_lease=False)
 
     def tick(self) -> list[dict]:
-        """Start the cases that timers owe (schedule.py), then handle approvals past their deadline: ask once more
+        """Start the cases that timers owe (schedule.py), remind people (duties.py), then handle approvals past their
+        deadline: ask once more
         if the gate says so, else hand to a person. Returns what happened to the approvals."""
         from .schedule import Timers
 
         self._all_clients_only("the approval clock")
         Timers(self).start_due()
+        self._duties().chase()
         happened = []
         now = self.clock.now()
         overdue = self.store.all("SELECT * FROM approvals WHERE status = 'pending' AND deadline < ?", (now,))
@@ -943,7 +964,12 @@ class Engine:
         for r in overdue:
             groups.setdefault((r["tenant"], r["case_id"], r["step_id"], r["round"]), []).append(r)
         for (tenant, case_id, step_id, round_), rows in groups.items():
-            happened.append(self.for_tenant(tenant)._approval_overdue(case_id, step_id, round_, rows))
+            one = self.for_tenant(tenant)
+            try:
+                with one.store.tx():
+                    happened.append(one._approval_overdue(case_id, step_id, round_, rows))
+            except Exception as e:  # noqa: BLE001 - whatever is wrong with this case, the others must still be handled
+                print(f"overdue approval in {case_id}, step {step_id}: {type(e).__name__}: {e}", flush=True)
         return happened
 
     def _approval_overdue(self, case_id: str, step_id: str, round_: int, rows: list[dict]) -> dict:

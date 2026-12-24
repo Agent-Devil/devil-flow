@@ -99,6 +99,16 @@ def bridge_report(engine, tenant: str, msg_id: str, result: dict) -> dict:
         return {"resumed": True}
 
 
+def _words(body: dict, name: str) -> str | None:
+    """What someone typed, trimmed, or None."""
+    v = body.get(name)
+    if v is not None and not isinstance(v, str):
+        raise ValueError(f"{name} must be text")
+    if v and len(v) > 1000:
+        raise ValueError(f"{name} is too long")
+    return (v or "").strip() or None
+
+
 def person_route(s: Session, method: str, path: str, q: dict, body: dict) -> tuple:
     """Routes for a logged-in person. The session checks the role and stays inside the person's client."""
     if not isinstance(body, dict):
@@ -132,6 +142,8 @@ def person_route(s: Session, method: str, path: str, q: dict, body: dict) -> tup
         return (201 if created else 200), {"case_id": cid, "created": created}
     if route == ("GET", "/approvals"):
         return 200, {"approvals": s.approvals(q.get("case"), q.get("status"))}
+    if route == ("POST", "/hand-over"):
+        return 200, s.hand_over(body.get("to"))
     if route == ("GET", "/news"):
         return 200, {"news": s.news(q.get("unseen") == "1")}
     if route == ("POST", "/news/seen"):
@@ -166,7 +178,7 @@ def person_route(s: Session, method: str, path: str, q: dict, body: dict) -> tup
     m = re.fullmatch(r"/approvals/(apr_[0-9a-f]+)/decide", path)
     if m and method == "POST":
         return 200, s.decide(m.group(1), body["decision"], body.get("note"))
-    m = re.fullmatch(r"/cases/(case_[0-9a-f]+)(?:/(card|journal|audit|cancel)|/steps/([a-z][a-z0-9_]*)/(resolve|finish))?", path)
+    m = re.fullmatch(r"/cases/(case_[0-9a-f]+)(?:/(card|journal|audit|cancel)|/steps/([a-z][a-z0-9_]*)/(resolve|finish|new-date|cannot|hand-on))?", path)
     if m:
         cid, what, step, act = m.groups()
         if method == "GET" and not step:
@@ -186,6 +198,15 @@ def person_route(s: Session, method: str, path: str, q: dict, body: dict) -> tup
             return 200, {"ok": True}
         if method == "POST" and act == "finish":
             s.finish_task(cid, step, body.get("output") or {})
+            return 200, {"ok": True}
+        if method == "POST" and act == "new-date":
+            s.new_date(cid, step, body.get("day"), _words(body, "reason"))
+            return 200, {"ok": True}
+        if method == "POST" and act == "cannot":
+            s.cannot(cid, step, _words(body, "reason"))
+            return 200, {"ok": True}
+        if method == "POST" and act == "hand-on":
+            s.hand_on(cid, step, body.get("to"), _words(body, "note"))
             return 200, {"ok": True}
     return 404, {"error": "not found"}
 

@@ -6,6 +6,7 @@ import urllib.error
 import urllib.request
 
 from .. import expr
+from ..contacts import contact
 from ..errors import DataError, PermanentError, Suspend, TransientError
 from ..limits import own_limits
 from .base import NOT_DONE, StepType
@@ -68,16 +69,23 @@ class HumanTaskStep(StepType):
         "instructions": {"type": "string"},
         "data": {"type": "any"},
         "channel": {"type": "string"},
+        "due_hours": {"type": "number"},
+        "due": {"type": "string"},
     }
-    description = "Pause and ask a person to do something and enter the result (complete it with resolve/complete)."
+    description = ("Pause and ask a person to do something and enter the result (complete it with resolve/complete). "
+                   "due_hours, or due as 2026-12-30, says when it is needed.")
 
     def run(self, ctx, p):
-        people = ctx.config.get("people") or {}
-        person = people.get(p["assignee"], {"address": p["assignee"]})
+        from ..duties import due_of
+        try:
+            due = due_of(p, ctx.now.timestamp())
+        except ValueError as e:
+            raise DataError(f"the time this is needed: {e}") from None
+        person = contact(ctx.config, p["assignee"]) or {}
         ctx.send(p.get("channel") or person.get("channel", "console"), person.get("address", p["assignee"]),
                  {"kind": "human_task", "case_id": ctx.case_id, "step": ctx.step_id, "title": p["title"],
                   "text": p.get("instructions") or p["title"], "data": p.get("data")})
-        raise Suspend("waiting for a person", assignee=p["assignee"], title=p["title"])
+        raise Suspend("waiting for a person", assignee=p["assignee"], title=p["title"], **({"due": due} if due else {}))
 
 
 class ApprovalGateStep(StepType):
@@ -139,10 +147,9 @@ class ApprovalGateStep(StepType):
     def run(self, ctx, p):
         amount = float(p.get("amount") or 0)
         band = next(b for b in p["policy"]["bands"] if b.get("up_to") is None or amount <= float(b["up_to"]))
-        people = ctx.config.get("people") or {}
 
         def person(pid):
-            info = people.get(pid)
+            info = contact(ctx.config, pid)
             if info is None:
                 raise DataError(f"approver '{pid}' is not in config.people")
             return {"id": pid, **info}

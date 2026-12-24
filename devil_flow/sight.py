@@ -176,7 +176,7 @@ class Sight:
         card = {"case_id": case_id, "sees": level, "state": state, "private": self.private(case_id), "title": self.title(case_id, level),
                 "flow": case["flow_id"], "asked_by": person(asker["user_id"]) if asker and reads else None, "asked_at": case["created_at"],
                 "updated_at": case["updated_at"], "with": [person(who) for who in waiting],
-                "since": min(waiting.values()) if waiting else None, "answer": answer}
+                "since": min(waiting.values()) if waiting else None, "answer": answer, "due": self._due(case_id, waiting)}
         parts = self.parts(case_id)
         mine = next((r for r in rounds if r["approver"] == self.user.user_id), None)
         if rounds and (level == "full" or mine):
@@ -184,6 +184,12 @@ class Sight:
         elif level == "full" or parts & set(ASKER):
             card["facts"] = plain(case["trigger"])
         return card
+
+    def _due(self, case_id: str, waiting: dict) -> float | None:
+        """The day someone promised or was given, for what it waits for now."""
+        rows = self.store.all("SELECT d.holder, d.due_at FROM duties d JOIN tasks t ON t.case_id = d.case_id AND t.step_id = d.step_id "
+                              "WHERE d.case_id = ? AND d.due_at IS NOT NULL AND t.status = 'waiting'", (case_id,)) if waiting else []
+        return min((r["due_at"] for r in rows if r["holder"] in waiting), default=None)
 
     def title(self, case_id: str, level: str | None = None) -> str:
         """The request in words: what the approver was asked, else the last task given to a person, else the flow's name."""

@@ -32,9 +32,10 @@ import secrets as random_secrets
 from dataclasses import dataclass
 
 from .answers import News
+from .duties import Duties
 from .errors import AccessDenied
 from .security import client_file, sign
-from .sight import Sight, plain
+from .sight import ASKER, Sight, plain
 from .store import check_tenant
 
 _LOOK = {"look"}
@@ -223,6 +224,52 @@ class Session:
         if self._engine.assignee(case_id, step_id) != self.user.user_id and not (self.can("fix") and level == "full"):
             raise AccessDenied("this task was given to someone else")
         self._engine.complete_human(case_id, step_id, output, actor=self.user.user_id)
+
+    def new_date(self, case_id: str, step_id: str, day: str, reason: str | None = None) -> None:
+        """Say when this person's own task will be done."""
+        self._need("finish_task")
+        self._level(case_id)
+        Duties(self._engine).new_date(case_id, step_id, self.user.user_id, day, reason)
+
+    def cannot(self, case_id: str, step_id: str, reason: str) -> None:
+        """Give this person's own task back, with the reason."""
+        self._need("finish_task")
+        self._level(case_id)
+        Duties(self._engine).cannot(case_id, step_id, self.user.user_id, reason)
+
+    def hand_on(self, case_id: str, step_id: str, to: str, note: str | None = None) -> None:
+        """Give a task to a colleague. Whoever has it may, and whoever may fix the case; so may the asker once it came back."""
+        self._need("finish_task")
+        level, me, duties = self._level(case_id), self.user.user_id, Duties(self._engine)
+        holder = self._engine.assignee(case_id, step_id)
+        came_back = (duties.of(case_id).get((step_id, holder)) or {}).get("cannot")
+        if not (holder == me or (self.can("fix") and level == "full") or (came_back and self._sight.parts(case_id) & set(ASKER))):
+            raise AccessDenied("this task was given to someone else")
+        self._can_take(to)
+        duties.hand_on(case_id, step_id, me, to, note)
+
+    def hand_over(self, to: str) -> dict:
+        """Give all tasks waiting for this person to one colleague. Those about private requests stay."""
+        self._need("finish_task")
+        self._can_take(to)
+        if to == self.user.user_id:
+            raise ValueError("choose someone else")
+        moved = kept = 0
+        for case in self._sight.cases("waiting", limit=1000, parts=("does",), oldest_first=True):
+            steps = [t["step_id"] for t in self._engine.tasks(case["case_id"]) if t["status"] == "waiting"
+                     and self._engine.assignee(case["case_id"], t["step_id"]) == self.user.user_id]
+            if self._sight.private(case["case_id"]):
+                kept += len(steps)
+                continue
+            for step in steps:
+                Duties(self._engine).hand_on(case["case_id"], step, self.user.user_id, to)
+                moved += 1
+        return {"moved": moved, "kept_private": kept}
+
+    def _can_take(self, user_id: str) -> None:
+        row = isinstance(user_id, str) and self._engine.store.one("SELECT role FROM users WHERE tenant = ? AND user_id = ?", (self.user.tenant, user_id))
+        if not row or "finish_task" not in ROLES[row["role"]] or row["role"] == "engineer":
+            raise ValueError(f"'{user_id}' can't take a task here")
 
     def decide(self, approval_id: str, decision: str, note: str | None = None) -> dict:
         self._need("approve")
