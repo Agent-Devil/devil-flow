@@ -1,7 +1,8 @@
-// The Analytics page (days.py): five weeks of days, each one a small line that is as complete as the work was.
+// The Analytics page (days.py): five weeks of days, as a line of light and as a calendar whose tiles fill up.
 
 let daysOf = 0; // 0 is this person, then one for each team
 const dayShare = (due, done) => due > 0 ? Math.min(1, done / due) : done > 0 ? 1 : 0;
+const dayTile = share => { const t = el('i', 'fill' + (share < 0 ? ' none' : share === 1 ? ' full' : '')); t.style.setProperty('--part', Math.max(0, share) * 100 + '%'); return t; };
 function analyticsView(d) {
   if (!d) return [el('p', 'mute', 'These numbers can\'t be shown right now.')];
   const places = (now.lessons && now.lessons.teams) || [], sides = [{name: 'Me', ...d.me}, ...d.teams.map(t => ({...t, server: (places.find(p => p.id === t.id) || {}).server}))], x = sides[daysOf] || sides[0];
@@ -11,13 +12,13 @@ function analyticsView(d) {
   const at = d.days.map(t => new Date(t + 'T12:00:00')), blank = (at[0].getDay() + 6) % 7, tell = el('p', 'tell'); tell.setAttribute('role', 'status');
   const grid = el('div', 'month', ...['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map(t => el('span', '', t)), ...Array.from({length: blank}, () => el('i')), ...at.map((t, i) => {
     const share = dayShare(x.due[i], x.done[i]), name = t.toLocaleDateString('en-IN', {weekday: 'long', day: 'numeric', month: 'long'}), text = !had[i] ? 'nothing was due' : things(x.done[i]) + ' finished, ' + x.due[i] + ' had to be ready';
-    const b = button(had[i] ? '' : 'off', () => { tell.textContent = name + ': ' + text + '.'; }, had[i] ? drawn(Math.min(44, (Math.min(innerWidth, 512) - 24) / 7 - 5), {shape: 'star', seed: 'week' + t.getDay(), line: share === 1 ? floor.spices[0] : floor.line, dot: floor.line, width: 1.25, pad: 2}, share) : el('i'), String(t.getDate()));
+    const b = button(had[i] ? '' : 'off', () => { tell.textContent = name + ': ' + text + '.'; }, dayTile(had[i] ? share : -1), String(t.getDate()));
     b.setAttribute('aria-label', name + ': ' + text); return b;
   }));
   return [top, el('section', 'first', el('h2', 'large', total ? things(total) + ' finished in five weeks' : 'Nothing finished yet'),
-    el('p', 'mute', days ? 'On ' + full + ' of ' + days + (days === 1 ? ' day' : ' days') + ' with work, at least as much was finished as had to be ready. Those lines are closed and gold. Tap a day.' : 'Each day with work draws its own line here.'), grid, tell)].filter(Boolean);
+    el('p', 'mute', days ? 'On ' + full + ' of ' + days + (days === 1 ? ' day' : ' days') + ' with work, at least as much was finished as had to be ready. Those days shine. Tap a day.' : 'Each day with work shows here.'), days > 1 && daysChart(...[d.days, x.due, x.done].map(list => list.filter((v, i) => had[i])), 'Finished each day beside what had to be ready. The same numbers are in the calendar below.'), days > 1 && el('p', 'key', el('i', 'one'), 'Finished', el('i', 'two'), 'Had to be ready'), grid, tell)].filter(Boolean);
 }
-// Two or more choices at the top of a page, with a streak of powder under the chosen one.
+// Two or more choices at the top of a page, with a line of light under the chosen one.
 function tabs(names, chosen, pick) {
   const box = el('div', 'tabs', ...names.map((n, i) => { const b = button('', () => pick(i), n); b.setAttribute('role', 'tab'); b.setAttribute('aria-selected', i === chosen); return b; }));
   box.setAttribute('role', 'tablist');

@@ -175,16 +175,15 @@ console.log(JSON.stringify(seen));
 
 
 @pytest.mark.skipif(not shutil.which("node"), reason="needs node")
-def test_the_muggu_is_one_line_round_every_dot():
-    """What the design promises: whatever the company or the day, one line passes every dot and meets itself."""
-    code = (home_screen.WEB / "muggu.js").read_text(encoding="utf-8") + """
-const bad = [];
-for (const shape of ['plus', 'star', 'lamp', 'four']) for (let i = 0; i < 12; i++) {
-  const m = Muggu.make(shape, 'seed' + i), quarters = m.loops.flat().length, first = m.loops[0][0][0], last = m.loops[0].at(-1)[3];
-  if (quarters !== m.cells.length * 4 || Math.hypot(first[0] - last[0], first[1] - last[1]) > .5) bad.push(shape + i);
-  if (shape !== 'four' && m.loops.length !== 1) bad.push(shape + i + ' has ' + m.loops.length);
-}
-console.log(JSON.stringify(bad));
+def test_the_network_holds_only_what_the_lists_hold():
+    """The picture at the top of the Work page: rooms with something new are lit, and only a question has a name on it."""
+    code = (home_screen.WEB / "network.js").read_text(encoding="utf-8") + """
+const room = (name, unread) => ({name, unread}), names = (web, lit) => web.nodes.filter(n => n.name && Boolean(n.lit) === lit).map(n => n.name).sort();
+const one = workWeb([{name: 'Kaveri', rooms: [room('Notices', 0), room('Shop floor', 2)]}], [{name: ''}, {name: 'Asha'}]);
+const two = workWeb([{name: 'Kaveri', rooms: [room('Notices', 0)]}, {name: 'Buyers', rooms: [room('Vizag', 1)]}], []);
+const many = workWeb(Array.from({length: 40}, (_, i) => ({name: 's' + i, rooms: Array.from({length: 90}, (_, j) => room('r' + j, 1))})), Array(500).fill({name: ''}));
+const joined = web => web.nodes.every((n, i) => !i || web.links.some(l => l[1] === i)) && web.nodes.every(n => n.p.every(Number.isFinite));
+console.log(JSON.stringify([names(one, true), names(one, false), one.nodes.filter(n => n.lit).length, names(two, true), names(two, false), many.nodes.length < 90, [one, two, many, workWeb([], [])].every(joined)]));
 """
     out = subprocess.run(["node", "-e", code], capture_output=True, text=True, timeout=60)
-    assert json.loads(out.stdout or "null") == [], out.stderr
+    assert json.loads(out.stdout or "null") == [["Asha", "Shop floor"], ["Notices"], 3, ["Vizag"], ["Buyers", "Kaveri", "Notices"], True, True], out.stderr

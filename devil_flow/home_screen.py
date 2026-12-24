@@ -9,8 +9,8 @@ own, and a person sees nothing here that `/app` would not show them. `/app` stay
 
 Coming in works on this page too: with a code for this phone, or with the code on the wall and a number (signin.py).
 
-The day's finished work pours one line of powder round a grid of dots, a muggu (web/muggu.js works the line out, web/look.js
-gives each day its colours). It is drawn by the phone from two numbers, so there are no picture files.
+The top of the page is a live network: this person, their servers and rooms, and what waits for them (web/network.js works
+it out, web/look.js draws it). The phone draws it from what the page already holds, so there are no picture files.
 
 The style and the scripts are files in devil_flow/web, put into the page as it is sent. The page's policy allows exactly
 those, so nothing a client typed can run here.
@@ -23,11 +23,11 @@ from .screen import page_headers, send
 
 WEB = Path(__file__).parent / "web"
 STYLE = (WEB / "home.css").read_text(encoding="utf-8")
-SCRIPT = "\n".join((WEB / f"{name}.js").read_text(encoding="utf-8") for name in ("muggu", "home", "look", "lock", "door", "people", "day", "talk", "days", "rooms", "lessons", "stories", "personal", "start"))
+SCRIPT = "\n".join((WEB / f"{name}.js").read_text(encoding="utf-8") for name in ("network", "home", "look", "lock", "door", "people", "day", "talk", "days", "rooms", "lessons", "stories", "personal", "start"))
 
 PAGE = f"""<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<title>Your work</title><style>{STYLE}</style></head><body><div id="next" class="floor" hidden></div><canvas id="air" aria-hidden="true"></canvas><main>
+<title>Your work</title><style>{STYLE}</style></head><body><div id="next" class="other-side" hidden></div><canvas id="air" aria-hidden="true"></canvas><main>
 <header><h1 id="title">Your work</h1><button id="cross" class="link" hidden>Personal</button><button id="leave" class="link" hidden>Sign out</button></header>
 <div id="door" hidden></div><form id="login" hidden><label>Your code<input id="key" autocomplete="off" autocapitalize="none" spellcheck="false" required></label>
 <p class="mute">Scan the code you were shown, or type it here. An access key works too.</p><button class="btn main">Open</button></form>
