@@ -32,6 +32,7 @@ from dataclasses import dataclass
 
 from .answers import News
 from .away import Away
+from .day_sheet import DaySheet
 from .duties import Duties
 from .errors import AccessDenied
 from .leaving import Leaving
@@ -368,6 +369,11 @@ class Session:
         """Names only. No session can read a stored value back."""
         self._need("secrets")
         return self._engine.secrets.names(self.user.tenant)
+
+    @property
+    def day_sheet(self) -> DaySheet:
+        """What needs the owner or a lead today (day_sheet.py)."""
+        return DaySheet(self._all, self.user, self._sight)
 
     # signing in
     def me(self) -> dict:
