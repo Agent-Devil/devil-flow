@@ -163,6 +163,7 @@ CREATE TABLE IF NOT EXISTS questions (
     answer      TEXT,
     state       TEXT NOT NULL,
     asked_at    DOUBLE PRECISION NOT NULL,
+    later       DOUBLE PRECISION,
     ended_at    DOUBLE PRECISION
 );
 CREATE INDEX IF NOT EXISTS questions_case ON questions (case_id);

@@ -146,12 +146,14 @@ def person_route(s: Session, method: str, path: str, q: dict, body: dict) -> tup
         return 200, s.hand_over(body.get("to"))
     if route == ("GET", "/questions"):
         return 200, s.questions.open()
-    m = re.fullmatch(r"/questions/(que_[0-9a-f]+)/(answer|withdraw|again)", path)
+    m = re.fullmatch(r"/questions/(que_[0-9a-f]+)/(answer|later|not-me|withdraw|again)", path)
     if m and method == "POST":
         if m[2] == "answer":
             s.questions.answer(m[1], body.get("words"), body.get("elsewhere") is True)
+        elif m[2] == "later":
+            s.questions.later(m[1], body.get("day"))
         else:
-            getattr(s.questions, m[2])(m[1])
+            getattr(s.questions, m[2].replace("-", "_"))(m[1])
         return 200, {"ok": True}
     m = re.fullmatch(r"/cases/(case_[0-9a-f]+)/questions", path)
     if m and method == "GET":

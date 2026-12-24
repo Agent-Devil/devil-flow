@@ -141,3 +141,35 @@ def test_over_http_and_not_across_clients(engine, team):
         assert call(base, "GET", f"/cases/{cid}/questions", headers=ravi)[1]["questions"][0]["answer"] == "Four"
     finally:
         srv.shutdown()
+
+
+def test_not_now_and_not_me(engine, team):
+    import datetime as dt
+
+    from devil_flow.duties import IST, end_of_day
+    cid = start(engine, team)
+    qid = team["ravi"].questions.ask(cid, "imran", WORDS)
+    day = lambda n: dt.datetime.fromtimestamp(engine.clock.now() + n * DAY, IST).date().isoformat()  # noqa: E731
+    for wrong in (None, "soon", 5, day(-1), day(9)):
+        with pytest.raises(ValueError):
+            team["imran"].questions.later(qid, wrong)
+    with pytest.raises(AccessDenied):
+        team["ravi"].questions.later(qid, day(3))
+    team["imran"].questions.later(qid, day(3))
+    engine.clock.advance(2 * DAY)
+    (q,) = team["ravi"].questions.open()["mine"]
+    assert (q["later"], q["late"], q["state"]) == (end_of_day(day(1)), False, "open")
+    engine.clock.advance(2 * DAY)
+    assert team["ravi"].questions.open()["mine"][0]["late"]
+    engine.clock.advance(6 * DAY)
+    with pytest.raises(ValueError, match="closes"):
+        team["imran"].questions.later(qid, day(6))
+    team["ravi"].questions.again(qid)
+    assert team["ravi"].questions.open()["mine"][0]["later"] is None
+    with pytest.raises(AccessDenied):
+        team["ravi"].questions.not_me(qid)
+    team["imran"].questions.not_me(qid)
+    (q,) = team["ravi"].questions.about(cid)
+    assert (q["state"], q["answer"]) == ("not_me", None) and team["imran"].questions.open()["for_me"] == []
+    assert "came back" in [m["body"]["text"] for m in engine.outbox() if m["recipient"] == "ravi"][-1]
+    assert team["ravi"].questions.ask(cid, "boss", WORDS)

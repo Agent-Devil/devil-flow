@@ -38,6 +38,7 @@ SUMMARY = {
     "new_date": lambda d: f"Will be done by {d.get('day')}" + (f": {d.get('note')}" if d.get("note") else ""),
     "cannot_do": lambda d: f"Can't do it: {d.get('note')}",
     "question_asked": lambda d: f"Asked {d.get('to')} a question",
+    "question_later": lambda d: f"Will answer {d.get('to')} on another day",
     "question_answered": lambda d: f"Answered a question from {d.get('to')}",
     "passed_to_stand_in": lambda d: f"{d.get('from')} is away, so {d.get('to')} was asked",
     "reminded": lambda d: f"Reminded {d.get('who')}",
