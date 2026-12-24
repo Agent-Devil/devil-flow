@@ -267,8 +267,8 @@ class Session:
         return {"moved": moved, "kept_private": kept}
 
     def _can_take(self, user_id: str) -> None:
-        row = self._engine.store.one("SELECT role FROM users WHERE tenant = ? AND user_id = ?", (self.user.tenant, user_id))
-        if row is None or "finish_task" not in ROLES[row["role"]] or row["role"] == "engineer":
+        row = isinstance(user_id, str) and self._engine.store.one("SELECT role FROM users WHERE tenant = ? AND user_id = ?", (self.user.tenant, user_id))
+        if not row or "finish_task" not in ROLES[row["role"]] or row["role"] == "engineer":
             raise ValueError(f"'{user_id}' can't take a task here")
 
     def decide(self, approval_id: str, decision: str, note: str | None = None) -> dict:

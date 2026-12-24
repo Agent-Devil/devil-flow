@@ -174,6 +174,8 @@ def test_over_http(engine, team):
         assert call(base, "POST", at + "cannot", {"reason": " "}, raju)[0] == 400
         assert call(base, "POST", at + "cannot", {"reason": 5}, raju)[0] == 400
         assert call(base, "POST", at + "cannot", {"reason": "no ladder"}, raju)[0] == 200
+        assert call(base, "POST", at + "hand-on", {"to": ["meena"]}, raju)[0] == 400
+        assert call(base, "POST", at + "new-date", {"day": ["2026-01-04"]}, raju)[0] == 400
         assert call(base, "POST", at + "hand-on", {"to": "meena"}, raju)[0] == 200
         assert call(base, "POST", at + "hand-on", {"to": "meena"}, raju)[0] == 403
         assert call(base, "POST", "/hand-over", {"to": "meena"}, raju) == (200, {"moved": 0, "kept_private": 0})
