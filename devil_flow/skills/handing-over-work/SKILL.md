@@ -9,3 +9,5 @@ For the task "jobs".
 - **when** is the writer's own words for the time: "by Friday", "kal shaam tak", "before 5 pm", "every Monday". Null if there are none.
 - Two people with different work are two jobs. One person with two steps of the same work is one job.
 - Not a job: news, thanks, opinions, a question that only needs an answer, and work that is already done.
+- "Can Meena print the list?" asks for work, so it is a job. "Is the door locked?" and "May I leave early?" are not.
+- Keep a "not": "ask Meena not to call" is "Don't call".

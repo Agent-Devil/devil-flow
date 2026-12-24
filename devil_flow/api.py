@@ -60,7 +60,7 @@ These need a person's token:
   POST /sign-in/codes                      {user_id?, page?} -> {code, expires_at, link, qr}  one device, ten minutes
   GET  /devices  POST /sign-out            {device?}  this person's own devices
   POST /join-code  POST /join-code/stop    {page?}  the code for the wall
-  POST /jobs/read                          {words} or {room_id, n} -> drafts: who, what, until when (jobs.py); starts nothing
+  POST /jobs/read                          {words}, {room_id, n} or {sound} -> drafts: who, what, until when (jobs.py); starts nothing
   POST /jobs                               {who, what, due_at?, send_id} -> {case_id}; the colleague does it, the asker checks it
   GET|POST /repeats                        jobs that come back: {who, what, often, minute?, send_id}; /repeats/{id}/stop (repeats.py)
   POST /rooms/{id}/catch-up                what matters in the messages one hasn't read, each with its message (catch_up.py)

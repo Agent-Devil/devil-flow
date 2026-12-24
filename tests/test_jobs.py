@@ -1,7 +1,10 @@
 """A sentence becomes a draft that never guesses, a person starts it, and whoever asked has the last look."""
+import base64
 import datetime as dt
+import io
 import json
 import os
+import wave
 
 import pytest
 
@@ -9,7 +12,8 @@ from devil_flow import AccessDenied, Users, listening
 from devil_flow.api import Api
 from devil_flow.discovery.when import IST
 from devil_flow.errors import TransientError
-from devil_flow.jobs import FARTHEST, Jobs, due_in
+from devil_flow.discovery.sarvam import VoiceError
+from devil_flow.jobs import FARTHEST, Jobs, about_money, due_in, person_route
 from devil_flow.catch_up import CatchUp
 from test_api import call, serve
 from test_questions import start as ask
@@ -389,7 +393,119 @@ def test_over_http(engine, shop, place):  # noqa: F811
         assert call(base, "GET", f"/rooms/{place['open']}/catch-up", None, me)[0] == 404
         assert call(base, "POST", "/jobs/read", {"words": "x"})[0] == 401
         assert call(base, "POST", "/jobs/read", {"words": 5}, me)[0] == 400
-        assert call(base, "GET", "/listener", None, me) == (200, {"jobs": True, "ai": {"available": False, "on": False, "left": 200}, "may_set": False})
+        assert call(base, "GET", "/listener", None, me) == (200, {"jobs": True, "ai": {"available": False, "on": False, "left": 200},
+                                                                      "voice": {"available": False, "on": False, "left": 200}, "may_set": False})
         assert call(base, "POST", "/listener", {"on": True}, me)[0] == 403
     finally:
         srv.shutdown()
+
+
+# ------------------------------------------------------------------ what the second look found
+
+@pytest.mark.parametrize("words, due, unclear", [
+    ("by 5", None, True), ("by 10 tomorrow", None, True), ("by Christmas", None, True), ("next week", None, True), ("asap", None, True), ("on the weekend", None, True),
+    ("before the fair on Friday", None, True), ("in 2 days or Friday", None, True), ("by 31-02-2027", None, True), ("before today", None, True), ("send this month's report", None, True),
+    ("in 2 days", "25 23:59", False), ("in two days by 5 pm", "25 17:00", False), ("2 din mein", "25 23:59", False), ("within 3 hours", "23 14:00", False),
+    ("end of the month", "31 23:59", False), ("EOD", "23 23:59", False), ("25-12-2026", "25 23:59", False), ("2026-12-25", "25 23:59", False),
+    ("before Friday", "24 23:59", False), ("friday se pehle", "24 23:59", False), ("before Friday 5 pm", "25 17:00", False), ("send the weekly report", None, False)])
+def test_a_word_for_time_is_never_lost_without_a_word(words, due, unclear):
+    at, unsure = due_in(words, NOW)
+    assert (at and day(at), unsure) == (due, unclear)
+
+
+def test_tomorrow_is_counted_from_when_it_was_written(shop, place, clock):  # noqa: F811
+    n = say(shop["ravi"], place["back"], "Imran, send the photos by tomorrow")["n"]
+    read = lambda: Jobs(shop["imran"]).read(room=place["back"], n=n)["drafts"][0]  # noqa: E731
+    first = read()["due_at"]
+    clock.advance(86400)
+    assert read()["due_at"] == first and read()["unsure"] == []
+    clock.advance(2 * 86400)
+    assert read()["due_at"] is None and read()["unsure"] == ["when"]
+
+
+def test_a_question_is_no_job_unless_it_asks_for_work(shop):
+    shop["boss"].name_person("raju", "May Thomas")
+    drafts = lambda words: Jobs(shop["boss"]).read(words)["drafts"]  # noqa: E731
+    for words in ("May I leave early?", "Ravi, is the door locked?", "Ravi, can I go?"):
+        assert drafts(words) == [], words
+    assert one(shop["boss"], "May, bring the van")["who"]["id"] == "raju"
+    assert one(shop["boss"], "Ravi, can you bring the van?")["what"] == "Bring the van"
+    assert one(shop["boss"], "ask Meena not to call")["what"] == "Don't call"
+
+
+def test_more_ways_to_say_money():
+    for words in ("GPay Lotus 5k", "NEFT 1,20,000 to Lotus", "Order 200 boxes for ₹40,000", "Pay Lotus", "Ravi, pay Lotus", "Give the driver 500"):
+        assert about_money(words), words
+    for words in ("Order 200 boxes", "Remind the customer to pay", "Fix the paytm QR", "Pay attention to the door", "Send the list of 1200 to Lotus", "Get ready for 2026"):
+        assert not about_money(words), words
+
+
+# ------------------------------------------------------------------ a voice note
+
+class Ears:
+    def __init__(self, words):
+        self.words, self.clips = words, []
+
+    def hear(self, clip, usual):
+        self.clips.append(clip)
+        if isinstance(self.words, Exception):
+            raise self.words
+        return self.words
+
+
+def clip(seconds=1.0, rate=16000):
+    out = io.BytesIO()
+    with wave.open(out, "wb") as w:
+        w.setnchannels(1)
+        w.setsampwidth(2)
+        w.setframerate(rate)
+        w.writeframes(b"\0\0" * int(rate * seconds))
+    return base64.b64encode(out.getvalue()).decode()
+
+
+def speak(who, sound=None):
+    return person_route(who, "POST", "/jobs/read", {}, {"sound": clip() if sound is None else sound})
+
+
+def test_a_voice_note_becomes_a_draft(shop, engine, monkeypatch):
+    ears = Ears("Ravi, open the shop by 9 am tomorrow")
+    monkeypatch.setattr(listening, "default_ears", lambda: ears)
+    with pytest.raises(ValueError, match="please type"):
+        speak(shop["ravi"])  # the owner has not switched it on
+    shop["boss"].listener.switch(True)
+    code, out = speak(shop["imran"])
+    assert code == 200 and out["heard"] == ears.words and out["drafts"][0]["who"]["id"] == "ravi" and day(out["drafts"][0]["due_at"]) == "24 09:00"
+    assert engine.for_tenant(A).cases() == [] and shop["ravi"].listener.show(True)["left"] == listening.A_DAY - 1
+
+
+def test_a_recording_is_checked_before_it_costs_anything(shop, monkeypatch):
+    ears = Ears("Ravi, open up")
+    monkeypatch.setattr(listening, "default_ears", lambda: ears)
+    shop["boss"].listener.switch(True)
+    with pytest.raises(AccessDenied):
+        speak(shop["vik"])
+    for bad in ("", "%%", 5, base64.b64encode(b"MZ not a sound").decode(), clip(31), clip(1, 8000)):
+        with pytest.raises(ValueError):
+            speak(shop["ravi"], bad)
+    assert ears.clips == [] and shop["ravi"].listener.show(True)["left"] == listening.A_DAY
+    monkeypatch.setattr(listening, "A_DAY", 1)
+    speak(shop["ravi"])
+    with pytest.raises(ValueError, match="for today"):
+        speak(shop["ravi"])
+    assert len(ears.clips) == 1
+
+
+def test_nothing_is_made_up_when_it_was_not_heard(shop, monkeypatch, capsys):
+    shop["boss"].listener.switch(True)
+    for words in ("", "  ", VoiceError("Sarvam /speech-to-text: 402")):
+        monkeypatch.setattr(listening, "default_ears", lambda words=words: Ears(words))
+        with pytest.raises(ValueError, match="could not hear"):
+            speak(shop["ravi"])
+
+
+def test_the_ears_need_the_switch_on_the_server(monkeypatch):
+    monkeypatch.setenv("SARVAM_API_KEY", "made-up")
+    monkeypatch.delenv("DEVIL_FLOW_LISTENER", raising=False)
+    assert listening.default_ears() is None
+    monkeypatch.setenv("DEVIL_FLOW_LISTENER", "on")
+    assert listening.default_ears() is not None
