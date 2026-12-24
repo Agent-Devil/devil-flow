@@ -13,7 +13,8 @@ with a key that never leaves it (a passkey, the browser's WebAuthn). We check th
 
 When a yes needs it: when the approval step says ``"lock": true`` (a new payee, changed bank details), and for every
 amount from the one the owner has set for the company (``money_lock``). A no never needs it. Only a signed-in person
-in the app can give such a yes, so not a button in WhatsApp, not a link, and not our own access to the server.
+in the app can give such a yes. The owner's amount is compared with the ``amount`` of the approval step, so a flow that
+has money in its form but gives that step no amount is not covered by it. Not a button in WhatsApp, not a link, and not our own access to the server.
 
 The keys belong to the address of the site (DEVIL_FLOW_ORIGIN). Moving to another address means new locks for everyone.
 """
@@ -42,7 +43,7 @@ def needs_lock(store, tenant: str, request: dict) -> bool:
         return True
     amount = abs((request.get("facts") or {}).get("amount") or 0)
     start = money_lock(store, tenant)
-    return start is not None and amount > 0 and amount >= start
+    return start is not None and amount != 0 and not amount < start
 
 
 def money_lock(store, tenant: str) -> float | None:
@@ -206,10 +207,20 @@ class Locks:
 
     def remove(self, tenant: str, user_id: str, lock_id: str) -> bool:
         with self.store.tx():
-            gone = self.store.run("DELETE FROM locks WHERE tenant = ? AND user_id = ? AND lock_id = ?", (tenant, user_id, lock_id)) > 0
-            if gone:
-                self.signin.log(tenant, user_id, "lock_removed", user_id)
-        return gone
+            row = self.store.one("SELECT name FROM locks WHERE tenant = ? AND user_id = ? AND lock_id = ?", (tenant, user_id, lock_id))
+            if row is None or not self.store.run("DELETE FROM locks WHERE lock_id = ?", (lock_id,)):
+                return False
+            self.signin.log(tenant, user_id, "lock_removed", user_id, row["name"])
+            self.signin.tell(tenant, user_id, f"Your lock on {row['name']} was removed. It can't say yes to money for you any more. "
+                                              "If that wasn't you, open the app and look at your phones.")
+        return True
+
+    def news(self, tenant: str, user_id: str) -> list[dict]:
+        """Locks set up or removed in the last week, for every device of this person to show. A device remembers by itself
+        what was tapped away on it: whoever is signed in as someone else must not be able to tap it away for them."""
+        rows = self.store.all("SELECT entry_id AS id, at, what, detail AS name FROM people_log WHERE tenant = ? AND user_id = ? "
+                              "AND what IN ('lock_added', 'lock_removed') AND at > ? ORDER BY at DESC, entry_id LIMIT 20", (tenant, user_id, self._now() - 7 * DAY))
+        return [{"id": r["id"], "at": r["at"], "name": r["name"], "removed": r["what"] == "lock_removed"} for r in rows]
 
     # ------------------------------------------------------------------ the company's rule
 
