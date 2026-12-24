@@ -121,8 +121,9 @@ nav button{position:relative;flex:1 1 0;min-width:0;min-height:3.75rem;display:f
 nav button[aria-current]{color:var(--I);font-weight:650}
 nav button[aria-current]::before{content:"";position:absolute;inset:0;z-index:0;background:radial-gradient(closest-side,rgb(var(--a)/.5),#0000)}
 nav .word{position:relative;white-space:nowrap}.pic{position:relative;display:grid;place-items:center}
-nav .mid .pic{width:3rem;height:3rem;margin:-1.6rem 0 -.1rem;border-radius:50%;color:#fff;background:radial-gradient(circle at 30% 20%,color-mix(in srgb,var(--B),#fff 12%),var(--A) 40%,var(--F) 75%);box-shadow:0 6px 18px rgb(var(--a)/.6),inset 0 1px 0 #fff8}
-nav b{position:absolute;top:.25rem;left:calc(50% + .4rem);min-width:1.3rem;height:1.3rem;padding:0 .3rem;border-radius:1rem;font-weight:700;font-size:.8rem;line-height:1.3rem;text-align:center;background:var(--B);color:light-dark(#fff,#06231d)}
+nav svg{width:min(1.5rem,28px);height:min(1.5rem,28px)}
+nav .mid .pic{width:min(3rem,56px);height:min(3rem,56px);margin:-1.6rem 0 -.1rem;border-radius:50%;color:#fff;background:radial-gradient(circle at 30% 20%,color-mix(in srgb,var(--B),#fff 12%),var(--A) 40%,var(--F) 75%);box-shadow:0 6px 18px rgb(var(--a)/.6),inset 0 1px 0 #fff8}
+nav b{position:absolute;top:.25rem;left:calc(50% + .4rem);min-width:min(1.3rem,24px);height:min(1.3rem,24px);padding:0 .3em;border-radius:1rem;font-weight:700;font-size:min(.8rem,15px);line-height:min(1.3rem,24px);text-align:center;background:var(--B);color:light-dark(#fff,#06231d)}
 nav.tight button:not([aria-current]) .word{display:none}
 @media(min-width:60rem){main{padding-top:1.5rem}}
 
@@ -212,6 +213,6 @@ nav .mid{user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;to
 
 /* motion. Nothing has to finish before a tap works */
 @media(prefers-reduced-motion:no-preference){
-.light.on{animation:ping 1.8s infinite}@keyframes ping{from{box-shadow:0 0 0 0 rgb(var(--a)/.7)}to{box-shadow:0 0 0 .7rem rgb(var(--a)/0)}}
+.light.on{position:relative}.light.on::after{content:"";position:absolute;inset:0;border-radius:3px;background:var(--A);animation:ping 1.8s infinite}@keyframes ping{from{transform:none;opacity:.6}to{transform:scale(3);opacity:0}}
 .main::after,.yes::after{content:"";position:absolute;inset:0;background:linear-gradient(100deg,#0000 30%,#ffffff59 50%,#0000 70%);transform:translateX(-101%);pointer-events:none}.main:active::after,.yes:active::after{transform:translateX(101%);transition:transform .4s}
 nav .pic{transition:transform .5s}nav .hold .pic{transform:scale(1.28)}}
