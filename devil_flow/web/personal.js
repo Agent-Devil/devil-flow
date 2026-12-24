@@ -16,7 +16,7 @@ async function me(method, path, body) {
   }
 }
 function keepOwn(token) { dropOwn(); ownKey = token; (ownPhone() ? localStorage : sessionStorage).setItem('personal', token); }
-function dropOwn() { ownKey = ''; own = null; localStorage.removeItem('personal'); sessionStorage.removeItem('personal'); }
+function dropOwn() { ownKey = ''; own = null; ownLook = {}; localStorage.removeItem('personal'); sessionStorage.removeItem('personal'); }
 
 // Crossing over: the other side opens from under the finger.
 function cross(x, y) {
@@ -25,8 +25,8 @@ function cross(x, y) {
   const turn = () => { scenes.clear(); side = to; view = to === 'work' ? 'work' : 'mine'; room = null; shown = ''; if (to === 'work') own = null; layLook(); draw(); scrollTo(0, 0); if (to === 'personal') loadOwn(); };
   say(''); // what was said on one side isn't shown on the other
   if (navigator.vibrate) navigator.vibrate(18);
-  if (calmPhone.matches || !next.animate) return turn();
-  paint(next, target); next.hidden = false; spark(x, y, 40, 260, target);
+  if (calm() || !next.animate) return turn();
+  paint(next, target); next.style.colorScheme = isDark(to) ? 'dark' : 'light'; next.hidden = false; spark(x, y, 40, 260, target);
   const far = Math.hypot(innerWidth, innerHeight), spread = next.animate([{clipPath: `circle(20px at ${x}px ${y}px)`}, {clipPath: `circle(${far}px at ${x}px ${y}px)`}], {duration: 560, easing: 'cubic-bezier(.3,.1,.2,1)'});
   spread.onfinish = () => { turn(); next.animate([{opacity: 1}, {opacity: 0}], {duration: 240}).onfinish = () => { next.hidden = true; }; };
 }
@@ -50,9 +50,9 @@ async function loadOwn() {
   if (!ownKey) return draw();
   const asked = ownKey;
   try {
-    const [who_, list, posts, friends] = await Promise.all([me('GET', '/me'), me('GET', '/list'), me('GET', '/posts'), me('GET', '/friends')]);
+    const [look_, who_, list, posts, friends] = await Promise.all([me('GET', '/look').catch(err => { if (err.status === 401) throw err; return null; }), me('GET', '/me'), me('GET', '/list'), me('GET', '/posts'), me('GET', '/friends')]);
     if (asked !== ownKey || side !== 'personal') return;
-    own = {me: who_, items: list.items, posts: posts.posts, friends: friends.friends, asking: friends.asking}; draw();
+    own = {me: who_, items: list.items, posts: posts.posts, friends: friends.friends, asking: friends.asking, look: Boolean(look_)}; if (look_ && !trying && JSON.stringify(look_.look) !== JSON.stringify(ownLook)) { ownLook = look_.look; relook(); } draw();
   } catch (err) {
     if (side === 'personal' && (asked === ownKey || err.status === 401)) say(err.status ? sentence(err.message) : 'No connection. This may be out of date.');
   }
@@ -98,7 +98,7 @@ function recovery(code, before = '') {
   sheet('Write this down', el('p', 'code', code), el('p', '', before + 'If you lose this phone, this code brings your Personal side back. It is shown only now. Without it or a second phone, nobody can bring it back, not even us.'), button('btn main', closeSheet, 'I wrote it down'));
 }
 function ownSheet() {
-  sheet(own ? own.me.name : 'Personal', button('btn', () => ownCode('/devices/code', 'On your other phone', 'Scan this with it, or hold the middle button there, choose "I have one already" and type the code. It works for ten minutes. Whoever has it can open your Personal side.'), 'Add my other phone'),
+  sheet(own ? own.me.name : 'Personal', own && own.look && button('btn', () => customise(false), 'Make it yours'), button('btn', () => ownCode('/devices/code', 'On your other phone', 'Scan this with it, or hold the middle button there, choose "I have one already" and type the code. It works for ten minutes. Whoever has it can open your Personal side.'), 'Add my other phone'),
     button('btn', () => askFor({title: 'Close it on this phone?', about: el('p', '', 'You need a code from another phone, or the one you wrote down, to open it here again.'), fields: [], action: 'Close it', send: () => me('POST', '/sign-out').catch(err => { if (err.status !== 401) throw err; }), after: () => { dropOwn(); shown = ''; draw(); }}), 'Sign out of Personal here'),
     button('btn', () => askFor({title: 'Delete everything?', about: el('p', '', 'Your list, your posts and your friends here are deleted for good. This can\'t be undone.'), fields: [], action: 'Delete it all', send: () => me('POST', '/leave'), after: () => { dropOwn(); shown = ''; draw(); say('Your Personal side is deleted.'); }}), 'Delete my Personal side'), button('btn main', closeSheet, 'Close'));
 }
@@ -113,7 +113,7 @@ async function ownCode(path, title, text) {
 // ---------------------------------------------------------------- the five pages
 
 // Friends as a network, and whoever shared something today is lit.
-const friendWeb = (list, label) => { const c = network(webOf(list, []), label, .5); c.classList.add('alone'); return c; };
+const friendWeb = (list, label) => { const c = picture(webOf(list, []), label, .5); c.classList.add('alone'); return c; };
 const friendHubs = d => { const today_ = new Set(d.posts.filter(isStatus).map(p => p.by.id)); return d.friends.map(p => ({name: who(p).split(' ')[0], lit: today_.has(p.id)})); };
 function mineView(d) {
   const done = d.items.filter(x => x.done).length, left = d.items.length - done, hubs = friendHubs(d), web = webOf(hubs, []), out = [];

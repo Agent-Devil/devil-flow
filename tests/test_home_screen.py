@@ -187,3 +187,37 @@ console.log(JSON.stringify([names(one, true), names(one, false), one.nodes.filte
 """
     out = subprocess.run(["node", "-e", code], capture_output=True, text=True, timeout=60)
     assert json.loads(out.stdout or "null") == [["Asha", "Shop floor"], ["Notices"], 3, ["Vizag"], ["Buyers", "Kaveri", "Notices"], True, True], out.stderr
+
+
+def _template(code: str):
+    out = subprocess.run(["node", "-e", (home_screen.WEB / "template.js").read_text(encoding="utf-8") + code], capture_output=True, text=True, timeout=60)
+    assert out.returncode == 0, out.stderr
+    return json.loads(out.stdout)
+
+
+def test_any_colour_gives_words_that_can_be_read():
+    """The ready-made colours and whatever someone picks: words, links, numbers on the buttons and white on a full button."""
+    bad = _template("""
+const picked = ['#000000', '#ffffff', '#ffff00', '#00ff00', '#0000ff', '#ff00ff', '#808080', '#010203', '#fefefe'];
+for (let i = 0; i < 1500; i++) picked.push(toHex([i * 97 % 256, i * 57 % 256, i * 31 % 256]));
+const bad = [];
+for (const c of [...Object.keys(COLOURS), ...picked]) for (const dark of [true, false]) {
+  const [a, b, ink, page, fill] = coloursOf(c, dark), words = mixed(page, ink, .76), least = Math.min(contrast(words, page), contrast(b, dark ? DARK_WORDS : WHITE), contrast(fill, WHITE), contrast(mixed(fill, b, WASHED), WHITE), contrast(dark ? mixed(a, ink, .45) : fill, page));
+  if (![a, b, ink, page, fill].flat().every(v => Number.isInteger(v) && v >= 0 && v < 256) || !(least >= 4.4) || contrast(a, page) < 3) bad.push([c, dark, least]);
+}
+console.log(JSON.stringify(bad));""")
+    assert bad == []
+
+
+def test_the_company_sets_the_template_and_each_person_their_own_view():
+    tabs, plain, own, closed, odd, personal, kept = _template("""
+const company = {style: 'signal', colour: 'emerald', tabs: ['news', 'chats', 'analytics', 'organisation'], own_colours: true}, mine = {style: 'core', colour: '#aabbcc', light: 'dark'};
+const pick = l => [l.style, l.colour, l.light];
+console.log(JSON.stringify([worn('work', company, mine).tabs, pick(worn('work', {}, {})), pick(worn('work', company, mine)), pick(worn('work', {...company, own_colours: false}, mine)),
+  worn('work', {style: 'x', light: 7, tabs: ['chats', 'chats', 'news', 'news'], hide: 'all', first: 'status'}, {motion: null}), [...pick(worn('personal', company, {})), worn('personal', company, {}).tabs],
+  differs(worn('work', company, mine), worn('work', company, {}))]));""")
+    assert tabs == ["news", "chats", "analytics", "organisation"] and plain == ["network", "ocean", "auto"]
+    assert own == ["core", "#aabbcc", "dark"] and closed == ["signal", "emerald", "dark"], "the company may keep style and colour to itself"
+    assert (odd["style"], odd["light"], odd["first"], odd["motion"], odd["hide"], len(set(odd["tabs"]))) == ("network", "auto", "work", "full", [], 4)
+    assert personal == ["network", "violet", "auto", ["talk", "status", "share", "friends"]], "nothing of the company reaches the Personal side"
+    assert kept == {"style": "core", "colour": "#aabbcc", "light": "dark"}, "what someone didn't choose keeps following the company"
