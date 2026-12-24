@@ -64,7 +64,8 @@ class DemoLogin:
         who = self._who(token)
         if who is None:
             return None
-        return Session(self._start().engine, User(TENANT, who, PEOPLE[who]))
+        # like a shared phone: many people use this key, and a sign-in code made here would open nothing
+        return Session(self._start().engine, User(TENANT, who, PEOPLE[who]), {"device_id": None, "shared": 1})
 
     def _start(self):
         from .demo import Demo

@@ -133,7 +133,7 @@ class Duties:
         other = (away.get(holder) or {}).get("stand_in")
         if (other and other not in away and self.engine.may_take(other)
                 and not self.store.one("SELECT 1 AS x FROM private_cases WHERE case_id = ?", (case_id,))):
-            self.hand_on(case_id, step_id, holder, other, f"{holder} is away")
+            self.hand_on(case_id, step_id, holder, other, f"{holder} is away" if away[holder]["ends_at"] else f"{holder} has left")
 
     def _send_again(self, case_id: str, step_id: str, to: str) -> None:
         from .screen import task_message

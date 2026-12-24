@@ -60,7 +60,13 @@ class Away:
 
     def now(self) -> dict[str, dict]:
         t = self.engine.clock.now()
-        return {r["user_id"]: r for r in self.list() if r["starts_at"] <= t}
+        return {r["user_id"]: r for r in self._gone() + self.list() if r["starts_at"] <= t}
+
+    def _gone(self) -> list[dict]:
+        """Whoever left the company is away for good, with whoever took over as their stand-in (leaving.py)."""
+        return self.store.all("SELECT f.user_id, s.successor AS stand_in, f.removed_at AS starts_at, NULL AS ends_at, NULL AS max_amount, "
+                              "s.set_by FROM former_users f LEFT JOIN successors s ON s.tenant = f.tenant AND s.user_id = f.user_id "
+                              "WHERE f.tenant = ?", (self.engine.tenant,))
 
     # ------------------------------------------------------------------ the rule
 

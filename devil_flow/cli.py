@@ -215,6 +215,13 @@ def cmd_user(args):
     if args.action == "add":
         token = users.add(args.tenant, args.user, args.role, args.days)
         print(f"{args.user} is {args.role} at {args.tenant}. Token (shown once, valid {args.days:g} days):\n{token}")
+    elif args.action == "code":
+        from .qr import in_terminal
+        from .signin import SignIn
+        code = SignIn(users.engine).code(args.tenant, args.user, "devil.ai")["code"]
+        if args.page:
+            print(in_terminal(f"{args.page}#{code}"))
+        print(f"Sign-in code for {args.user}, one device, ten minutes: {code}")
     elif args.action in ("open", "close"):
         if not args.flow:
             raise SystemExit("say which flow: --flow")
@@ -420,8 +427,9 @@ def main(argv=None):
     sp.add_argument("name", nargs="?")
     sp.add_argument("value", nargs="?", help="better left out: you are then asked for it, so it stays out of your shell history")
     sp.add_argument("--delete", action="store_true")
-    sp = add("user", cmd_user, "add, remove or list the people of a client, or open a flow to one of them")
-    sp.add_argument("action", choices=["add", "remove", "list", "open", "close"])
+    sp = add("user", cmd_user, "add, remove or list the people of a client, give one a sign-in code, or open a flow to one of them")
+    sp.add_argument("action", choices=["add", "remove", "list", "open", "close", "code"])
+    sp.add_argument("--page", help="for code: the address of the sign-in page, to show a QR code")
     sp.add_argument("--flow", help="for open and close: the flow whose cases the person may see")
     sp.add_argument("tenant")
     sp.add_argument("user", nargs="?")

@@ -8,7 +8,7 @@
 | viewer   | client staff, auditors       | look at cases, approvals and the record                          |
 | member   | client staff                 | also start cases and finish the tasks given to them              |
 | manager  | client team leads            | also approve what was sent to them, finish anyone's task, fix    |
-|          |                              | stuck steps, cancel, correct wrong answers                       |
+|          |                              | stuck steps, cancel, correct wrong answers, let new staff in     |
 | owner    | the client's owner           | also set passwords and keys, add or remove people, see savings,  |
 |          |                              | pick which problem to fix                                        |
 | engineer | Devil.ai's engineer          | build flows and settings, start and fix cases, follow the        |
@@ -21,12 +21,11 @@ A session belongs to one client and uses an engine locked to that client. The na
 always the logged-in person, never one they typed. For someone to approve, their user id must be the approver
 id used in the flow (config.people).
 
-This is the engine's side only. There is no login page, password or one-time code yet: whatever checks who the
-person is (the interface, later) then gives them a token from here.
+Staff don't get a token by hand: they sign a phone in with a code (signin.py), and each device has a token of its own.
+The token from add() is for our own tools and for the first owner.
 """
 from __future__ import annotations
 
-import hashlib
 import re
 import secrets as random_secrets
 from dataclasses import dataclass
@@ -35,9 +34,11 @@ from .answers import News
 from .away import Away
 from .duties import Duties
 from .errors import AccessDenied
+from .leaving import Leaving
 from .questions import Questions
 from .security import client_file, sign
-from .sight import ASKER, Sight, plain
+from .sight import ASKER, Sight, person, plain
+from .signin import STAFF, SignIn, hashed, words
 from .store import check_tenant
 
 _LOOK = {"look"}
@@ -45,8 +46,8 @@ _DO = _LOOK | {"start", "finish_task"}
 ROLES: dict[str, set[str]] = {
     "viewer": _LOOK,
     "member": _DO,
-    "manager": _DO | {"approve", "fix"},
-    "owner": _DO | {"approve", "fix", "secrets", "people", "savings", "pick"},
+    "manager": _DO | {"approve", "fix", "welcome"},
+    "owner": _DO | {"approve", "fix", "secrets", "people", "welcome", "savings", "pick"},
     "engineer": _DO | {"fix", "secrets", "build", "savings", "interviews"},
 }
 _USER_RE = re.compile(r"[a-z][a-z0-9_.-]{0,62}")
@@ -59,10 +60,6 @@ class User:
     role: str
 
 
-def _hash(token: str) -> str:
-    return hashlib.sha256(token.encode()).hexdigest()
-
-
 class Users:
     def __init__(self, engine):
         engine._all_clients_only("managing people")
@@ -70,7 +67,7 @@ class Users:
         self.store = engine.store
 
     def add(self, tenant: str, user_id: str, role: str, valid_days: float = 30) -> str:
-        """Add a person, or give an existing one a new role and token (their old token stops working).
+        """Add a person, or give an existing one a new role and token (their old token and their devices stop working).
         The id of someone who was removed is never given out again: the record and their requests keep that name."""
         check_tenant(tenant)
         if role not in ROLES:
@@ -82,13 +79,21 @@ class Users:
         with self.store.tx():
             if self.store.one("SELECT 1 AS x FROM former_users WHERE tenant = ? AND user_id = ?", (tenant, user_id)):
                 raise ValueError(f"'{user_id}' belonged to someone who was removed; choose another id")
+            SignIn(self.engine).sign_out(tenant, user_id)
             self.store.run("DELETE FROM users WHERE tenant = ? AND user_id = ?", (tenant, user_id))
             self.store.run("INSERT INTO users (tenant, user_id, role, token_hash, created_at, expires_at) VALUES (?, ?, ?, ?, ?, ?)",
-                           (tenant, user_id, role, _hash(token), now, now + valid_days * 86400))
+                           (tenant, user_id, role, hashed(token), now, now + valid_days * 86400))
         return token
+
+    def change_role(self, tenant: str, user_id: str, role: str) -> bool:
+        """Their devices stay signed in, with the new role from the next tap."""
+        if role not in ROLES:
+            raise ValueError(f"role must be one of {', '.join(ROLES)}")
+        return self.store.run("UPDATE users SET role = ? WHERE tenant = ? AND user_id = ?", (role, tenant, user_id)) > 0
 
     def remove(self, tenant: str, user_id: str) -> bool:
         with self.store.tx():
+            SignIn(self.engine).sign_out(tenant, user_id)
             self.store.run("DELETE FROM flow_openings WHERE tenant = ? AND user_id = ?", (tenant, user_id))
             self.store.run("DELETE FROM away WHERE tenant = ? AND user_id = ?", (tenant, user_id))
             self.store.run("UPDATE away SET stand_in = NULL WHERE tenant = ? AND stand_in = ?", (tenant, user_id))
@@ -120,17 +125,19 @@ class Users:
         """A session for a valid token, else None. The role is read fresh each time, so removals act at once."""
         if not token or not token.startswith("dfu_"):
             return None
-        row = self.store.one("SELECT tenant, user_id, role, expires_at FROM users WHERE token_hash = ?", (_hash(token),))
-        if row is None or row["expires_at"] < self.engine.clock.now():
-            return None
-        return Session(self.engine, User(row["tenant"], row["user_id"], row["role"]))
+        row = self.store.one("SELECT tenant, user_id, role, expires_at FROM users WHERE token_hash = ?", (hashed(token),))
+        if row is not None and row["expires_at"] >= self.engine.clock.now():
+            return Session(self.engine, User(row["tenant"], row["user_id"], row["role"]))
+        device = SignIn(self.engine).device(token)
+        return device and Session(self.engine, User(device["tenant"], device["user_id"], device["role"]), device)
 
 
 class Session:
     """Everything one logged-in person can do. Each method checks the role first."""
 
-    def __init__(self, engine, user: User):
+    def __init__(self, engine, user: User, device: dict | None = None):
         self.user = user
+        self._device = device  # what they signed in with, or None for an access key
         self._all = engine
         self._engine = engine.for_tenant(user.tenant)
         self._sight = Sight(self._engine, user)
@@ -265,17 +272,7 @@ class Session:
         self._can_take(to)
         if to == self.user.user_id:
             raise ValueError("choose someone else")
-        moved = kept = 0
-        for case in self._sight.cases("waiting", limit=1000, parts=("does",), oldest_first=True):
-            steps = [t["step_id"] for t in self._engine.tasks(case["case_id"]) if t["status"] == "waiting"
-                     and self._engine.assignee(case["case_id"], t["step_id"]) == self.user.user_id]
-            if self._sight.private(case["case_id"]):
-                kept += len(steps)
-                continue
-            for step in steps:
-                Duties(self._engine).hand_on(case["case_id"], step, self.user.user_id, to)
-                moved += 1
-        return {"moved": moved, "kept_private": kept}
+        return Leaving(self._engine).hand_over(self.user.user_id, to, self.user.user_id)
 
     # being away
     def away(self) -> list[dict]:
@@ -367,9 +364,89 @@ class Session:
         self._need("secrets")
         return self._engine.secrets.names(self.user.tenant)
 
+    # signing in
+    def me(self) -> dict:
+        p = self._signin.profile(self.user.tenant, self.user.user_id)
+        return {"tenant": self.user.tenant, "user_id": self.user.user_id, "role": self.user.role, **p}
+
+    @property
+    def _signin(self) -> SignIn:
+        return SignIn(self._all)
+
+    def sign_in_code(self, user_id: str | None = None) -> dict:
+        """A code for one more device: this person's own, or anyone's if the owner asks."""
+        who = user_id or self.user.user_id
+        if self._device and self._device["shared"]:
+            raise AccessDenied("a shared phone can't sign in other devices")
+        if who != self.user.user_id:
+            self._not_an_engineer(who)
+        return self._signin.code(self.user.tenant, who, self.user.user_id)
+
+    def devices(self) -> list[dict]:
+        """Where this person is signed in, and who let each device in."""
+        return [{**d, "let_in_by": person(d["let_in_by"]), "this": bool(self._device) and d["id"] == self._device["device_id"]}
+                for d in self._signin.devices(self.user.tenant, self.user.user_id)]
+
+    def sign_out(self, device_id: str | None = None) -> bool:
+        """This device, or another one of this person's."""
+        device_id = device_id or (self._device or {}).get("device_id")
+        if not isinstance(device_id, str):
+            raise ValueError("this is an access key, not a device")
+        return self._signin.sign_out(self.user.tenant, self.user.user_id, device_id) > 0
+
+    # joining
+    def join_code(self) -> dict:
+        """A new code for the wall. The old one stops, and so do the requests that came in with it."""
+        self._need("people")
+        return self._signin.code(self.user.tenant, None, self.user.user_id)
+
+    def stop_joining(self) -> bool:
+        self._need("people")
+        return self._signin.stop_codes(self.user.tenant, None)
+
+    def joining(self) -> list[dict]:
+        self._need("welcome")
+        return self._signin.joining(self.user.tenant)
+
+    def let_in(self, join_id: str, number, role: str = "member", title: str | None = None) -> dict:
+        """Someone who may approve can be made only by the owner: otherwise one person could be both who asks and who says yes."""
+        self._need("welcome")
+        if role not in STAFF:
+            self._need("people")
+            if role not in ROLES or role == "engineer":
+                raise AccessDenied("only Devil.ai can add an engineer" if role == "engineer" else "there is no such role")
+        return self._signin.let_in(self.user.tenant, join_id, number, role, title, self.user.user_id,
+                                   lambda user_id, r: Users(self._all).add(self.user.tenant, user_id, r, valid_days=0))
+
+    def refuse_join(self, join_id: str) -> None:
+        self._need("welcome")
+        self._signin.refuse(self.user.tenant, join_id, self.user.user_id)
+
+    # people
     def people(self) -> list[dict]:
         self._need("people")
         return Users(self._all).list(self.user.tenant)
+
+    def colleagues(self) -> list[dict]:
+        """Everyone who can be given a task, for a list to choose from."""
+        self._need("finish_task")
+        away = Away(self._engine).now()
+        return [person(p["user_id"], away) for p in Users(self._all).list(self.user.tenant) if self._engine.may_take(p["user_id"])]
+
+    def people_log(self) -> list[dict]:
+        """Who let whom in, new devices, changed roles, who left. The newest first."""
+        self._need("people")
+        return [{**r, "by": person(r["by"]), "who": person(r["who"])} for r in self._signin.logged(self.user.tenant)]
+
+    def _not_an_engineer(self, user_id) -> dict:
+        """The person with this id, for something the owner does to someone."""
+        self._need("people")
+        found = next((p for p in self.people() if p["user_id"] == user_id), None)
+        if found is None:
+            raise ValueError(f"there is no person '{user_id}'")
+        if found["role"] == "engineer":
+            raise AccessDenied("only Devil.ai can change an engineer")
+        return found
 
     def add_person(self, user_id: str, role: str) -> str:
         self._need("people")
@@ -377,15 +454,89 @@ class Session:
             raise AccessDenied("only Devil.ai can add an engineer")
         if user_id == self.user.user_id:
             raise AccessDenied("you cannot change your own role")
-        if any(p["user_id"] == user_id and p["role"] == "engineer" for p in self.people()):
-            raise AccessDenied("only Devil.ai can change an engineer")
-        return Users(self._all).add(self.user.tenant, user_id, role)
+        if any(p["user_id"] == user_id for p in self.people()):
+            self._not_an_engineer(user_id)
+        token = Users(self._all).add(self.user.tenant, user_id, role)
+        self._signin.log(self.user.tenant, self.user.user_id, "added", user_id, role)
+        return token
 
-    def remove_person(self, user_id: str) -> bool:
+    def add_named(self, name: str, role: str, title: str | None = None) -> dict:
+        """Add someone by name. They get in with a sign-in code."""
+        self._need("people")
+        name, title = words(name, "the name", 60), words(title, "the job title", 80, needed=False)
+        with self._all.store.tx():
+            user_id = self._signin.free_id(self.user.tenant, name)
+            self.add_person(user_id, role)
+            self._signin.sign_out(self.user.tenant, user_id)
+            self._signin.call(self.user.tenant, user_id, name, title)
+        return {"user_id": user_id}
+
+    def name_person(self, user_id: str, name: str, title: str | None = None) -> None:
+        """Only the owner gives names, so nobody can call themselves the boss."""
+        if user_id != self.user.user_id:
+            self._not_an_engineer(user_id)
+        self._need("people")
+        self._signin.call(self.user.tenant, user_id, name, title)
+
+    def change_role(self, user_id: str, role: str) -> None:
+        if role == "engineer":
+            raise AccessDenied("only Devil.ai can add an engineer")
+        if user_id == self.user.user_id:
+            raise AccessDenied("you cannot change your own role")
+        self._not_an_engineer(user_id)
+        with self._all.store.tx():
+            Users(self._all).change_role(self.user.tenant, user_id, role)
+            self._signin.log(self.user.tenant, self.user.user_id, "role", user_id, role)
+
+    def sign_out_person(self, user_id: str) -> int:
+        """A lost phone: every device of this person is signed out."""
+        self._not_an_engineer(user_id)
+        with self._all.store.tx():
+            n = self._signin.sign_out(self.user.tenant, user_id)
+            self._signin.log(self.user.tenant, self.user.user_id, "signed_out", user_id)
+        return n
+
+    # leaving
+    def _successor(self, role: str, to: str) -> None:
+        self._can_take(to)
+        roles = {p["user_id"]: p["role"] for p in self.people()}
+        if "approve" in ROLES[role] and "approve" not in ROLES[roles[to]]:
+            raise ValueError(f"'{to}' can't say yes or no here, so they can't take over this work")
+
+    def remove_person(self, user_id: str, to: str | None = None) -> bool:
+        """Out at once, on every device. `to` gets what waited for them and what the flows would still send to them."""
         self._need("people")
         if user_id == self.user.user_id:
             raise AccessDenied("you cannot remove yourself")
-        return Users(self._all).remove(self.user.tenant, user_id)
+        role = next((p["role"] for p in self.people() if p["user_id"] == user_id), None)
+        if role is None:
+            return False
+        if to is not None:
+            if to == user_id:
+                raise ValueError("choose someone else to take over")
+            self._successor(role, to)
+        with self._all.store.tx():
+            Users(self._all).remove(self.user.tenant, user_id)
+            self._signin.log(self.user.tenant, self.user.user_id, "left", user_id, to)
+            self._signin.left(self.user.tenant, user_id, role, to, self.user.user_id)
+        if to is not None:
+            Leaving(self._engine).pass_on(user_id, to, self.user.user_id)
+        return True
+
+    def take_over(self, user_id: str, to: str) -> dict:
+        """Say later who takes over from someone who has left."""
+        self._need("people")
+        role = self._signin.role_before(self.user.tenant, user_id)
+        if role is None:
+            raise ValueError(f"'{user_id}' has not left")
+        self._successor(role, to)
+        self._signin.left(self.user.tenant, user_id, role, to, self.user.user_id)
+        return Leaving(self._engine).pass_on(user_id, to, self.user.user_id)
+
+    def left_behind(self) -> list[dict]:
+        """What still waits for someone who has left."""
+        self._need("people")
+        return [{**w, "who": person(w["who"]), "title": self._sight.title(w["case_id"])} for w in Leaving(self._engine).left_behind()]
 
     def openings(self) -> list[dict]:
         self._need("people")
