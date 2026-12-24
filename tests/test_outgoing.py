@@ -111,7 +111,7 @@ def test_that_is_checked_on_a_real_redirect_through_a_name(sites, monkeypatch):
     a.reply = (302, {"Location": b.url.replace("127.0.0.1", "localhost") + "/admin"}, b"")
     real, seen = outgoing._Trail.check, []
 
-    def check(self, sock):
+    def check(self, sock, proxy=False):
         seen.append(1)
         if len(seen) == 1:
             self.began_outside = True
@@ -239,3 +239,41 @@ def test_an_answer_that_breaks_off_or_drips(sites, monkeypatch):
 def test_a_host_that_nobody_can_look_up_is_refused_with_a_sentence(url):
     with pytest.raises(outgoing.NotAllowed, match="name of the site"):
         outgoing.usable(url)
+
+
+@pytest.fixture
+def forwarding(monkeypatch):
+    """A proxy that answers for everybody else, on a private address like every company's."""
+    class H(BaseHTTPRequestHandler):
+        def do_GET(self):
+            self.send_response(200)
+            self.end_headers()
+            self.wfile.write(self.path.encode())
+
+        def do_CONNECT(self):
+            self.send_response(502)
+            self.end_headers()
+
+        def log_message(self, *a):
+            pass
+    httpd = HTTPServer(("127.0.0.1", 0), H)
+    threading.Thread(target=httpd.serve_forever, daemon=True).start()
+    for name in ("http_proxy", "https_proxy", "HTTP_PROXY", "HTTPS_PROXY", "no_proxy", "NO_PROXY", "all_proxy", "ALL_PROXY"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("http_proxy", f"127.0.0.1:{httpd.server_port}")
+    yield httpd
+    httpd.shutdown()
+
+
+@pytest.mark.parametrize("on", ["public", "env"])
+def test_a_proxy_does_not_open_the_private_addresses(forwarding, monkeypatch, on):
+    if on == "env":
+        monkeypatch.setenv("DEVIL_FLOW_ONLY_PUBLIC", "on")
+    # over the proxy: it decides itself where it may go
+    assert outgoing.fetch("GET", "http://shop.in/a.jpg", {}, None, 5, public=on == "public")[2] == b"http://shop.in/a.jpg"
+    # no_proxy lets this one go direct, so we look
+    inside = HTTPServer(("127.0.0.1", 0), BaseHTTPRequestHandler)
+    monkeypatch.setenv("no_proxy", "localhost,127.0.0.1")
+    with pytest.raises(outgoing.NotAllowed, match="private network"):
+        outgoing.fetch("GET", f"http://127.0.0.1:{inside.server_port}/", {}, None, 5, public=on == "public")
+    inside.server_close()

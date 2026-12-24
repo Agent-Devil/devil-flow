@@ -63,8 +63,8 @@ These need a person's token:
   GET  /devices  POST /sign-out            {device?}  this person's own devices
   POST /join-code  POST /join-code/stop    {page?}  the code for the wall
   POST /jobs/read                          {words}, {room_id, n} or {sound} -> drafts: who, what, until when (jobs.py); starts nothing
-  POST /jobs                               {who, what, due_at?, send_id} -> {case_id}; the colleague does it, the asker checks it
-  GET|POST /repeats                        jobs that come back: {who, what, often, minute?, send_id}; /repeats/{id}/stop (repeats.py)
+  POST /jobs                               {who, what, due_at?, points?, photo?, send_id} -> {case_id}; the colleague does it, the asker checks it
+  GET|POST /repeats                        jobs that come back: {who, what, often, minute?, points?, photo?, send_id}; /repeats/{id}/stop (repeats.py)
   POST /rooms/{id}/catch-up                what matters in the messages one hasn't read, each with its message (catch_up.py)
   GET  /listener                           whether jobs and the AI are there; POST /listener {on}, owner only (listening.py)
   GET  /joining                            who asks to join; POST /joining/{id}/let-in {number, role?, title?} | refuse
@@ -469,7 +469,7 @@ def _person_route(s: Session, method: str, path: str, q: dict, body: dict) -> tu
     m = re.fullmatch(r"/approvals/(apr_[0-9a-f]+)/decide", path)
     if m and method == "POST":
         return 200, s.decide(m.group(1), body["decision"], body.get("note"), body.get("lock"), body.get("seen"))
-    m = re.fullmatch(r"/cases/(case_[0-9a-f]+)(?:/(card|journal|audit|cancel)|/steps/([a-z][a-z0-9_]*)/(resolve|finish|new-date|cannot|hand-on))?", path)
+    m = re.fullmatch(r"/cases/(case_[0-9a-f]+)(?:/(card|journal|audit|cancel)|/steps/([a-z][a-z0-9_]*)/(resolve|finish|tick|no-photo|new-date|cannot|hand-on))?", path)
     if m:
         cid, what, step, act = m.groups()
         if method == "GET" and not step:
@@ -489,6 +489,12 @@ def _person_route(s: Session, method: str, path: str, q: dict, body: dict) -> tu
             return 200, {"ok": True}
         if method == "POST" and act == "finish":
             s.finish_task(cid, step, body.get("output") or {})
+            return 200, {"ok": True}
+        if method == "POST" and act == "tick":
+            s.tick(cid, step, body.get("n"), body.get("done"))
+            return 200, {"ok": True}
+        if method == "POST" and act == "no-photo":
+            s.no_photo(cid, step)
             return 200, {"ok": True}
         if method == "POST" and act == "new-date":
             s.new_date(cid, step, body.get("day"), _words(body, "reason"))

@@ -50,7 +50,7 @@ from .questions import Questions
 from .rooms import Rooms, Servers
 from .rooms import forget_person as forget_rooms
 from .security import client_file, sign
-from . import together
+from . import points, together
 from .sight import ASKER, Sight, person, plain
 from .signin import STAFF, SignIn, hashed, words
 from .store import check_tenant
@@ -211,7 +211,10 @@ class Session:
 
     def card(self, case_id: str) -> dict:
         self._need("look")
-        return self._sight.card(case_id)
+        card = self._sight.card(case_id)
+        if card["sees"] == "full" or card["sees"] == "own" and self._sight.parts(case_id) & set(ASKER):
+            card["proof"] = points.under_way(self._engine, case_id)  # what is ticked so far, for whoever asked
+        return card
 
     def case(self, case_id: str) -> dict:
         self._need("look")
@@ -292,11 +295,30 @@ class Session:
             client_file(self.user.tenant, trigger["path"], required=True)
         return self._engine.start_case(flow_id, trigger, config=config, actor=self.user.user_id)
 
-    def finish_task(self, case_id: str, step_id: str, output: dict) -> None:
+    def _own_task(self, case_id: str, step_id: str) -> None:
         self._need("finish_task")
         level = self._level(case_id)
         if self._engine.assignee(case_id, step_id) != self.user.user_id and not (self.can("fix") and level == "full"):
             raise AccessDenied("this task was given to someone else")
+
+    def tick(self, case_id: str, step_id: str, n: int, done: bool) -> None:
+        """Tick a point of a task, or take the tick away (points.py)."""
+        self._own_task(case_id, step_id)
+        points.tick(self._engine, case_id, step_id, n, done, self.user.user_id)
+
+    def no_photo(self, case_id: str, step_id: str) -> None:
+        """Let a task be finished without the photo it asks for (points.py)."""
+        self._need("finish_task")
+        level, me = self._level(case_id), self.user.user_id
+        asked, holds = bool(self._sight.parts(case_id) & set(ASKER)), self._engine.assignee(case_id, step_id) == me
+        if not (asked or (self.can("fix") and level == "full")):
+            raise AccessDenied("only whoever asked for this can let it go without a photo")
+        if holds and self.user.role != "owner":
+            raise AccessDenied("someone else has to say that no photo is needed")
+        points.no_photo(self._engine, case_id, step_id, me)
+
+    def finish_task(self, case_id: str, step_id: str, output: dict) -> None:
+        self._own_task(case_id, step_id)
         self._engine.complete_human(case_id, step_id, output, actor=self.user.user_id)
 
     def new_date(self, case_id: str, step_id: str, day: str, reason: str | None = None) -> None:

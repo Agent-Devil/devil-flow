@@ -116,6 +116,7 @@ CLIENT_TABLES = {
     "stories": "SELECT",  # the same for every client, under SHARED, so a client's own role finds none (stories.py)
     "story_topics": "SELECT",
     "repeats": "SELECT, INSERT, UPDATE",
+    "repeat_points": "SELECT, INSERT",
     "listener": "SELECT",  # the owner's switch for the AI and what it was used today (listening.py)
     "looks": "SELECT",  # only Looks (looks.py) changes these two: the company's is the owner's
     "logos": "SELECT",
@@ -792,6 +793,13 @@ CREATE TABLE IF NOT EXISTS repeats (
     made_at   DOUBLE PRECISION NOT NULL,
     PRIMARY KEY (tenant, repeat_id),
     UNIQUE (tenant, by_user, send_id)
+);
+CREATE TABLE IF NOT EXISTS repeat_points (
+    tenant    TEXT NOT NULL,
+    repeat_id TEXT NOT NULL,
+    points    TEXT NOT NULL,
+    photo     INTEGER NOT NULL,
+    PRIMARY KEY (tenant, repeat_id)
 );
 CREATE TABLE IF NOT EXISTS listener (
     tenant TEXT NOT NULL PRIMARY KEY,
