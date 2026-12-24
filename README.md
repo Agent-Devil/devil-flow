@@ -64,7 +64,8 @@ The owner or a manager sets one up under Organisation, "Shared phones"; the page
 
 **The start page:** open `/home` with the same key. It shows one thing at a time: what waits for you, forms to ask for
 something (leave, money), which answers came back since you last looked, and what came of what you asked for ([devil_flow/home_screen.py](devil_flow/home_screen.py)).
-"Give someone a job" takes a sentence, shows what was understood and hands it out only after a press. A room with several new
+"Give someone a job" takes a sentence, shows what was understood and hands it out only after a press. A job can carry points to tick and ask for a photo;
+"Done" counts when both are there. A room with several new
 messages offers "Catch me up".
 The owner and the leads also see the Day Sheet there. Organisation is where people come in, sign out a lost phone, say that
 they are away and set up their phone's lock. Chats, Analytics and News are in the bottom bar but not built yet. Its typeface is Anek (Ek Type, SIL Open

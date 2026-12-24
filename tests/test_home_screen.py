@@ -289,3 +289,17 @@ def test_a_turn_on_a_shared_phone_ends_by_itself_and_leaves_nothing_behind():
     assert quiet == [0, 0], "nothing is asked for in quiet minutes, so the server's clock runs out too"
     assert warned == [1, 1, True], "a touch keeps the turn, here and on the server"
     assert over == [3, "Closed, because nobody touched the phone.", "", False, [["/sign-out", "Bearer T"]], [["place", "P"]]]
+
+
+@pytest.mark.skipif(not shutil.which("node"), reason="needs node")
+def test_a_job_says_what_is_missing_and_a_late_answer_undoes_no_tick():
+    said, asks, kept = _web("proof", "", """
+const p = (done, photo, photos = [], without = null) => ({points: done.map((d, i) => ({n: i + 1, done: d})), photo, photos, without});
+const said = [null, p([true, false, false], true), p([true, false], false), p([true], true), p([true], true, ['org_1']), p([], true, [], {id: 'imran'}), p([true], false)].map(missing);
+const card = () => ({stuck: [{case_id: 'c', step: 'do', proof: p([false, false], false)}, {case_id: 'd', step: 'do'}]}), late = card(), later = card();
+ticks.set('/cases/c/steps/do/2', {at: 100, now: {done: true}});
+keepTicks(late, 90); keepTicks(later, 110);
+console.log(JSON.stringify([said, [{points: ['a']}, {points: ['a', 'b'], photo: true}, {points: [], photo: true}, {}].map(asksFor), [late, later].map(d => d.stuck[0].proof.points.map(x => x.done))]));""")
+    assert said == ["", "First tick what is done. 2 points are left.", "First tick what is done. 1 point is left.", "Add a photo first.", "", "", ""]
+    assert asks == ["1 point to tick", "2 points to tick and a photo", "a photo", ""]
+    assert kept == [[False, True], [False, False]], "only an answer asked for before the tick is out of date"
