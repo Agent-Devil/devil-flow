@@ -131,6 +131,13 @@ def person_route(s: Session, method: str, path: str, q: dict, body: dict) -> tup
         return (201 if created else 200), {"case_id": cid, "created": created}
     if route == ("GET", "/approvals"):
         return 200, {"approvals": s.approvals(q.get("case"), q.get("status"))}
+    if route == ("GET", "/news"):
+        return 200, {"news": s.news(q.get("unseen") == "1")}
+    if route == ("POST", "/news/seen"):
+        ids = body.get("ids")
+        if not isinstance(ids, list) or not all(isinstance(i, str) for i in ids) or len(ids) > 200:
+            raise ValueError("ids must be a list of at most 200 news ids")
+        return 200, {"seen": s.news_seen(ids)}
     if route == ("GET", "/flows/open"):
         return 200, {"open": s.openings()}
     if route == ("POST", "/flows/open"):

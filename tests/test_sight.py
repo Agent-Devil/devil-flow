@@ -169,6 +169,22 @@ def test_a_form_says_who_decides_unless_it_depends(engine):
         assert (ids(got) if got else got) == want, steps
 
 
+def test_a_form_can_say_who_decides_when_only_the_asker_and_the_settings_matter():
+    from devil_flow.flow import parse_flow
+    from devil_flow.intake import who_decides
+
+    def decides(approver, asker="asha"):
+        doc = {"flow": "f", "steps": {"g": {"type": "approval.gate", "params": {
+            "message": "?", "maker": "=trigger.by", "policy": {"bands": [{"up_to": None, "approvers": [approver]}]}}}}}
+        got = who_decides(parse_flow(doc), asker, {"lead": "ravi", "owner": "boss"}, "by")
+        return ids(got) if got else got
+    lead = "=if(trigger.by == config.lead, config.owner, config.lead)"
+    assert decides(lead) == ["ravi"] and decides(lead, "ravi") == ["boss"]
+    for depends in ("=trigger.team_lead", "=if(trigger.city == 'Pune', config.owner, config.lead)", "=get(trigger, 'x', config.lead)",
+                    "=earlier.answer", "=config.nobody"):
+        assert decides(depends) is None, depends
+
+
 def test_an_opened_flow_shows_all_its_cases_until_it_is_closed(team, engine):
     users, s = team
     cid = ask(engine, s["imran"], "leave")
