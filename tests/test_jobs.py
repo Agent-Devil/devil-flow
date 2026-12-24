@@ -406,6 +406,11 @@ def test_over_http(engine, shop, place):  # noqa: F811
     ("by 5", None, True), ("by 10 tomorrow", None, True), ("by Christmas", None, True), ("next week", None, True), ("asap", None, True), ("on the weekend", None, True),
     ("before the fair on Friday", None, True), ("in 2 days or Friday", None, True), ("by 31-02-2027", None, True), ("before today", None, True), ("send this month's report", None, True),
     ("in 2 days", "25 23:59", False), ("in two days by 5 pm", "25 17:00", False), ("2 din mein", "25 23:59", False), ("within 3 hours", "23 14:00", False),
+    ("two days before Friday", None, True), ("a week before 28 Dec", None, True), ("friday se 2 din pehle", None, True), ("2 hours before the meeting", None, True),
+    ("the day before Friday", "24 23:59", False), ("by March", None, True), ("by January", None, True), ("until March", None, True), ("by may", None, True),
+    ("by midnight", None, True), ("by the 32nd", None, True), ("25 December 2025", None, True), ("Dec 25, 2025", None, True), ("25 December 2026", "25 23:59", False),
+    ("Saturday 25 December", None, True), ("Friday 25 December", "25 23:59", False), ("send Monday's list by Friday", None, True), ("by 22 December", None, True),
+    ("by 5 August", None, True), ("clean the 3rd floor", None, False), ("clean the 3rd floor by Friday", "25 23:59", False), ("by the 28th", "28 23:59", False), ("ask if we may enter", None, False),
     ("end of the month", "31 23:59", False), ("EOD", "23 23:59", False), ("25-12-2026", "25 23:59", False), ("2026-12-25", "25 23:59", False),
     ("before Friday", "24 23:59", False), ("friday se pehle", "24 23:59", False), ("before Friday 5 pm", "25 17:00", False), ("send the weekly report", None, False)])
 def test_a_word_for_time_is_never_lost_without_a_word(words, due, unclear):
@@ -434,9 +439,11 @@ def test_a_question_is_no_job_unless_it_asks_for_work(shop):
 
 
 def test_more_ways_to_say_money():
-    for words in ("GPay Lotus 5k", "NEFT 1,20,000 to Lotus", "Order 200 boxes for ₹40,000", "Pay Lotus", "Ravi, pay Lotus", "Give the driver 500"):
+    for words in ("GPay Lotus 5k", "NEFT 1,20,000 to Lotus", "Order 200 boxes for ₹40,000", "Pay Lotus", "Ravi, pay Lotus", "Give the driver 500", "send money to Ravi", "release the payment to Lotus",
+                  "clear the dues of the vendor", "settle the bill with Lotus", "refund the customer", "recharge the phone for 299"):
         assert about_money(words), words
-    for words in ("Order 200 boxes", "Remind the customer to pay", "Fix the paytm QR", "Pay attention to the door", "Send the list of 1200 to Lotus", "Get ready for 2026"):
+    for words in ("Order 200 boxes", "Remind the customer to pay", "Fix the paytm QR", "Pay attention to the door", "Send the list of 1200 to Lotus", "Get ready for 2026",
+                  "Send the payment reminder", "Send the cash box to Meena", "Send the salary slips", "Send the bill to Lotus", "Clear the table", "Recharge the battery", "Refund policy goes on the wall"):
         assert not about_money(words), words
 
 

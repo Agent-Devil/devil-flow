@@ -36,12 +36,21 @@ _LIMITED = re.compile(rf"\b(?:until|till|up ?to)\b(?!\s*{_CLOCK})|\b(?:starting|
 _EVERY_NTH = re.compile(r"\b(?:every|each)\s+\d{1,2}(?:st|nd|rd|th)\b", re.I)
 
 
+# it comes back, but on no day that we know: "twice a week", "Mondays"
+_SOMEHOW = re.compile(r"\b(?:once|twice|thrice|times)\s+(?:in\s+)?(?:a|an|every|each|per)\s+(?:day|week|month|year|quarter)\b|\bper\s+(?:day|week|month|year)\b|"
+                      r"\b(?:mon|tues|wednes|thurs|fri|satur|sun|week)days\b", re.I)
+
+
+def weekdays_in(words: str) -> set[int]:
+    return {i for i, name in enumerate(_NAMES) if re.search(rf"\b(?:{name})\b", words, re.I)}
+
+
 def how_often(words: str) -> tuple[dict | None, bool]:
     """(the rule, is it unclear)."""
     comes_back = bool(_AGAIN.search(words) or _DAILY.search(words) or _PLURAL.search(words) or _WEEKDAYS.search(words) or _LAST.search(words)
                       or _EVERY_NTH.search(words))
     if not comes_back:
-        return None, False
+        return None, bool(_SOMEHOW.search(words))
     found = []
     m = _DAYS.search(words) or _PLURAL.search(words)
     if m:
@@ -55,12 +64,12 @@ def how_often(words: str) -> tuple[dict | None, bool]:
         found.append({"month": int(m[1] or m[2])})
     if _LAST.search(words):
         found.append({"month": 31})
-    named = {i for i, name in enumerate(_NAMES) if re.search(rf"\b(?:{name})\b", words, re.I)}
+    named = weekdays_in(words)
     more = named - set(found[0].get("week", [])) if len(found) == 1 else set()  # "every Monday morning and Thursday evening"
-    if len(found) == 1 and not (more or _SOME.search(words) or _LIMITED.search(words) or _EVERY_NTH.search(words)):
+    if len(found) == 1 and not (more or _SOME.search(words) or _LIMITED.search(words) or _EVERY_NTH.search(words) or re.search(r"\b(?:once|twice|thrice|times)\s+(?:a|an|per)\b", words, re.I)):
         return found[0], False
     # "every" may be about the things and not the days: "check every shelf". With nothing about time next to it, it is once
-    about_time = found or _EVERY_NTH.search(words) or re.search(rf"{_EVERY}(?:\w+\s+)?(?:day|week|month|year|hour|quarter|hafte|mahine|{_ANY})s?\b|"
+    about_time = found or _SOMEHOW.search(words) or _EVERY_NTH.search(words) or re.search(rf"{_EVERY}(?:\w+\s+)?(?:day|week|month|year|hour|quarter|hafte|mahine|{_ANY})s?\b|"
                                     r"\b(?:weekly|monthly|yearly|quarterly|fortnightly|alternate|hourly|regularly)\b", words, re.I)
     return None, bool(about_time)
 

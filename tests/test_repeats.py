@@ -23,6 +23,7 @@ ALL = {"week": [0, 1, 2, 3, 4, 5, 6]}
     ("every two weeks", None, True), ("every other Monday", None, True), ("every day except Sunday", None, True), ("weekly", None, True), ("every month", None, True),
     ("every Monday or Tuesday", None, True), ("every Monday until March", None, True), ("every 1st and 15th", None, True),
     ("on the 1st and 15th of every month", None, True), ("every Monday morning and Thursday evening", None, True), ("every Monday for 3 weeks", None, True),
+    ("twice a week", None, True), ("Mondays", None, True), ("3 times a day", None, True), ("once every month", None, True),
     ("every Monday until 5 pm", {"week": [0]}, False), ("every Monday collect boxes from Lotus", {"week": [0]}, False),
     ("on Monday", None, False), ("check every shelf", None, False), ("tell everyone", None, False), ("each box by Friday", None, False)])
 def test_how_often_is_read_and_never_guessed(words, rule, unclear):
