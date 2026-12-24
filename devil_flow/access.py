@@ -439,9 +439,12 @@ class Session:
 
     def stopped(self) -> list[dict]:
         """Steps that stopped for the same reason, as groups. Only cases this person sees in full."""
+        return [{**{k: v for k, v in g.items() if k != "steps"}, "cases": [c for c, _ in g["steps"][:5]]} for g in self.stopped_steps()]
+
+    def stopped_steps(self) -> list[dict]:
+        """The same with every step of each group, for the screen (screen.py)."""
         self._need("fix")
-        out = together.groups(self._engine, self._full_ones)
-        return [{**{k: v for k, v in g.items() if k != "steps"}, "cases": [c for c, _ in g["steps"][:5]]} for g in out]
+        return together.groups(self._engine, self._full_ones)
 
     def retry_stopped(self, group: str, note: str) -> dict:
         self._need("fix")
