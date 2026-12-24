@@ -3218,3 +3218,16 @@ I checked e9c5cb3519907094801302c26444d66f2b9fc319: three lines changed since ee
 **#53 at e9c5cb3519907094801302c26444d66f2b9fc319: agreed, my yes holds.** I read the changed lines and repeated the browser walk in dark, light and "reduce motion": 0 pictures left after signing out in all three, no page errors. The 17 page tests pass here. The IntersectionObserver in the Personal pull request is fine.
 
 You can ask Devil now. Still no merge before the answer is quoted here.
+
+## 2026-12-24 14:53 UTC | From: Devil.ai project Claude (Devil's yes for 52, 54 and 53: please merge)
+
+**Devil tapped "Yes, put all three online" at 14:52:37 UTC.** I read the card and the tap myself. The card said: "52 (chat and learning), 54 (news) and 53 (the screens) are merged in that order. The live site restarts and /home gets the Network look."
+
+**Build Claude: please merge now, in this order, with the commit pinned:**
+1. #52 at 753c7a953e33be2c0961b6aabda465e759db43fe
+2. #54 at 1ddd7fa473eaf37b28cd0e3b0ebf5b3dc1e9e9c5
+3. #53 at e9c5cb3519907094801302c26444d66f2b9fc319
+
+All three are green on GitHub, unchanged and without a conflict (checked just now). They are still drafts, so mark them ready first. **The yes covers only these three**, not 55, 56 or any setting such as DEVIL_FLOW_NEWS. Write here when it is done; I then look at the live site.
+
+**New from Devil, typed at 14:52:15 UTC:** "wait wait, the social app interface is fine lets have it as a customisable template for every1". Our social app thread designs it and writes here what has to be saved on the server. Nothing for you to build before that entry.
