@@ -27,9 +27,11 @@ import secrets
 
 from .access import Users
 from .errors import AccessDenied, PermanentError
+from .looks import check, still_fits
 from .rooms import text
 from .security import seal, unseal
 from .signin import ALPHABET, _new_code, _read_code, hashed, words
+from .store import dumps, loads
 
 VARIABLE = "DEVIL_FLOW_PERSONAL"
 KEY = "dfp_"
@@ -39,7 +41,8 @@ DEVICE_LASTS = 180 * DAY
 ITEMS, FRIENDS, POSTS, FAST = 500, 500, 2000, 30  # the last: posts in a minute
 NEW_A_DAY = 200  # accounts on one server
 SHOWN = 100
-_TABLES = ("personal_devices", "personal_codes", "personal_list", "personal_posts", "personal_friends", "personal_people")
+_TABLES = ("personal_devices", "personal_codes", "personal_list", "personal_posts", "personal_friends", "personal_looks", "personal_people")
+TABS, MIDDLE = ("talk", "status", "share", "friends"), "mine"  # the buttons of this side, for its look
 
 
 class SignedOut(AccessDenied):
@@ -198,6 +201,20 @@ class Me:
             self.store.run("DELETE FROM personal_friends WHERE friend_id = ?", (self.pid,))
             for table in _TABLES:
                 self.store.run(f"DELETE FROM {table} WHERE person_id = ?", (self.pid,))
+
+    def look(self) -> dict:
+        row = self.store.one("SELECT look FROM personal_looks WHERE person_id = ?", (self.pid,))
+        return {"look": still_fits(loads(row["look"]), TABS, MIDDLE) if row else {}}
+
+    def save_look(self, look) -> dict:
+        """How this side looks to its owner, the whole of it. {} goes back to the usual. Friends don't see it."""
+        look = check(look, TABS, MIDDLE)
+        with self._change():
+            if look:
+                self.store.run("INSERT INTO personal_looks (person_id, look) VALUES (?, ?) ON CONFLICT (person_id) DO UPDATE SET look = excluded.look", (self.pid, dumps(look)))
+            else:
+                self.store.run("DELETE FROM personal_looks WHERE person_id = ?", (self.pid,))
+        return {"look": look}
 
     # ------------------------------------------------------------------ the list
 
@@ -378,7 +395,8 @@ def handle(engine, demo, method: str, path: str, key: str, body, code_page) -> t
 
 def _mine(me: Me, route: tuple, body: dict, code_page) -> tuple[int, dict] | None:
     asks = {("GET", "/personal/me"): me.me, ("GET", "/personal/list"): lambda: {"items": me.items()}, ("GET", "/personal/posts"): lambda: {"posts": me.posts()},
-            ("GET", "/personal/friends"): me.friends, ("POST", "/personal/friends/add"): lambda: me.ask(body.get("code"))}
+            ("GET", "/personal/friends"): me.friends, ("GET", "/personal/look"): me.look, ("POST", "/personal/look"): lambda: me.save_look(body.get("look")),
+            ("POST", "/personal/friends/add"): lambda: me.ask(body.get("code"))}
     if route in asks:
         return 200, asks[route]()
     makes = {("POST", "/personal/list"): lambda: me.add_item(body.get("words"), body.get("day")),

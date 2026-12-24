@@ -79,6 +79,7 @@ The personal side (personal.py). It takes a key of its own, except for the first
   POST /personal/posts                     {words, to: all|close, for_a_day, send_id}; /personal/posts/{id}/remove
   POST /personal/friends/code, .../add     {page?} -> {code, link, qr}; {code} -> {name}
   POST /personal/friends/{id}/{action}     yes | no | close | not-close | remove
+  GET  /personal/look                      {look}; POST /personal/look {look}, the whole of it; {} goes back to the usual
   POST /personal/devices/code|sign-out|leave
 
 Public routes, each with its own check:

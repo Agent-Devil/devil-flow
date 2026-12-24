@@ -67,12 +67,15 @@ def check(look, tabs: tuple = TABS, middle: str = MIDDLE) -> dict:
     return out
 
 
-def _still_fits(name: str, value) -> bool:
+def still_fits(look: dict, tabs: tuple = TABS, middle: str = MIDDLE) -> dict:
     """A page or a style can get another name later. What was saved before then falls back to the usual, quietly."""
-    try:
-        return name in ("name", "own_colours") or bool(check({name: value}))
-    except ValueError:
-        return False
+    def fits(name: str, value) -> bool:
+        try:
+            return name in ("name", "own_colours") or bool(check({name: value}, tabs, middle))
+        except ValueError:
+            return False
+
+    return {k: v for k, v in look.items() if fits(k, v)}
 
 
 def _unpacked(width: int, height: int, bits: int, laced: int) -> int:
@@ -152,7 +155,7 @@ class Looks:
 
     def _read(self, user_id: str) -> dict:
         row = self.store.one("SELECT look FROM looks WHERE tenant = ? AND user_id = ?", (self.user.tenant, user_id))
-        return {k: v for k, v in loads(row["look"]).items() if _still_fits(k, v)} if row else {}
+        return still_fits(loads(row["look"])) if row else {}
 
     def _write(self, user_id: str, look: dict) -> None:
         if look:
