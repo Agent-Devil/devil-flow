@@ -175,6 +175,10 @@ CREATE TABLE IF NOT EXISTS personal_friends (
     PRIMARY KEY (person_id, friend_id)
 );
 CREATE INDEX IF NOT EXISTS personal_friends_other ON personal_friends (friend_id);
+CREATE TABLE IF NOT EXISTS personal_looks (
+    person_id TEXT PRIMARY KEY,
+    look      TEXT NOT NULL
+);
 """
 PERSONAL_TABLES = tuple(re.findall(r"CREATE TABLE IF NOT EXISTS (\w+)", PERSONAL_SCHEMA))
 

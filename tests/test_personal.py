@@ -161,7 +161,7 @@ def test_getting_back_in(place, clock):
 def test_leaving_erases_everything(engine, people):
     asha, ravi, _ = people.values()
     befriend(asha, ravi)
-    post(asha, "goodbye"), asha.add_item("pack"), asha.code("enter")
+    post(asha, "goodbye"), asha.add_item("pack"), asha.code("enter"), asha.save_look({"colour": "amber"})
     asha.leave()
     assert asha.pid not in raw(engine.store) and sees(ravi) == [] and ravi.friends()["friends"] == []
 
@@ -169,7 +169,8 @@ def test_leaving_erases_everything(engine, people):
 def everything_that_changes(me, friend, code, item, post_id):
     return [lambda: me.ask(code), lambda: me.post("still here", "all", False, "late-send"), lambda: me.add_item("still here"), lambda: me.code("enter"),
             lambda: me.code("friend"), lambda: me.answer(friend, True), lambda: me.answer(friend, False), lambda: me.close(friend, True), lambda: me.unfriend(friend),
-            lambda: me.item_done(item, True), lambda: me.remove_item(item), lambda: me.remove_post(post_id), me.sign_out, me.leave]
+            lambda: me.item_done(item, True), lambda: me.remove_item(item), lambda: me.remove_post(post_id),
+            lambda: me.save_look({"style": "core"}), lambda: me.save_look({}), me.sign_out, me.leave]
 
 
 def test_a_request_on_its_way_changes_nothing_after_leaving(engine, people):
@@ -249,6 +250,22 @@ def test_only_adults_with_a_name_and_not_too_many(place, clock):
     place.start("Someone", True)
 
 
+def test_each_makes_their_own_side_look_as_they_like(engine, place, people):
+    asha, ravi, _ = people.values()
+    look = {"style": "signal", "colour": "#1F66E0", "tabs": ["friends", "talk", "share", "status"], "first": "mine", "hide": ["picture"]}
+    assert asha.look() == {"look": {}} and asha.save_look(look) == asha.look() == {"look": {**look, "colour": "#1f66e0"}}
+    assert ravi.look() == {"look": {}}
+    asha.save_look({"style": "core"})  # the whole of it, not on top of the one before
+    assert asha.look() == {"look": {"style": "core"}} and place.login(place.enter(asha.code("enter")["code"])["key"]).look() == asha.look()  # on the other phone too
+    for wrong in (None, [], {"tabs": ["chats", "analytics", "news", "organisation"]}, {"first": "work"}, {"name": "Mine"}, {"logo": None}, {"own_colours": True}, {"style": "x"}):
+        with pytest.raises(ValueError):
+            asha.save_look(wrong)
+    engine.store.run("UPDATE personal_looks SET look = ? WHERE person_id = ?", ('{"style": "gone", "light": "dark"}', asha.pid))
+    assert asha.look() == {"look": {"light": "dark"}}
+    asha.save_look({})
+    assert asha.look() == {"look": {}} and engine.store.all("SELECT * FROM personal_looks") == []
+
+
 def test_nothing_that_works_for_a_company_reaches_it(engine, people):
     assert set(_TABLES) == set(PERSONAL_TABLES) and "tenant" not in PERSONAL_SCHEMA and not set(PERSONAL_TABLES) & set(CLIENT_TABLES)
     post(people["asha"], "a secret of mine")
@@ -309,7 +326,7 @@ def test_the_made_up_company_has_a_personal_side_and_real_ones_do_not(engine, we
     assert code == 201
     ravi = web(f"{KEY}-ravi", "POST", "/personal/start", {"name": "Ravi", "adult": True})[1]
     # a company key opens nothing personal, a personal key nothing of the company
-    for path in ("/personal/me", "/personal/list", "/personal/posts", "/personal/friends"):
+    for path in ("/personal/me", "/personal/list", "/personal/posts", "/personal/friends", "/personal/look"):
         assert web(demo, "GET", path)[0] == 401 and web(real, "GET", path)[0] == 401 and web("t0ken", "GET", path)[0] == 401
         assert web(asha["key"], "GET", path)[0] == 200
     for path in ("/me", "/cases", "/rooms", "/people"):
@@ -324,6 +341,9 @@ def test_the_made_up_company_has_a_personal_side_and_real_ones_do_not(engine, we
     assert web(asha["key"], "POST", f"/personal/posts/{post_id}/remove", {})[0] == 200
     item = web(asha["key"], "POST", "/personal/list", {"words": "Swim"})[1]["id"]
     assert web(asha["key"], "POST", f"/personal/list/{item}/done", {"done": True})[0] == 200
+    assert web(asha["key"], "POST", "/personal/look", {"look": {"light": "dark"}}) == web(asha["key"], "GET", "/personal/look") == (200, {"look": {"light": "dark"}})
+    assert web(demo, "POST", "/personal/look", {"look": {}})[0] == 401 and web(asha["key"], "POST", "/personal/look", {"look": {"light": 1}})[0] == 400
+    assert web(asha["key"], "GET", "/look")[0] == 401
     entered = web("", "POST", "/personal/enter", {"code": asha["recovery"]})[1]
     assert entered["recovery"] and web(asha["key"], "GET", "/personal/me")[0] == 401
     assert web("", "POST", "/personal/enter", {"code": "ABCD"})[0] == 403 and web(entered["key"], "GET", "/personal/other")[0] == 404
