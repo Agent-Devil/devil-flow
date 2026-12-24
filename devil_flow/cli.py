@@ -220,7 +220,7 @@ def cmd_secret(args):
         value = args.value
         if value is None:
             import getpass
-            value = getpass.getpass(f"value for {args.name}: ") if sys.stdin.isatty() else sys.stdin.readline().rstrip("\n")
+            value = getpass.getpass(f"value for {args.name}: ") if sys.stdin.isatty() else sys.stdin.read().rstrip("\r\n")  # a recipe (renewed.py) can have several lines
         eng.secrets.put(args.tenant, args.name, value)
         print(f"stored {args.name} for {args.tenant}")
 

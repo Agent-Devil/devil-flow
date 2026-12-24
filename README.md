@@ -199,6 +199,16 @@ as the Instagram flow does). With `first: true` it asks before sending too, for 
 counts as not done. If it can't be known,
 a person checks and tells the engine (`confirm_effect` or `clear_effect`).
 
+**Keys.** A step names a stored key (`auth_secret`) and it goes out as `Authorization: Bearer ...`. For a system that wants it
+another way, `auth_as` says how: `"X-Shopify-Access-Token: {key}"`, `"Authorization: Zoho-oauthtoken {key}"`, or `"basic"` for a
+key that is `name:password` (WooCommerce). A key that runs out after an hour or a day renews itself: store the way to get one,
+and every step gets the key of the moment ([renewed.py](devil_flow/renewed.py)):
+
+```
+python -m devil_flow secret kaveri crm_token < zoho.json
+{"renew_at": "https://accounts.zoho.in/oauth/v2/token", "send": {"grant_type": "refresh_token", "client_id": "...", "client_secret": "...", "refresh_token": "..."}}
+```
+
 **Lists that come in pages.** Shops and CRMs give a long list one page at a time (Shopify 50 orders, WooCommerce 10).
 `http.get` with `"pages": {"list": "orders"}` reads them all, by the answer's `Link` header or by a field (`next`, `as`).
 When the other system asks for a short wait between two pages, it waits and goes on from there. It goes on only on the

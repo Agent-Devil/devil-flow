@@ -12,6 +12,7 @@
 from __future__ import annotations
 
 import base64
+import contextlib
 import hashlib
 import hmac
 import json
@@ -20,6 +21,7 @@ import re
 from typing import Any
 from urllib.parse import quote
 
+from . import renewed
 from .errors import AccessDenied, PermanentError, TenantBreach
 from .store import check_tenant
 
@@ -189,6 +191,8 @@ class SecretStore:
         self._own(check_tenant(tenant))
         if not name or not value:
             raise ValueError("a secret needs a name and a value")
+        if wrong := renewed.problem(value):
+            raise ValueError(wrong)
         sealed = self._seal(tenant, name, value)
         with self.store.tx():
             self.store.run("DELETE FROM secrets WHERE tenant = ? AND name = ?", (tenant, name))
@@ -206,7 +210,18 @@ class SecretStore:
 
     def values(self, tenant: str) -> list[str]:
         """Every secret of one client, only so that masking can remove them from text."""
-        return [self.get(tenant, n) for n in self.names(tenant)]
+        return [part for n in self.names(tenant) for part in renewed.parts(self.get(tenant, n))]
+
+    @contextlib.contextmanager
+    def held(self, tenant: str, name: str):
+        """(the stored value, a function that replaces it) while no other worker can touch it. For renewed.py."""
+        self._own(tenant)
+        with self.store.tx():
+            row = self.store.one(self.store.lock_row_sql("SELECT ciphertext FROM secrets WHERE tenant = ? AND name = ?"), (tenant, name))
+
+            def write(value: str) -> None:
+                self.store.run("UPDATE secrets SET ciphertext = ? WHERE tenant = ? AND name = ?", (self._seal(tenant, name, value), tenant, name))
+            yield None if row is None else self._open(tenant, name, row["ciphertext"]), write
 
     def rotate(self) -> int:
         """Encrypt every client's secrets, the originals of their requests, and people's personal side, again with the current master key. All or nothing."""

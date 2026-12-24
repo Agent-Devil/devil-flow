@@ -1,6 +1,7 @@
 """General step types: set values, stop with a reason, claim business keys, human tasks, approval gates, HTTP."""
 from __future__ import annotations
 
+import base64
 import math
 import json
 import re
@@ -9,7 +10,7 @@ import time
 import urllib.error
 from urllib.parse import urljoin, urlsplit
 
-from .. import expr, outgoing
+from .. import expr, outgoing, renewed
 from ..contacts import contact, not_a_person
 from ..errors import DataError, PermanentError, StepError, Suspend, TransientError
 from ..limits import own_limits
@@ -17,6 +18,8 @@ from ..outgoing import with_query
 from .base import NOT_DONE, StepType
 
 MOST_PAGES = 500  # of one list
+BEARER = "Authorization: Bearer {key}"
+AUTH_AS = re.compile(r"[A-Za-z][A-Za-z0-9-]*: ?[ -~]*\{key\}[ -~]*")
 SHORT_WAIT = 10  # seconds between two pages, when the other system asks for it
 ALL_WAITS = 300  # for one list
 
@@ -245,6 +248,21 @@ class ApprovalGateStep(StepType):
         raise Suspend("waiting for approval", band=band)
 
 
+def _with_key(ctx, key: str, how: str | None) -> dict:
+    """The header that carries the key, in the way the other system wants it."""
+    how = how or BEARER
+    if any(c in key for c in "\r\n"):
+        raise PermanentError("the stored key has a line break in it; store it again", not_applied=True)
+    if how == "basic":
+        packed = base64.b64encode(key.encode()).decode()
+        ctx.hide(packed, *key.split(":", 1))
+        return {"Authorization": f"Basic {packed}"}
+    if not AUTH_AS.fullmatch(how):
+        raise PermanentError(f"auth_as must be like '{BEARER}', or basic", not_applied=True)
+    name, text = how.split(":", 1)
+    return {name: text.strip().replace("{key}", key)}
+
+
 class _Http(StepType):
     params = {
         "url": {"type": "string", "required": True},
@@ -252,11 +270,18 @@ class _Http(StepType):
         "headers": {"type": "object"},
         "json": {"type": "any"},
         "auth_secret": {"type": "string"},
+        "auth_as": {"type": "string"},
         "timeout_s": {"type": "number"},
         "safe_to_resend": {"type": "bool"},
     }
     connector = "http"
     method = "GET"
+
+    def check(self, step, flow):
+        how = step.params.get("auth_as")
+        if how is None or str(how).startswith("=") or how == "basic" or AUTH_AS.fullmatch(str(how)):
+            return []
+        return [f"auth_as must be like '{BEARER}' or 'X-Api-Key: {{key}}', or basic for a key that is name:password"]
 
     def line(self, p):
         a = urlsplit(p["url"])
@@ -268,8 +293,10 @@ class _Http(StepType):
     def _ask(self, ctx, p, url, idem_key=None):
         """(the step's output, the headers of the answer, its size)"""
         headers = {"Accept": "application/json", **(p.get("headers") or {})}
+        key = None
         if p.get("auth_secret"):
-            headers["Authorization"] = "Bearer " + ctx.secret(p["auth_secret"])
+            key = ctx.secret(p["auth_secret"])
+            headers.update(_with_key(ctx, key, p.get("auth_as")))
         data = None
         if p.get("json") is not None:
             data = json.dumps(p["json"]).encode()
@@ -291,6 +318,8 @@ class _Http(StepType):
             if 300 <= e.code < 400:  # only a write gets here. After 302 and 303 the other system may well have done it
                 raise DataError(f"HTTP {e.code}: the address has moved to {outgoing.shown(e.headers.get('Location') or 'somewhere else')}. "
                                 "Put the right address in the settings", body=body, answered=True, not_applied=e.code not in (302, 303))
+            if e.code == 401 and key and renewed.refused(ctx.engine.secrets, ctx.tenant, p["auth_secret"], key):
+                raise TransientError("HTTP 401: the key ran out early; a new one is fetched", body=body, answered=True, not_applied=True)
             if e.code in (401, 403):
                 raise PermanentError(f"HTTP {e.code}: not allowed (check the credential){why}", body=body, answered=True, not_applied=True)
             if e.code == 429 or e.code >= 500:
@@ -323,10 +352,10 @@ class HttpGetStep(_Http):
                    "send back and not an address. Without pages, the output's more is true when the answer said there is more.")
 
     def check(self, step, flow):
-        c = step.params.get("pages")
+        c, problems = step.params.get("pages"), super().check(step, flow)
         if not isinstance(c, dict):
-            return []
-        problems = [f"pages: unknown key '{k}'" for k in c if k not in ("list", "next", "as")]
+            return problems
+        problems += [f"pages: unknown key '{k}'" for k in c if k not in ("list", "next", "as")]
         if not isinstance(c.get("list"), str):
             problems.append("pages needs list: the field that holds the list, or \"\" when the answer itself is the list")
         if c.get("as") and not c.get("next"):
@@ -434,10 +463,10 @@ class HttpPostStep(_Http):
                    "field to quote).")
 
     def check(self, step, flow):
-        c = step.params.get("check_done")
+        c, problems = step.params.get("check_done"), super().check(step, flow)
         if c is None:
-            return []
-        problems = [f"check_done needs {k}" for k in ("url", "field", "done") if not c.get(k)]
+            return problems
+        problems += [f"check_done needs {k}" for k in ("url", "field", "done") if not c.get(k)]
         problems += [f"check_done.{k} must be a list" for k in ("done", "not_done", "wait") if not isinstance(c.get(k, []), list)]
         problems += [f"check_done: unknown key '{k}'" for k in c if k not in ("url", "field", "done", "not_done", "wait", "first", "failed", "why")]
         if c.get("first") and not c.get("not_done"):
@@ -452,7 +481,7 @@ class HttpPostStep(_Http):
     def _look(self, ctx, p):
         """What the other system says about it now: (its answer, the value of the field)."""
         c = p["check_done"]
-        got = HttpGetStep()._call(ctx, {"url": c["url"], "auth_secret": p.get("auth_secret"), "timeout_s": p.get("timeout_s")})
+        got = HttpGetStep()._call(ctx, {"url": c["url"], "auth_secret": p.get("auth_secret"), "auth_as": p.get("auth_as"), "timeout_s": p.get("timeout_s")})
         value = got["json"].get(c["field"]) if isinstance(got["json"], dict) else None
         if isinstance(value, (dict, list)):
             value = json.dumps(value)

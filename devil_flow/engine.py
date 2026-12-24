@@ -34,7 +34,7 @@ import uuid
 from dataclasses import dataclass, field
 from typing import Any, Callable
 
-from . import expr
+from . import expr, renewed
 from .contacts import ops
 from .errors import (AccessDenied, ApprovalError, DataError, FlowInvalid, PermanentError, StepError, Suspend,
                      TenantBreach, TransientError)
@@ -131,12 +131,16 @@ class Ctx:
         return self.engine._effect(self, name, fn, resend_safe)
 
     def secret(self, name: str) -> str:
-        value = self.engine.secrets.get(self.tenant, name)
-        if value is None:
+        """The key to send. One that runs out is fetched anew first (renewed.py)."""
+        found = renewed.current(self.engine.secrets, self.tenant, name)
+        if found is None:
             raise PermanentError(f"secret '{name}' is not set for tenant '{self.tenant}'")
-        if len(value) >= 6:  # blanking out something shorter would damage ordinary text
-            self._secrets_used.add(value)
-        return value
+        self.hide(*found[1])
+        return found[0]
+
+    def hide(self, *values: str) -> None:
+        """Blank these out in everything this step saves."""
+        self._secrets_used.update(v for v in values if len(v) >= 6)  # blanking out something shorter would damage ordinary text
 
     def scrub(self, obj):
         """Blank out the secrets this step used, in case an outside system echoed one back."""
