@@ -5,7 +5,11 @@ from devil_flow.access import Users
 from devil_flow.api import Api
 from devil_flow.demo_login import MIN_KEY, VARIABLE, DemoLogin
 
+from devil_flow.signin import hashed
+
 from test_api import call, serve
+from test_away import DAY
+from test_lock import Phone
 
 KEY = "a-long-made-up-demo-key-0123456789+/="
 
@@ -95,3 +99,127 @@ def test_a_short_key_or_the_admin_token_turns_the_demo_off(monkeypatch, capsys):
     assert DemoLogin.from_env(KEY) is None
     assert capsys.readouterr().out.count("the demo is off") == 2
     assert DemoLogin.from_env("t0ken").key == KEY
+
+
+# ---------------------------------------------------------------- the owner, and coming in the real way
+
+def post(base, path, body, key=None):
+    return call(base, "POST", path, body, bearer(key) if key else {})
+
+
+def signed_in(base, who, by=f"{KEY}-owner"):
+    code = post(base, "/sign-in/codes", {"user_id": who}, by)[1]["code"]
+    assert post(base, "/codes/look", {"code": code})[1]["for"] == "sign_in"
+    return post(base, "/sign-in", {"code": code, "device": "a phone"})[1]["token"]
+
+
+def test_a_code_from_the_made_up_owner_signs_a_phone_in_there_and_only_there(site):
+    engine, base, real, demo = site
+    before = everything(engine)
+    phone = signed_in(base, "ravi")
+    me = call(base, "GET", "/me", headers=bearer(phone))[1]
+    assert (me["user_id"], me["name"], me["role"]) == ("ravi", "Ravi", "manager")
+    assert "REAL WORK" not in str(call(base, "GET", "/app/data", headers=bearer(phone))[1])
+    assert Users(engine).login(phone) is None and everything(engine) == before
+    assert post(base, "/sign-out", {}, phone)[0] == 200 and call(base, "GET", "/me", headers=bearer(phone))[0] == 401
+
+
+def test_joining_the_made_up_company(site):
+    engine, base, *_ = site
+    before, owner = everything(engine), f"{KEY}-owner"
+    wall = post(base, "/join-code", {}, owner)[1]["code"]
+    asked = post(base, "/join", {"code": wall, "name": "Devi", "job": "Packing", "device": "a phone"})[1]
+    assert post(base, "/join/check", {"token": asked["token"]})[1] == {"state": "waiting"}
+    [j] = call(base, "GET", "/joining", headers=bearer(owner))[1]["joining"]
+    assert post(base, f"/joining/{j['id']}/let-in", {"number": asked["number"], "role": "member"}, owner)[0] == 200
+    assert post(base, "/join/check", {"token": asked["token"]})[1] == {"state": "in"}
+    assert call(base, "GET", "/me", headers=bearer(asked["token"]))[1]["name"] == "Devi"
+    assert everything(engine) == before
+
+
+def test_a_wrong_number_ends_joining_there_too(site):
+    _, base, *_ = site
+    owner = f"{KEY}-owner"
+    asked = post(base, "/join", {"code": post(base, "/join-code", {}, owner)[1]["code"], "name": "Devi"})[1]
+    [j] = call(base, "GET", "/joining", headers=bearer(owner))[1]["joining"]
+    for _ in range(3):
+        assert post(base, f"/joining/{j['id']}/let-in", {"number": "00"}, owner)[0] == 400
+    assert post(base, f"/joining/{j['id']}/let-in", {"number": asked["number"]}, owner)[0] == 400
+    assert post(base, "/join/check", {"token": asked["token"]})[1] == {"state": "over"}
+
+
+def test_the_real_database_is_asked_first_and_its_own_codes_stay_its_own(site):
+    engine, base, real, demo = site
+    call(base, "GET", "/me", headers=bearer(KEY))  # the made-up company is running
+    code = post(base, "/sign-in/codes", {}, real)[1]["code"]
+    before = everything(demo.engine)
+    phone = post(base, "/sign-in", {"code": code})[1]["token"]
+    assert "REAL WORK" in str(call(base, "GET", "/app/data", headers=bearer(phone))[1])
+    assert demo.engine and Users(demo.engine).login(phone) is None
+    assert "work any more" in str(post(base, "/sign-in", {"code": code}))
+    wall = post(base, "/join-code", {}, real)[1]["code"]  # used the wrong way, it is still the real database that answers
+    assert "asking to join" in str(post(base, "/sign-in", {"code": wall}))
+    # the same code in both, which nobody can bring about: the real one wins
+    demo.engine.store.run("INSERT INTO codes (code_hash, tenant, user_id, made_by, expires_at) SELECT ?, 'kaveri', 'owner', 'owner', 9e12", (hashed(wall.replace("-", "")),))
+    assert post(base, "/codes/look", {"code": wall})[1]["for"] == "join"
+    demo.engine.store.run("DELETE FROM codes")
+    assert everything(demo.engine) == before
+
+
+def everything(engine):
+    return {t: engine.store.one(f"SELECT COUNT(*) AS n FROM {t}")["n"] for t in ("users", "devices", "codes", "joins", "locks", "people_log", "cases", "outbox", "secrets", "money_lock")}
+
+
+@pytest.mark.parametrize("body", [{}, {"code": None}, {"code": 5}, {"code": "x" * 500}, {"code": "AAAA-BBBB-CCCC"}, {"token": ["x"]}, {"token": "dfu_x"}])
+def test_an_unknown_code_is_refused_and_starts_nothing(site, body):
+    _, base, _, demo = site
+    for path in ("/codes/look", "/sign-in", "/join/check"):
+        assert post(base, path, body)[0] in (400, 403)
+    assert demo.engine is None
+    call(base, "GET", "/me", headers=bearer(KEY))
+    for path in ("/codes/look", "/sign-in", "/join/check"):
+        assert post(base, path, body)[0] in (400, 403)
+
+
+def test_whoever_the_owner_removed_or_changed_is_so_for_the_key_too(site):
+    _, base, *_ = site
+    owner = f"{KEY}-owner"
+    assert post(base, "/people/asha/role", {"role": "viewer"}, owner)[0] == 200
+    assert call(base, "GET", "/me", headers=bearer(f"{KEY}-asha"))[1]["role"] == "viewer"
+    assert post(base, "/people/asha/remove", {}, owner)[0] == 200
+    assert call(base, "GET", "/me", headers=bearer(f"{KEY}-asha"))[0] == 401
+
+
+def test_the_made_up_owner_still_builds_nothing(site):
+    engine, base, *_ = site
+    before, owner = everything(engine), f"{KEY}-owner"
+    assert post(base, "/flows", {"flow": "x", "steps": {}}, owner)[0] == 403
+    assert post(base, "/secrets", {"name": "crm_token", "value": "x"}, owner)[0] in (200, 201)  # in the throwaway database
+    assert everything(engine) == before
+
+
+def test_a_lock_counts_after_a_minute_there_and_a_day_everywhere_else(site, monkeypatch):
+    monkeypatch.delenv("DEVIL_FLOW_ORIGIN", raising=False)
+    monkeypatch.delenv("RENDER_EXTERNAL_URL", raising=False)
+    engine, base, real, demo = site
+    owner = f"{KEY}-owner"
+    assert call(base, "GET", "/locks", headers=bearer(owner))[1]["waits"] == 60
+    assert call(base, "GET", "/locks", headers=bearer(real))[1]["waits"] == DAY
+    for key, wait in ((owner, 60), (real, DAY)):
+        phone = Phone()
+        made = post(base, "/locks", phone.make(post(base, "/locks/new", {"waits": 1}, key)[1]) | {"waits": 1}, key)
+        assert made[0] in (200, 201)
+        [k] = call(base, "GET", "/locks", headers=bearer(key))[1]["locks"]
+        assert not k["counts"] and round(k["counts_from"] - k["created_at"]) == wait
+    demo.engine.clock.skipped += 61
+    engine.clock.advance(61)
+    assert call(base, "GET", "/locks", headers=bearer(owner))[1]["locks"][0]["counts"]
+    assert not call(base, "GET", "/locks", headers=bearer(real))[1]["locks"][0]["counts"]
+
+
+def test_its_messages_reach_nobody(site):
+    engine, base, _, demo = site
+    before = everything(engine)
+    signed_in(base, "ravi")
+    assert {m["channel"] for m in demo.engine.store.all("SELECT channel FROM outbox")} == {"console"}
+    assert everything(engine) == before

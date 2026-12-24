@@ -28,7 +28,7 @@ FLOWS = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 FIRST_FLOWS = ("instagram_post", "data_sync", "lead_followup")
 ASK_FLOWS = ("leave_request", "spend_request")  # what the staff can ask for on the start page (/home)
 TENANT = "kaveri"
-PEOPLE = {"brand_manager": "manager", "marketing_head": "manager", "asha": "member", "ravi": "manager", "ops": "manager"}
+PEOPLE = {"owner": "owner", "brand_manager": "manager", "marketing_head": "manager", "asha": "member", "ravi": "manager", "ops": "manager"}
 OPEN_TO = {"ops": FIRST_FLOWS, "marketing_head": ("instagram_post",), "brand_manager": ("instagram_post",), "ravi": ("lead_followup",)}
 
 POSTS = [
@@ -203,9 +203,11 @@ class Demo:
         """Who sees more than their own part: ops sees everything, the leads see their own team's flow."""
         from .access import Users
         users = Users(self.engine)
+        here = {p["user_id"] for p in users.list(TENANT)}
+        for who, role in PEOPLE.items():
+            if who not in here:
+                users.add(TENANT, who, role)
         for who, flows in OPEN_TO.items():
-            if not any(p["user_id"] == who for p in users.list(TENANT)):
-                users.add(TENANT, who, PEOPLE[who])
             for flow in flows:
                 users.open_flow(TENANT, flow, who, by="demo")
 

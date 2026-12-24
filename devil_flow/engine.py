@@ -153,6 +153,8 @@ class Ctx:
 
 
 class Engine:
+    lock_waits = 86400  # seconds until a new phone's lock counts (lock.py). Only the made-up company sets it lower (demo_login.py)
+
     def __init__(self, store: Store, registry=None, clock: Clock | None = None, worker_id: str | None = None,
                  lease_s: float = 300, breaker_threshold: int = 5, breaker_window_s: float = 60,
                  breaker_open_s: float = 120, seed: int | None = None):

@@ -280,6 +280,8 @@ python -m devil_flow serve --with-worker          # HTTP API + worker (needs DEV
 To try the screen on a server that has no client yet, set `DEVIL_FLOW_DEMO_KEY` (24 characters or more) and paste it on
 `/app`. It opens a made-up company with a throwaway database of its own; `<key>-ravi`, `<key>-asha`,
 `<key>-marketing_head` and `<key>-ops` show the other people ([demo_login.py](devil_flow/demo_login.py)).
+To try signing in on a phone, open `/home` as `<key>-owner` on a computer: Organisation has the codes to scan. The phone's
+lock works there too, and counts after a minute instead of a day. All of it is gone when the server stops.
 
 Postgres: `export DEVIL_FLOW_DB=postgresql://user:pass@host/db`. Tests run on both when
 `DEVIL_FLOW_TEST_PG` is set.

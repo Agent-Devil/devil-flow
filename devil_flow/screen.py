@@ -131,8 +131,9 @@ def data(session) -> dict:
     more = {"stuck": sight.count(("blocked", "needs_human", "waiting")) - len(held), "asked": sight.count(OPEN, parts=ASKER) - len(asked)}
     asked += [sight.card(c["case_id"]) for c in sight.cases(("completed", "cancelled"), limit=RECENT, parts=ASKER)]
     working = sight.count("running")
+    locks = session.locks() if session.can("approve") else {"locks": [], "waits": 86400}
     return {"me": {"tenant": session.user.tenant, "user_id": session.user.user_id, "can_approve": session.can("approve")},
-            "locks": session.locks()["locks"] if session.can("approve") else [],
+            "locks": locks["locks"], "quick_lock": locks["waits"] < 3600,
             "forms": intake.forms(session), "mine": mine, "others": others, "stuck": stuck, "done": done, "working": working,
             "asked": asked, "more": more,
             "company": company_screen.data(session), "designs": design_screen.data(session)}
@@ -205,15 +206,15 @@ function facts(f) {
 }
 function card(item) { const c = el('article', null, 'card'); c.append(el('h3', dates(item.message || item.title))); return c; }
 
-let locks = [];  // this person's phone locks
+let locks = [], quick = false;  // this person's phone locks; quick: the made-up company, where a new one counts after a minute
 function setUpLock(c) {
   const soon = locks[0], row = el('div', null, 'row'), b = el('button', "Set up this phone's lock", 'go');
-  c.append(el('p', soon ? "A yes to this needs your phone's lock. Yours counts from " + when(soon.counts_from) + '. Until then somebody else has to say yes.' : "A yes to this needs your phone's lock: your fingerprint, face or PIN. A new lock counts after a day, so that nobody can make one in your name unseen. Until then somebody else has to say yes.", 'soft'));
+  c.append(el('p', soon ? "A yes to this needs your phone's lock. Yours counts from " + when(soon.counts_from) + '. Until then somebody else has to say yes.' : "A yes to this needs your phone's lock: your fingerprint, face or PIN. A new lock counts after a day, so that nobody can make one in your name unseen." + (quick ? ' This company is made up, so here it takes a minute.' : ' Until then somebody else has to say yes.'), 'soft'));
   if (soon) return;
   if (!phoneLock.can()) { c.append(el('p', 'This browser can not use the lock. Try the browser of your phone.', 'soft')); return; }
   b.onclick = async () => {
     b.disabled = true; busy = true;
-    try { await call('POST', '/locks', await phoneLock.make(await call('POST', '/locks/new', {}))); busy = false; await load(true); say('Set up. It counts from tomorrow.'); }
+    try { await call('POST', '/locks', await phoneLock.make(await call('POST', '/locks/new', {}))); busy = false; await load(true); say(quick ? 'Set up. It counts in a minute here. In a real company it takes a day.' : 'Set up. It counts from tomorrow.'); }
     catch (err) { busy = false; b.disabled = false; say(err.status ? err.message : 'The lock was not set up. Please try again.', true); }
   };
   row.append(b); c.append(row);
@@ -483,7 +484,7 @@ async function load(force) {
   if (text === last && !force) return;
   last = text;
   $('who').textContent = names([d.me.user_id]) + ' at ' + d.me.tenant;
-  locks = d.locks;
+  locks = d.locks; quick = d.quick_lock;
   newForms(d.forms);
   fill('mine', d.mine, mineCard, d.me.can_approve ? 'Nothing to approve.' : 'Your role can look but not approve.');
   fill('others', d.others, othersCard, 'Nothing is waiting for anyone else.');

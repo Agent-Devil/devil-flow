@@ -19,7 +19,7 @@ Admin routes need "Authorization: Bearer $DEVIL_FLOW_API_TOKEN".
 With a person's token (from `python -m devil_flow user add`) instead of the admin token, the same routes work
 for that person's own client only, limited by their role (access.py). Who acted is taken from the token.
 With DEVIL_FLOW_DEMO_KEY set, that key works like a person's token, but only in a made-up company with its own
-throwaway database (demo_login.py).
+throwaway database (demo_login.py). The codes made in there work on the public sign-in routes too.
 These need a person's token:
   POST /cases/{id}/steps/{step}/finish     {output}  finish a task for a person
   GET  /secrets                            names of stored passwords and keys (never the values)
@@ -397,6 +397,11 @@ class Api:
         if not token and not insecure:
             raise RuntimeError("set DEVIL_FLOW_API_TOKEN (or pass --insecure-dev for local testing)")
 
+    def _door_of(self, body):
+        """Whose door a code or a joining token opens: the made-up company's only if the real database has never seen it."""
+        demo = self.demo and self.demo.engine
+        return demo if demo and not SignIn(self.engine).knows(body) and SignIn(demo).knows(body) else self.engine
+
     def handler(self):
         api = self
 
@@ -491,7 +496,8 @@ class Api:
                             return self._send(200, bridge_report(eng, tenant, m.group(1), self._json(raw)))
                         return self._send(404, {"error": "not found"})
                     if method == "POST":
-                        opened = door_route(eng, path, self._json(raw) if path.startswith(("/join", "/sign-in", "/codes/")) else {})
+                        asked = self._json(raw) if path.startswith(("/join", "/sign-in", "/codes/")) else {}
+                        opened = door_route(api._door_of(asked) if asked else eng, path, asked)
                         if opened is not None:
                             return self._send(200, opened)
                     # ---------------- admin routes

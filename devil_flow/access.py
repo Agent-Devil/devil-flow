@@ -352,7 +352,7 @@ class Session:
         return Locks(self._all, self._signin)
 
     def locks(self) -> dict:
-        return {"locks": self._my_locks().list(self.user.tenant, self.user.user_id), "from_amount": money_lock(self._engine.store, self.user.tenant)}
+        return {"locks": self._my_locks().list(self.user.tenant, self.user.user_id), "from_amount": money_lock(self._engine.store, self.user.tenant), "waits": self._engine.lock_waits}
 
     def lock_news(self) -> list[dict]:
         return Locks(self._all, self._signin).news(self.user.tenant, self.user.user_id)

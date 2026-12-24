@@ -10,6 +10,7 @@ with a key that never leaves it (a passkey, the browser's WebAuthn). We check th
 * A new lock counts after a day, and the person hears about it at once on every way we have. Otherwise whoever can sign
   in as someone else, as the owner can, could make a lock for them and say yes in their name before they know. With an
   older lock of theirs as proof it counts at once. Signing out all devices, for a lost phone, removes the locks too.
+  No setting changes the day. Only the made-up company to try things in has a minute instead (demo_login.py).
 
 When a yes needs it: when the approval step says ``"lock": true`` (a new payee, changed bank details), and for every
 amount from the one the owner has set for the company (``money_lock``). A no never needs it. Only a signed-in person
@@ -102,6 +103,8 @@ class Locks:
 
     def __init__(self, engine, signin):
         self.engine, self.store, self.signin = engine, engine.store, signin
+        self.wait = engine.lock_waits
+        self.wait_words = "a day" if self.wait >= DAY else "a minute"
 
     def _now(self) -> float:
         return self.engine.clock.now()
@@ -150,7 +153,7 @@ class Locks:
         keys = self._counting(tenant, user_id)
         if not keys:
             waiting = self.list(tenant, user_id)
-            raise AccessDenied("your phone's lock counts a day after you set it up" if waiting else "set up your phone's lock first")
+            raise AccessDenied(f"your phone's lock counts {self.wait_words} after you set it up" if waiting else "set up your phone's lock first")
         return {"challenge": self.ask(tenant, user_id, purpose), "rpId": _place()[1], "timeout": ASK_LASTS * 1000, "userVerification": "required",
                 "allowCredentials": [{"type": "public-key", "id": k} for k in keys]}
 
@@ -199,12 +202,12 @@ class Locks:
                 raise ValueError(f"{MANY} locks are enough; remove one first")
             if self.store.one("SELECT 1 AS x FROM locks WHERE key_id = ?", (made["id"],)):
                 raise ValueError("this lock is already set up")
-            lock, now = {"id": "lock_" + secrets.token_hex(8), "counts_from": self._now() + (0 if sure else DAY)}, self._now()
+            lock, now = {"id": "lock_" + secrets.token_hex(8), "counts_from": self._now() + (0 if sure else self.wait)}, self._now()
             self.store.run("INSERT INTO locks (lock_id, tenant, user_id, key_id, public_key, name, used, created_at, counts_from) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
                            (lock["id"], tenant, user_id, made["id"], made["key"], name, int.from_bytes(auth[33:37], "big"), now, lock["counts_from"]))
             self.signin.log(tenant, user_id, "lock_added", user_id, name)
             self.signin.tell(tenant, user_id, f"The lock of a phone or computer ({name}) was set up to say yes to money in your name. "
-                                              "If that wasn't you, open the app and remove it now" + ("." if sure else ". It doesn't count until tomorrow."))
+                                              "If that wasn't you, open the app and remove it now" + ("." if sure else ". It doesn't count until tomorrow." if self.wait >= DAY else ". It counts in a minute."))
         return lock
 
     def remove(self, tenant: str, user_id: str, lock_id: str) -> bool:
