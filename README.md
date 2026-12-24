@@ -180,7 +180,8 @@ If it dies, the lease runs out and another worker takes the step over. After an 
 lease is no longer renewed. A step in which a worker stopped three times goes to a person. When the worker inside the
 web service no longer goes round, `/health` answers 503, so that the host starts the service again. The web service lets go
 of a caller who is silent for 30 seconds, refuses a body that did not arrive whole, and gives an answer (500, with the reason
-in the log only) when something breaks on our side.
+in the log only) when something breaks on our side. At a deploy the host sends a stop signal: the running step is finished,
+no other is begun, and the process ends within 25 seconds (Render allows 30).
 
 ### 3. Running it
 The step's params are filled in from earlier steps' results with expressions like `=read.amounts.total`

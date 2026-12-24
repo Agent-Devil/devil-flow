@@ -116,6 +116,7 @@ import html
 import json
 import os
 import re
+import threading
 import time
 import traceback
 import urllib.parse
@@ -149,6 +150,29 @@ class _BadRequest(Exception):
 
 class Server(ThreadingHTTPServer):
     request_queue_size = 128  # callers who come at the same moment; Python's own number is 5
+
+    def __init__(self, *args):
+        super().__init__(*args)
+        self._busy, self._free = 0, threading.Condition()
+
+    def process_request(self, request, client_address):
+        with self._free:
+            self._busy += 1
+        super().process_request(request, client_address)
+
+    def process_request_thread(self, request, client_address):
+        try:
+            super().process_request_thread(request, client_address)
+        finally:
+            with self._free:
+                self._busy -= 1
+                self._free.notify_all()
+
+    def finish(self, within: float) -> None:
+        """Let nobody new in, give those inside this many seconds for their answer, and end serve_forever()."""
+        self.shutdown()
+        with self._free:
+            self._free.wait_for(lambda: not self._busy, max(within, 0))
 
 
 def bridge_jobs(engine, tenant: str) -> list[dict]:
@@ -733,7 +757,10 @@ class Api:
 
         return H
 
-    def serve(self, host: str = "127.0.0.1", port: int = 8080):  # pragma: no cover
+    def server(self, host: str = "127.0.0.1", port: int = 8080) -> Server:
         srv = Server((host, port), self.handler())
-        print(f"Devil Flow API on http://{host}:{port}")
-        srv.serve_forever()
+        print(f"Devil Flow API on http://{host}:{srv.server_port}", flush=True)
+        return srv
+
+    def serve(self, host: str = "127.0.0.1", port: int = 8080):  # pragma: no cover
+        self.server(host, port).serve_forever()

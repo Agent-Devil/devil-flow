@@ -177,6 +177,7 @@ class Engine:
         self.longest_s = longest_s
         self.seen_at = time.monotonic()  # when this worker last looked for work: does it still go round?
         self.step_limit = longest_s  # and how long the step it has now may run
+        self.leaving = threading.Event()  # set when this process has to end: finish what you have, take nothing new
         self._everyones = store  # for the lease, which is the worker's and not a client's
         self.breaker_threshold = breaker_threshold
         self.breaker_window_s = breaker_window_s
@@ -497,6 +498,8 @@ class Engine:
     def claim(self) -> dict | None:
         """Take the next ready step and hold a lease on it. Steps for a system whose breaker is open wait."""
         self._all_clients_only("the worker queue")
+        if self.leaving.is_set():
+            return None
         self.seen_at, self.step_limit = time.monotonic(), self.longest_s
         for _ in range(50):
             with self.store.tx():
@@ -583,9 +586,9 @@ class Engine:
 
     def work_forever(self, poll_s: float = 1.0, tick_every_s: float = 30.0) -> None:  # pragma: no cover
         last_tick = 0.0
-        while True:
+        while not self.leaving.is_set():
             if not self.run_once():
-                time.sleep(poll_s)
+                self.leaving.wait(poll_s)
             if time.time() - last_tick > tick_every_s:
                 self.tick()
                 last_tick = time.time()
