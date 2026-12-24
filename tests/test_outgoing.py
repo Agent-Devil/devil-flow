@@ -277,3 +277,47 @@ def test_a_proxy_does_not_open_the_private_addresses(forwarding, monkeypatch, on
     with pytest.raises(outgoing.NotAllowed, match="private network"):
         outgoing.fetch("GET", f"http://127.0.0.1:{inside.server_port}/", {}, None, 5, public=on == "public")
     inside.server_close()
+
+
+# ------------------------------------------------------------------ a write whose answer waits at another host (Google Apps Script)
+
+@pytest.fixture
+def script(sites):
+    """What a sheet's script does: it takes the write, and the answer is to be fetched somewhere else."""
+    a, b = sites
+    there = b.url.replace("127.0.0.1", "localhost") + "/echo?once=1"
+    a.reply = (302, {"Location": there}, b"")
+    b.reply = (200, {}, b'{"ok": true}')
+    return a, b
+
+
+POST = {"json": {"id": 1}, "auth_secret": "their_key", "accepted": {"field": "ok", "values": [True], "why": "error"}}
+
+
+def test_the_answer_is_fetched_where_the_flow_says(engine, script):
+    a, b = script
+    cid = run(engine, "http.post", {**POST, "url": a.url, "answer_from": "localhost"})
+    assert engine.case(cid)["status"] == "completed" and engine.state(cid).outputs["s"]["json"] == {"ok": True}
+    assert len(a.got) == 1 and [g[:2] for g in b.got] == [("GET", "/echo?once=1")]
+    assert "very-secret-key" not in str(b.got[0][2]) and "idempotency-key" not in b.got[0][2]
+
+
+def test_a_refusal_from_there_is_seen(engine, script):
+    a, b = script
+    b.reply = (200, {}, b'{"ok": false, "error": "no such sheet"}')
+    cid = run(engine, "http.post", {**POST, "url": a.url, "answer_from": "localhost"})
+    assert engine.case(cid)["status"] == "needs_human" and "no such sheet" in last_error(engine, cid)["error"]
+
+
+def test_being_sent_to_another_host_is_not_an_answer(engine, script):
+    a, b = script  # a login page, say: nothing was written
+    cid = run(engine, "http.post", {**POST, "url": a.url, "answer_from": "script.googleusercontent.com"})
+    assert engine.case(cid)["status"] == "needs_human" and b.got == [] and "has moved to" in last_error(engine, cid)["error"]
+
+
+def test_an_answer_that_cannot_be_fetched_is_never_a_second_write(engine, script):
+    a, b = script
+    b.reply = (500, {}, b"")
+    cid = run(engine, "http.post", {**POST, "url": a.url, "answer_from": "localhost"})
+    assert len(a.got) == 1 and engine.case(cid)["status"] == "needs_human"
+    assert "its answer could not be fetched from localhost (HTTP 500)" in str([e["data"] for e in engine.journal(cid)])

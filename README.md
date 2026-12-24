@@ -256,6 +256,32 @@ Zoho's `upsert` address updates a person it knows by email instead of adding a s
 not wipe what the CRM has. For HubSpot, put the name of your own field for the
 message in `note`; `null` leaves the message out. These settings follow the CRMs' own pages and were tried on stand-ins, not yet on a real CRM.
 
+**A Google Sheet, without a developer account.** In the sheet, open Extensions > Apps Script, paste this, and deploy it as a
+web app that runs as you and that anyone can reach:
+
+```js
+function doPost(e) {
+  const lock = LockService.getScriptLock(); lock.waitLock(20000);
+  try {
+    const row = JSON.parse(e.postData.contents), sheet = SpreadsheetApp.getActiveSpreadsheet().getSheets()[0];
+    const known = sheet.getRange(1, 1, Math.max(sheet.getLastRow(), 1), 1).getValues().some(r => String(r[0]) === String(row.id));
+    const text = v => typeof v === "string" && /^[=+\-@']/.test(v) ? "'" + v : v;  // a visitor's text is never a formula
+    if (!known) sheet.appendRow([row.id, row.name, row.phone, row.message].map(v => text(v ?? "")));
+    return ContentService.createTextOutput(JSON.stringify({ok: true})).setMimeType(ContentService.MimeType.JSON);
+  } finally { lock.releaseLock(); }
+}
+```
+
+```json
+{"type": "http.post", "params": {
+  "url": "=config.sheet_url", "json": {"id": "=trigger.id", "name": "=trigger.name", "phone": "=trigger.phone", "message": "=trigger.message"},
+  "answer_from": "script.googleusercontent.com", "accepted": {"field": "ok", "values": [true]}, "safe_to_resend": true}}
+```
+
+Google does the write and then sends us to another host for the answer. `answer_from` allows exactly that host; being sent
+anywhere else, to a sign-in page for example, still stops the case for a person. The script knows a row by its `id`, so sending it again is
+safe. Whoever has the address can add rows, so keep it to yourself. This follows Google's pages and was not yet tried on a real sheet.
+
 **Posts are looked at first.** `post.check` counts the letters, hashtags and @ names of a post and opens the link to its
 picture, before anybody is asked to approve it. The writer hears in plain words what the site would refuse ("The picture is
 too tall ..."). The limits stand in the flow, so each site has its own. The Instagram flow uses Meta's: JPEG, 8 MB, 4:5 to
