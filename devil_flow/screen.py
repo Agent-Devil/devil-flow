@@ -492,10 +492,11 @@ def _sha(text: str) -> str:
 
 def page_headers(style: str, script: str, fonts: bool = False) -> dict:
     """For a page that may run exactly this style and script, and talk only to this server."""
+    font_rule = "font-src 'self'; " if fonts else ""  # apart, because Python 3.11 allows no quotes inside an f-string's own
     return {
         "Content-Type": "text/html; charset=utf-8",
         "Content-Security-Policy": f"default-src 'none'; style-src {_sha(style)}; script-src {_sha(script)}; connect-src 'self'; "
-                                   f"{"font-src 'self'; " if fonts else ''}"
+                                   f"{font_rule}"
                                    "base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
         "X-Content-Type-Options": "nosniff",
         "Referrer-Policy": "no-referrer",

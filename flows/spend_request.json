@@ -8,7 +8,7 @@
       "type": "approval.gate",
       "params": {
         "amount": "=trigger.amount",
-        "message": "{{ trigger.what }}?",
+        "message": "{{ trigger.what }}: {{ format_inr(trigger.amount) }}?",
         "facts": {"asked_by": "=trigger.asked_by", "why": "=trigger.why"},
         "maker": "=trigger.asked_by",
         "timeout_hours": 24,
@@ -21,11 +21,11 @@
     },
     "tell_yes": {
       "type": "notify.message",
-      "params": {"to": "=trigger.asked_by", "text": "Approved: {{ trigger.what }}. You can go ahead."}
+      "params": {"to": "=trigger.asked_by", "text": "Approved: {{ trigger.what }}, {{ format_inr(trigger.amount) }}. You can go ahead."}
     },
     "tell_no": {
       "type": "notify.message",
-      "params": {"to": "=trigger.asked_by", "text": "Not approved: {{ trigger.what }}. {{ gate.note }}"}
+      "params": {"to": "=trigger.asked_by", "text": "Not approved: {{ trigger.what }}, {{ format_inr(trigger.amount) }}. Reason: {{ coalesce(gate.note, 'no reason given') }}"}
     }
   },
   "edges": [

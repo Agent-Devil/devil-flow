@@ -161,7 +161,9 @@ function askFor({title, about, fields, action, send, done, stamp: mark}) {
 
 // ---------------------------------------------------------------- what comes next
 
-const titleOf = a => niceDates(a.message || a.title);
+const titleOf = a => niceDates(a.message || a.title).replace(/(₹[\d,]+)\.00\b/g, '$1');
+// A message says its amount at the end, for people who read it elsewhere. On a slip the big number already does.
+const slipTitle = a => titleOf(a).replace(/: ₹([\d,.]+)\?$/, (all, n) => Number(n.replace(/,/g, '')) === Number(a.facts.amount) ? '?' : all);
 function facts(f) {
   const dl = el('dl');
   for (const [k, v] of Object.entries(f || {})) {
@@ -193,7 +195,7 @@ function answer(a, yes) {
 // A slip: what it says, and a stub to answer on. An amount is the first thing anyone looks for, so it is the biggest.
 function answerSlip(a) {
   const failed = a.failed || [], sum = a.facts.amount > 0;
-  return {body: [sum && el('p', 'sum', rupees(a.facts.amount)), el('h2', '', titleOf(a)),
+  return {body: [sum && el('p', 'sum', rupees(a.facts.amount)), el('h2', '', slipTitle(a)),
     ...failed.map(t => el('p', 'warn', icon('triangle-alert'), el('span', '', t))), !failed.length && a.line && el('p', '', a.line),
     facts(a.facts), a.approved_by.length > 0 && el('p', '', people(a.approved_by) + ' already said yes.'),
     a.waiting_for.length > 0 && el('p', '', 'Also waits for ' + people(a.waiting_for) + '.')],
@@ -214,7 +216,7 @@ function readAloud(text) {
 function nextSlip(d) {
   const line = queue(d), first = line[0], more = line.length - 1;
   const label = first && first.kind === 'answer' ? 'Someone waits for your answer' : 'Next for you';
-  const text = first ? titleOf(first.x) + (first.kind === 'answer' && first.x.facts.amount > 0 ? '. ' + first.x.facts.amount + ' rupees' : '') : 'Nothing needs you now';
+  const text = first ? (first.kind === 'answer' ? slipTitle : titleOf)(first.x) + (first.kind === 'answer' && first.x.facts.amount > 0 ? '. ' + first.x.facts.amount + ' rupees' : '') : 'Nothing needs you now';
   const read = 'speechSynthesis' in window && button('', () => readAloud(label + '. ' + text), icon('volume-2'));
   if (read) read.setAttribute('aria-label', 'Read it to me');
   const {body, stub} = first ? (first.kind === 'answer' ? answerSlip : workSlip)(first.x) : {body: [el('h2', '', text), el('p', '', 'When something does, it shows here.')], stub: null};

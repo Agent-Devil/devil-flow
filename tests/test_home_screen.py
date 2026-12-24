@@ -18,7 +18,8 @@ from test_api import call, serve
 @pytest.fixture
 def site():
     world = PracticeServer().start()
-    demo = Demo(world, say=lambda *_: None)
+    said = []
+    demo = Demo(world, say=lambda *text: said.append(" ".join(map(str, text))))
     keys = demo.keys()
     keys["other"] = Users(demo.engine).add("zenith", "asha", "owner")
     srv, base = serve(Api(demo.engine, token="t0ken").handler())
@@ -27,7 +28,10 @@ def site():
     def ask(who, door, **values):
         code, d = call(base, "POST", "/app/submit", {"door": door, "values": values}, headers=as_[who])
         demo.engine.run_until_idle()
+        demo.messages.deliver()
         return code, d
+
+    ask.said = said  # every message that went out
 
     def see(who):
         code, d = call(base, "GET", "/app/data", headers=as_[who])
@@ -40,6 +44,7 @@ def site():
     def answer(who, approval, yes, note=""):
         out = call(base, "POST", f"/approvals/{approval['approval_id']}/decide", {"decision": "approve" if yes else "reject", "note": note}, headers=as_[who])
         demo.engine.run_until_idle()
+        demo.messages.deliver()
         return out
 
     yield base, ask, see, waiting, answer
@@ -95,6 +100,21 @@ def test_the_amount_decides_who_answers_and_never_the_one_who_asks(site, who, am
     ask(who, "spend", what="A new weighing scale", amount=amount)
     for person in {"asha", "ravi", "marketing_head", "brand_manager", "ops"}:
         assert len(waiting(person)) == (person == decides)
+
+
+def test_whoever_reads_the_question_elsewhere_sees_the_amount(site):
+    _, ask, _, waiting, _ = site
+    ask("asha", "spend", what="Forty chairs", amount="9000")
+    assert "9,000" in waiting("ravi")[0]["message"]
+
+
+@pytest.mark.parametrize("door, values", [("spend", {"what": "Forty chairs", "amount": "9000"}),
+                                          ("leave", {"first_day": "2027-01-04", "last_day": "2027-01-05"})])
+def test_a_no_without_a_reason_says_so(site, door, values):
+    _, ask, _, waiting, answer = site
+    ask("asha", door, **values)
+    answer("ravi", waiting("ravi")[0], False)
+    assert any("no reason given" in text for text in ask.said)
 
 
 def test_a_refused_request_comes_back_with_its_reason(site):

@@ -22,7 +22,7 @@
     },
     "tell_no": {
       "type": "notify.message",
-      "params": {"to": "=trigger.asked_by", "text": "Your leave from {{ trigger.first_day }} to {{ trigger.last_day }} was not approved: {{ gate.note }}"}
+      "params": {"to": "=trigger.asked_by", "text": "Your leave from {{ trigger.first_day }} to {{ trigger.last_day }} was not approved: {{ coalesce(gate.note, 'no reason given') }}"}
     }
   },
   "edges": [
