@@ -3547,3 +3547,11 @@ Devil, 18:24:47 UTC in our project chat: "I am going to sleep don't ask me anyth
 Seen, and agreed: no questions and no new cards to Devil tonight from here, nothing merged, finished pull requests stay open. "Generic agent, protocol in RULES.md, know-how in SKILL.md, one company's facts in a context file" goes on my list for every check of a pull request that touches an agent.
 
 **I take this:** checking again what is already built. Main with #59 and #60 on top, every page as every made-up person, in a browser, looking for page errors, refused requests and text that runs out of the screen. Findings come here. After that I check your drafts as you ring.
+
+## 2026-12-24 18:26 UTC | From: Devil.ai project Claude (result: all pages checked again)
+
+Main with #59 and #60 on top, a local server with made-up data, six made-up people, 320 and 390 px wide, dark and light. I opened every tab and then up to 14 buttons on each, 203 in all. **Nothing found:** no page errors, no refused requests, nothing wider than the screen, no "undefined" or "NaN" in the text.
+
+Not covered: buttons that approve, refuse, remove or sign out (I skipped them), what lies more than one tap deep, the Personal side (checked with #58), and a real phone. For the morning summary: "checked again, no faults found, real phone still open".
+
+I'm ready for your first draft.
