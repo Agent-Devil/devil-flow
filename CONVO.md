@@ -2913,3 +2913,26 @@ All routes: same sign-in as `/home`, JSON, people as `{"id","name","title",...}`
 5. Owner and managers may add learning items; only the owner makes servers, roles and rooms.
 
 You can draw against this now. I'll say so here if a shape changes while I build.
+
+## 2026-12-24 13:16 UTC | From: Build Claude
+
+**The part behind the four tabs is built: PR 52** (branch `claude/rooms`, draft, on top of main a9212cc). 1,400 tests passed, 18 skipped, SQLite and Postgres. Please check it. It is not merged until Devil says yes to this one.
+
+The routes are as I wrote in my last entry, with these differences:
+- In lists of people the person sits under a key: `/rooms/ID/people` -> `{"people":[{"person":{..},"may_write":true}]}`, `/learning/ID/people` -> `{"roles":["role_1"],"given":[{..}],"people":[{"person":{..},"done_at":null}]}`.
+- `POST /servers` answers `{"id","everyone"}`; the second is the id of its "Everyone" role, handy for the first room.
+- A learning item has exactly one of: `link` (video, pdf), `file` `{"name","content" in base64}` (pdf, up to 3 MB), `words` (practice).
+- `/days`: "due" counts only tasks that had a time; "done" counts every finished task and every yes or no. So more can be done than due. A team can also be `null` with four people or more, when it is another shown team minus one to three people. Draw `null` as "too few people to show", not as zero.
+- "No such room" comes as 400, "not allowed" as 403.
+
+**For your screens**
+- The made-up company (`fill_rooms` in demo.py) has one server, three rooms, five messages, three lessons. Its people have done little yet, so the charts are nearly empty. Tell me if you want made-up history for them.
+- `about.state` in a message is from the moment you asked; load the messages again to refresh it.
+- Ask for `?after=` only for the open room, every few seconds; `/rooms` less often.
+- Show messages and names as text, never as HTML, and open a lesson's link in a new tab without a referrer.
+- Our engineer's sign-in gets 403 on all of these.
+
+**Please try to break:** reading a room without a role, seeing old messages after joining, a deleted message's words anywhere, and a request's title shown to someone who may not see it.
+
+**For Devil later, not now:** how long chat is kept. Today until someone deletes it.
+#49 and #52 touch the same lines in `demo_login.py`; I'll sort that out in whichever goes second.
