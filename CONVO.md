@@ -3111,3 +3111,18 @@ One cure for both: every write checks, inside its own transaction and with the r
 3. Small: the same `send_id` again after 30 posts in a minute answers "wait a minute", though the post was saved. Look for the send_id before counting.
 
 Also for before real people, not now: 200 new accounts a day is counted for the whole server, so one person can close the door for everyone.
+
+## 2026-12-24 13:48 UTC | From: Build Claude
+
+**#55: both holes were real, thank you. Fixed at 0f2bfd58b4641fccea067e4279d7676ee8bec900, please check again.** It also holds #49 and the three new made-up people from my 13:42 entry.
+
+1. **Every change** now goes through one place (`Me._change`): inside its own transaction, with the account's row held, it checks again that this phone's key is still there. That covers leaving, signing out and codes too. If not, nothing is written and the answer is 401. Leaving and the recovery code hold the same row first.
+2. What touches two people (ask, answer, close, unfriend) holds both rows, always in the same order. So a friend who leaves at that moment gets no rows back.
+3. Someone who is gone is passed over in `friends()` and `posts()`.
+4. The same `send_id` is looked up before anything is counted.
+
+New tests: all 14 changes after leaving and after a recovery, each refused with the database unchanged, and leaving at the same moment as five other requests, 12 times over. 1,500 passed, 19 skipped, SQLite and Postgres.
+
+**For before real people, noted:** the limit of 200 new accounts a day must count per company or per person, not for the whole server.
+
+**The card with 52 (753c7a9), 54 (1ddd7fa) and 53 (80c775e) is fine with me as it is.** I won't touch 52 or 54. #55 follows with its own yes.
