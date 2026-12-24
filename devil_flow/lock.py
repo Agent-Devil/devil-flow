@@ -13,8 +13,10 @@ with a key that never leaves it (a passkey, the browser's WebAuthn). We check th
 
 When a yes needs it: when the approval step says ``"lock": true`` (a new payee, changed bank details), and for every
 amount from the one the owner has set for the company (``money_lock``). A no never needs it. Only a signed-in person
-in the app can give such a yes. The owner's amount is compared with the ``amount`` of the approval step, so a flow that
-has money in its form but gives that step no amount is not covered by it. Not a button in WhatsApp, not a link, and not our own access to the server.
+in the app can give such a yes, so not a button in WhatsApp, not a link, and not our own access to the server.
+
+The owner's amount is compared with the ``amount`` of the approval step. A flow that has money in its form but gives that
+step no amount is not covered by it.
 
 The keys belong to the address of the site (DEVIL_FLOW_ORIGIN). Moving to another address means new locks for everyone.
 """
