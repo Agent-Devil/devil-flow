@@ -1,4 +1,4 @@
-"""Jobs that come back: "Ravi, check the stock every Monday by 11".
+"""Jobs that come back: "Ravi, check the stock every Monday by 11 am".
 
     GET  /repeats               {repeats: [...]}   what this person set up or was given; the owner sees all
     POST /repeats               {who, what, often, minute?, send_id} -> {id}

@@ -3,20 +3,27 @@
 The agent, its rules and its two skills are files (agents/listener). What must not depend on a model is here: a quote has
 to be in the message it names, a person has to be somebody at the company, and a date is read by plain rules (jobs.py).
 
-    GET  /listener       {jobs, ai: {available, on, left}, may_set}
+    GET  /listener       {jobs, ai: {available, on, left}, voice: {the same}, may_set}
     POST /listener {on}  the owner's switch
 
 What people write leaves the app only if three things are true: the server has a Claude key and DEVIL_FLOW_LISTENER=on,
 the owner of the company has switched it on, and it has not been used up for today. In all other cases, and whenever
 Claude can't be reached, plain rules do a simpler version. The answer says which it was: `read_by` is "rules" or "ai".
+
+A voice note becomes words under the same switch and the same count, through the speech service of the interview calls
+(discovery/sarvam.py, needs its own key). There is no simpler version: without it, people type. We don't keep the
+recording. The service keeps what it is sent for as long as its own settings say.
 """
 from __future__ import annotations
 
+import base64
+import binascii
 import datetime as dt
 import os
 import re
 
 from .agents import instructions
+from .discovery import sarvam
 from .discovery.when import IST
 from .errors import AccessDenied, StepError, TransientError
 
@@ -41,6 +48,10 @@ def default_model():
         return None
     from .discovery.llm import ClaudeModel
     return ClaudeModel()
+
+
+def default_ears():
+    return sarvam.default_voice() if os.environ.get("DEVIL_FLOW_LISTENER") == "on" else None
 
 
 class Listener:
@@ -68,6 +79,27 @@ class Listener:
     def model(self, model=None) -> "Allowed | None":
         model = model or default_model()
         return Allowed(self, model) if model and self.show(True)["on"] else None
+
+    def hear(self, sound, ears=None) -> str:
+        """The words of a voice note: base64 of up to half a minute, recorded like on the interview call's page."""
+        ears = ears or default_ears()
+        if ears is None or not self.show(True)["on"]:
+            raise ValueError("voice notes are not switched on here, so please type")
+        try:
+            clip = base64.b64decode(sound if isinstance(sound, str) else "", validate=True)
+        except (binascii.Error, ValueError):
+            raise ValueError("not a sound recording") from None
+        sarvam.clip_seconds(clip)
+        if not self.count():
+            raise ValueError("no more voice notes for today, so please type")
+        try:
+            words = ears.hear(clip, "en-IN")  # it then finds out the language by itself
+        except sarvam.VoiceError as e:
+            print(f"a voice note: {e}", flush=True)
+            words = ""
+        if not words.strip():
+            raise ValueError("I could not hear that. Please say it again or type")
+        return words
 
     def count(self) -> bool:
         """One more for today, unless it is switched off or used up. One statement, so two phones can't both take the last."""

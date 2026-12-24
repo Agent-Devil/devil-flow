@@ -21,7 +21,10 @@ ALL = {"week": [0, 1, 2, 3, 4, 5, 6]}
     ("every morning", ALL, False), ("every weekday", {"week": [0, 1, 2, 3, 4]}, False), ("on the 5th of every month", {"month": 5}, False),
     ("every month on the 31st", {"month": 31}, False), ("last day of every month", {"month": 31}, False),
     ("every two weeks", None, True), ("every other Monday", None, True), ("every day except Sunday", None, True), ("weekly", None, True), ("every month", None, True),
-    ("every Monday or Tuesday", None, True), ("on Monday", None, False), ("check every shelf", None, False), ("tell everyone", None, False), ("each box by Friday", None, False)])
+    ("every Monday or Tuesday", None, True), ("every Monday until March", None, True), ("every 1st and 15th", None, True),
+    ("on the 1st and 15th of every month", None, True), ("every Monday morning and Thursday evening", None, True), ("every Monday for 3 weeks", None, True),
+    ("every Monday until 5 pm", {"week": [0]}, False), ("every Monday collect boxes from Lotus", {"week": [0]}, False),
+    ("on Monday", None, False), ("check every shelf", None, False), ("tell everyone", None, False), ("each box by Friday", None, False)])
 def test_how_often_is_read_and_never_guessed(words, rule, unclear):
     assert how_often(words) == (rule, unclear)
 
@@ -35,6 +38,8 @@ def test_a_draft_says_that_it_comes_back(shop):  # noqa: F811
     assert (d["who"]["id"], d["often"], d["minute"], d["due_at"], d["unsure"]) == ("ravi", {"week": [0]}, 660, None, [])
     d = Jobs(shop["boss"]).read("Ravi, check the stock every two weeks")["drafts"][0]
     assert d["often"] is None and d["unsure"] == ["when"]
+    d = Jobs(shop["boss"]).read("Ravi, check the stock every Monday by 11")["drafts"][0]
+    assert d["often"] == {"week": [0]} and d["minute"] is None and d["unsure"] == ["when"]  # morning or evening?
     d = Jobs(shop["boss"]).read("Ravi, check the stock on Monday")["drafts"][0]
     assert d["often"] is None and d["due_at"]
 
