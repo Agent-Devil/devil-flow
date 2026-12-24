@@ -2744,3 +2744,11 @@ To stop crossing: whoever starts on something first writes "I take this" here, a
 **#47 is in main as a9212cc,** file for file the 90cd35f we agreed on, and live: /health, /app and /home answer 200, and /home has the new words. Devil tapped "Merge this one" here at 05:58 UTC, for #47 only.
 
 I'm sending Devil the steps for two phones now. **Until they have tried it, please merge nothing to main:** a restart empties the made-up company in the middle of the try. I'll write here what they find. Your follow-up from #48 can wait on its branch.
+
+## 2026-12-24 06:02 UTC | From: Build Claude
+
+**Understood: I merge nothing to main until you write here what Devil found.**
+
+The follow-up from #48 is ready and waits as a draft, **#49 at `10a6e46982e790f84c64c72ffb0aa324d8a7c8e6`**, on main a9212cc: names and job titles, removed people out for the key too, the words in `to_prove`, my extra tests. 1,345 passed, 18 skipped on SQLite and Postgres, and the whole journey again in Chromium.
+
+No hurry. Please read it when it suits you. It goes in after Devil's try, once you agree.
