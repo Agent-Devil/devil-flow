@@ -2,7 +2,7 @@
 
 Devil Flow is Devil.ai's workflow engine: the part that connects a company's data to its systems and runs
 its operations step by step, reliably, with a record anyone can check. The same engine runs any kind of
-operation. This repo has eight example flows:
+operation. This repo has ten example flows:
 
 | Flow | Team | What it does |
 | --- | --- | --- |
@@ -13,6 +13,8 @@ operation. This repo has eight example flows:
 | [flows/access_request.json](flows/access_request.json) | IT | Picks the AWS group for a new joiner, gets the system owner's approval, grants access once |
 | [flows/support_triage.json](flows/support_triage.json) | Support | Sorts a customer message by topic (keywords or Claude), asks a person when unsure, tells the right team, notes it on the CRM record once |
 | [flows/delivery_check.json](flows/delivery_check.json) | Operations | Pairs the day's shop orders with courier shipments, reports orders never shipped and parcels with no order, saves the report to storage |
+| [flows/leave_request.json](flows/leave_request.json) | Everyone | Someone asks for leave, the lead or the owner answers, the person hears back. Private: others see nothing of it |
+| [flows/spend_request.json](flows/spend_request.json) | Everyone | Someone asks to spend money, the amount decides who answers, nobody answers their own. It pays nothing |
 | [flows/vendor_bills.json](flows/vendor_bills.json) | Accounts | Reads a bill, checks it, books it, gets approval, pays (sandbox only) |
 
 It is our own code, written from our design doc. No code is copied from n8n or any other engine.
@@ -49,6 +51,11 @@ The bills Reader lives in [reader/](reader) with its own README and deploy notes
 finished. They approve or reject, finish a task, get a stuck step moving and send in new work, from a phone
 ([devil_flow/screen.py](devil_flow/screen.py)). To try it with made-up posts and leads: `python examples/screen_demo.py`,
 then paste the key it prints.
+
+**The start page:** open `/home` with the same key. It shows one thing at a time: what waits for you, forms to ask for
+something (leave, money), and what came of what you asked for ([devil_flow/home_screen.py](devil_flow/home_screen.py)).
+Chats, Analytics, News and Organisation are in its bottom bar but not built yet. Its typeface is Anek (Ek Type, SIL Open
+Font License, [devil_flow/web/anek-LICENSE.txt](devil_flow/web/anek-LICENSE.txt)).
 
 **Setting up a client:** on the same screen, Devil.ai's engineer sees who is interviewed, makes the problem list, reads it and
 shows it to the owner, who picks what to fix ([devil_flow/company_screen.py](devil_flow/company_screen.py)). When the design
