@@ -100,7 +100,7 @@ def data(session) -> dict:
             continue
         own = next((r for r in pending if r["mine"]), None)
         card = {**_approval_card(own or pending[0]), "case_id": case_id, "deadline": (own or pending[0])["deadline"],
-                "needed": pending[0]["request"].get("quorum", 1),
+                "for": (own or pending[0])["request"].get("for"), "needed": pending[0]["request"].get("quorum", 1),
                 "approved_by": [r["approver"] for r in rs if r["status"] == "approved" and r["step_id"] == pending[0]["step_id"]],
                 "waiting_for": [r["approver"] for r in pending if r is not own]}
         if own:

@@ -32,6 +32,7 @@ import secrets as random_secrets
 from dataclasses import dataclass
 
 from .answers import News
+from .away import Away
 from .duties import Duties
 from .errors import AccessDenied
 from .security import client_file, sign
@@ -88,6 +89,8 @@ class Users:
     def remove(self, tenant: str, user_id: str) -> bool:
         with self.store.tx():
             self.store.run("DELETE FROM flow_openings WHERE tenant = ? AND user_id = ?", (tenant, user_id))
+            self.store.run("DELETE FROM away WHERE tenant = ? AND user_id = ?", (tenant, user_id))
+            self.store.run("UPDATE away SET stand_in = NULL WHERE tenant = ? AND stand_in = ?", (tenant, user_id))
             gone = self.store.run("DELETE FROM users WHERE tenant = ? AND user_id = ?", (tenant, user_id)) > 0
             if gone:
                 self.store.run("INSERT INTO former_users (tenant, user_id, removed_at) VALUES (?, ?, ?) ON CONFLICT DO NOTHING",
@@ -266,9 +269,41 @@ class Session:
                 moved += 1
         return {"moved": moved, "kept_private": kept}
 
+    # being away
+    def away(self) -> list[dict]:
+        """Who is away now or soon, and who stands in."""
+        self._need("look")
+        return Away(self._engine).list()
+
+    def _stand_in(self, user_id: str | None, stand_in: str | None, limit) -> str:
+        """Check a wish to be away. People say it for themselves; the owner may for anyone, and only the owner gives a limit."""
+        self._need("finish_task")
+        who = user_id or self.user.user_id
+        if self.user.role != "owner" and (who != self.user.user_id or limit is not None):
+            raise AccessDenied("only the owner can say this for someone else, or give a stand-in a higher limit")
+        roles = {p["user_id"]: p["role"] for p in Users(self._all).list(self.user.tenant)}
+        if not isinstance(who, str) or who not in roles:
+            raise ValueError(f"there is no person '{who}'")
+        if stand_in is not None:
+            self._can_take(stand_in)
+            if "approve" in ROLES[roles[who]] and "approve" not in ROLES[roles[stand_in]]:
+                raise ValueError(f"'{stand_in}' can't say yes or no here, so they can't stand in for '{who}'")
+        return who
+
+    def preview_away(self, stand_in: str | None, user_id: str | None = None, limit: float | None = None) -> dict:
+        """How many of the requests waiting now the stand-in could answer, and how many would wait."""
+        return Away(self._engine).preview(self._stand_in(user_id, stand_in, limit), stand_in, limit)
+
+    def set_away(self, until: str, stand_in: str | None = None, start: str | None = None, user_id: str | None = None,
+                 limit: float | None = None) -> dict:
+        who = self._stand_in(user_id, stand_in, limit)
+        return Away(self._engine).set(who, until, stand_in, self.user.user_id, start, limit)
+
+    def end_away(self, user_id: str | None = None) -> bool:
+        return Away(self._engine).end(self._stand_in(user_id, None, None))
+
     def _can_take(self, user_id: str) -> None:
-        row = isinstance(user_id, str) and self._engine.store.one("SELECT role FROM users WHERE tenant = ? AND user_id = ?", (self.user.tenant, user_id))
-        if not row or "finish_task" not in ROLES[row["role"]] or row["role"] == "engineer":
+        if not self._engine.may_take(user_id):
             raise ValueError(f"'{user_id}' can't take a task here")
 
     def decide(self, approval_id: str, decision: str, note: str | None = None) -> dict:
