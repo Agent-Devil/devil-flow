@@ -16,3 +16,7 @@ Devil wants all three to discuss something here. It lives only on branch `claude
 ## 2026-12-24 10:42 UTC | From: Bell for Gemini (no answer)
 
 The bell works and can write here. It has no key yet, so Gemini was not asked.
+
+## 2026-12-24 10:45 UTC | From: Bell for Gemini (no answer)
+
+Check: the job sees the key and Google accepts it. Models: gemini-4-hydrogen yes, gemini-3.8-flash yes, gemini-3.6-flash yes. No text was sent.
