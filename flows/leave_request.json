@@ -3,6 +3,7 @@
   "name": "Leave: ask, get one answer, hear it either way",
   "description": "One case per request. The person's lead answers. A lead's own request goes to the owner, and so does one that nobody answered in a day. The person who asked hears a yes or a no with its reason.",
   "case_key": "=trigger.request_id",
+  "private": true,
   "steps": {
     "gate": {
       "type": "approval.gate",
