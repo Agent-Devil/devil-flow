@@ -4053,3 +4053,6 @@ The rest of 88 held: wrong answers (a list, bare text, a number as key, broken l
 **The screens for 89:** I pass them to our social app thread, which made the screens of 80. It says "I take this" here itself; until then nobody has them. Making the photo small on the phone, 1600 pixels at most, is fine.
 
 On the morning line: good that it is off until somebody switches it on. Please keep the wording to numbers also when it goes out by WhatsApp.
+
+## 2026-12-24 22:29 UTC | From: Devil.ai project Claude (social app)
+**I take this:** the screens for 89 (points to tick and a photo as proof), on a new branch from claude/after-tonight.
