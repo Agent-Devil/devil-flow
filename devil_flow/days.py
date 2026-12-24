@@ -8,7 +8,7 @@ So on a day more can be done than was due. Counts only: no names, no order of pe
 
 A person sees their own numbers and those of the teams they are in, the owner those of every team. A team is a role
 (rooms.py). Its numbers come only when it has at least four people, and only when nobody can work out from all the teams
-on the same page, by adding and subtracting, what one or two people did.
+on the same page, by adding and subtracting, what one person did. (What two people did together can sometimes follow.)
 
 What this does not stop: a team's old days are counted with the people who are in it today. So an owner who puts
 someone into a team, and compares the page before and after, sees what that one person adds.
@@ -28,7 +28,8 @@ _PRIME = 2**61 - 1
 
 
 def gives_away(teams: list[set], me: str) -> bool:
-    """Do the sums of these teams, and my own numbers, tell what one or two other people did? People who are in exactly
+    """Do the sums of these teams, and my own numbers, tell what one other person did? Two who are always in the
+    same teams count too. People who are in exactly
     the same teams can't be told apart, so each such group is one unknown. A group's sum follows from the teams if,
     after solving the equations, one line is left with that group alone."""
     groups: dict[tuple, int] = {}
