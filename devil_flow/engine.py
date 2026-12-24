@@ -171,7 +171,7 @@ class Engine:
         self.lease_s = lease_s
         self.longest_s = longest_s
         self.seen_at = time.monotonic()  # when this worker last looked for work: does it still go round?
-        self.may_take = longest_s  # and how long the step it has now may run
+        self.step_limit = longest_s  # and how long the step it has now may run
         self._everyones = store  # for the lease, which is the worker's and not a client's
         self.breaker_threshold = breaker_threshold
         self.breaker_window_s = breaker_window_s
@@ -491,7 +491,7 @@ class Engine:
     def claim(self) -> dict | None:
         """Take the next ready step and hold a lease on it. Steps of a connector whose breaker is open wait."""
         self._all_clients_only("the worker queue")
-        self.seen_at, self.may_take = time.monotonic(), self.longest_s
+        self.seen_at, self.step_limit = time.monotonic(), self.longest_s
         for _ in range(50):
             with self.store.tx():
                 now = self.clock.now()
@@ -519,7 +519,7 @@ class Engine:
                     (self.worker_id, now + lease, task["case_id"], task["step_id"]))
                 task["attempt"] += 1
                 task["lease_owner"] = self.worker_id
-                self.may_take = max(self.longest_s, lease)
+                self.step_limit = max(self.longest_s, lease)
                 return task
         return None
 
