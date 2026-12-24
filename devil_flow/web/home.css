@@ -122,7 +122,7 @@ nav button[aria-current]{color:var(--I);font-weight:650}
 nav button[aria-current]::before{content:"";position:absolute;inset:0;z-index:0;background:radial-gradient(closest-side,rgb(var(--a)/.5),#0000)}
 nav .word{position:relative;white-space:nowrap}.pic{position:relative;display:grid;place-items:center}
 nav svg{width:min(1.5rem,28px);height:min(1.5rem,28px)}
-nav .mid .pic{width:min(3rem,56px);height:min(3rem,56px);margin:-1.6rem 0 -.1rem;border-radius:50%;color:#fff;background:radial-gradient(circle at 30% 20%,color-mix(in srgb,var(--B),#fff 12%),var(--A) 40%,var(--F) 75%);box-shadow:0 6px 18px rgb(var(--a)/.6),inset 0 1px 0 #fff8}
+nav .mid .pic{width:min(3rem,56px);height:min(3rem,56px);margin:-1.6rem 0 -.1rem;border-radius:50%;color:#fff;background:radial-gradient(circle at 20% -10%,color-mix(in srgb,var(--B),#fff 12%),var(--A) 16%,var(--F) 28%);box-shadow:0 6px 18px rgb(var(--a)/.6),inset 0 1px 0 #fff8}
 nav b{position:absolute;top:.25rem;left:calc(50% + .4rem);min-width:min(1.3rem,24px);height:min(1.3rem,24px);padding:0 .3em;border-radius:calc(1rem*var(--round));font-weight:700;font-size:min(.8rem,15px);line-height:min(1.3rem,24px);text-align:center;background:var(--B);color:light-dark(#fff,#06231d)}
 nav.tight button:not([aria-current]) .word{display:none}
 @media(min-width:60rem){main{padding-top:1.5rem}}
@@ -212,7 +212,7 @@ nav .mid{user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;to
 .faces{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:1rem .5rem;margin:.75rem 0}.faces button{display:grid;justify-items:center;align-content:start;gap:.35rem;text-align:center;line-height:1.15}.faces small{color:var(--mute)}
 
 /* the template: the company's name and picture, the other two styles, and the sheet where everyone makes it theirs */
-#logo{height:2.4rem;max-width:6rem;object-fit:contain;border-radius:calc(.5rem*var(--round))}.where{flex:1 0 auto}#logo:not([hidden])+.where{flex:1 1 0;min-width:0}#logo:not([hidden])+.where h1{font-size:min(1.2rem,5vw);overflow:hidden;text-overflow:ellipsis}#company{display:block;font-size:.85rem;font-weight:600;color:var(--mute);line-height:1.1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#logo{height:2.4rem;max-width:6rem;object-fit:contain;border-radius:calc(.5rem*var(--round))}.where{flex:1 1 0;min-width:0}.where h1{overflow:hidden;text-overflow:ellipsis}#logo:not([hidden])+.where h1{font-size:min(1.2rem,5vw)}header .link{flex:none;white-space:nowrap}@media(max-width:21rem){#logo{display:none}}#company{display:block;font-size:.85rem;font-weight:600;color:var(--mute);line-height:1.1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .top-web.bare-top{height:auto;margin-top:.4rem}
 [data-style=signal] body::before{background:radial-gradient(rgb(var(--ink)/.13) 1px,#0000 1.4px) 0 0/16px 16px,radial-gradient(90% 42% at 80% 0,rgb(var(--a)/.2),#0000),var(--P)}
 [data-style=signal] :is(.slip,.notice,.card){background:var(--solid);box-shadow:inset 0 0 0 1px rgb(var(--ink)/.22),inset 3px 0 0 var(--A)}

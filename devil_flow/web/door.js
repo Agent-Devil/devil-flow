@@ -17,9 +17,10 @@ function device() {
 function keep(token, onlyNow) {
   forget(sessionStorage.getItem('key')); forget(localStorage.getItem('key')); notAsking();
   clearOut();
-  if (sessionStorage.getItem('personal')) dropOwn(); // that one belonged to whoever tried this phone before
+  sessionStorage.removeItem('personal'); // that one belonged to whoever tried this phone before
   key = token; atDoor = null;
   (onlyNow ? sessionStorage : localStorage).setItem('key', token);
+  findOwn();
 }
 // Only this key: another tab may have stored a newer one since.
 function forget(old) { for (const store of [sessionStorage, localStorage]) if (store.getItem('key') === old) store.removeItem('key'); }

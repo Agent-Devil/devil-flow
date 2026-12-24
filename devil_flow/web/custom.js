@@ -80,14 +80,14 @@ function customise(forCompany) {
   parts.push(part('What shows', hides('picture', 'Picture at the top'), which === 'work' && hides('chart', 'Line of days in Analytics'), which === 'work' && hides('calendar', 'Calendar in Analytics')));
   if (forCompany) parts.push(part('Your people', check('People may choose their own style and colour', () => free, on => { free = on; })));
 
-  const send = async look => {
+  const send = async (look, back) => {
     const asked = [key, ownKey];
     save.disabled = plain.disabled = true;
     try {
       const fresh = await (which === 'personal' ? me('POST', '/look', {look}) : call('POST', forCompany ? '/look/company' : '/look', {look}));
       if (asked[0] !== key || asked[1] !== ownKey || trying !== at) return;
       if (which === 'work') looks = tidy(fresh); else ownLook = look;
-      trying = null; closeSheet(); relook(); say(Object.keys(look).length ? 'Saved.' + (now && now.personal && now.personal.made_up ? ' This is the made-up company, so it is forgotten when the server restarts.' : '') : 'Back to the ' + (which === 'work' && !forCompany && Object.keys(company).length ? 'company\'s look.' : 'template.'));
+      trying = null; closeSheet(); relook(); say(!back ? 'Saved.' + (now && now.personal && now.personal.made_up ? ' This is the made-up company, so it is forgotten when the server restarts.' : '') : 'Back to the ' + (which === 'work' && !forCompany && Object.keys(company).length ? 'company\'s look.' : 'template.'));
     } catch (err) { save.disabled = plain.disabled = false; wrong.replaceChildren(el('p', 'warn', icon('triangle-alert'), el('span', '', err.status ? sentence(err.message) : 'No connection. Try again.'))); }
   };
   const save = button('btn main', () => {
@@ -95,10 +95,10 @@ function customise(forCompany) {
     if (fixed) for (const k of ['style', 'colour']) { delete look[k]; if (saved[k] !== undefined) look[k] = saved[k]; }
     if (forCompany) { for (const k of ['name', 'logo']) if (at.brand[k]) look[k] = at.brand[k]; if (!free) look.own_colours = false; }
     send(look);
-  }, 'Save'), plain = button('btn', () => send({}), which === 'work' && !forCompany && Object.keys(company).length ? 'Back to the company\'s look' : 'Back to the template');
-  sheet(forCompany ? 'The company\'s look' : 'Make it yours', stage, ...parts, wrong, el('div', 'row', button('btn', closeSheet, 'Go back'), save), Object.keys(saved).length > 0 && plain);
+  }, 'Save'), kept = forCompany ? Object.fromEntries(Object.entries(company).filter(([k]) => k === 'name' || k === 'logo')) : {}, plain = button('btn', () => send(kept, true), which === 'work' && !forCompany && Object.keys(company).length ? 'Back to the company\'s look' : 'Back to the template');
+  sheet(forCompany ? 'The company\'s look' : 'Make it yours', stage, ...parts, wrong, el('div', 'row', button('btn', closeSheet, 'Go back'), save), Object.keys(saved).length > Object.keys(kept).length && plain);
   show_(); $('sheet').scrollTop = 0;
 }
-// Closed without saving, by any way out: everything as it was.
-$('sheet').addEventListener('close', () => { if (trying) { trying = null; relook(); } });
+// Closed, by any way out: nothing of a sheet stays in the page (it may have shown a code), and a look that wasn't saved goes back.
+$('sheet').addEventListener('close', () => { if ($('sheet').open) return; if ($('sheet').dataset.hold) return $('sheet').showModal(); $('sheet').replaceChildren(); if (trying) { trying = null; relook(); } });
 const lookPart = o => looks && el('section', '', el('h2', '', 'How the app looks'), button('btn', () => customise(false), 'Make it yours'), o.me.role === 'owner' && looks.may_set && button('btn', () => customise(true), 'Set it for the company'));

@@ -84,11 +84,11 @@ function inWords(n) {
 
 function sheet(title, ...children) {
   const box = $('sheet'), body = el('div', '', el('h2', '', title), ...children);
-  box.replaceChildren(body);
+  box.replaceChildren(body); delete box.dataset.hold;
   if (!box.open) box.showModal();
   return body;
 }
-const closeSheet = () => { if ($('sheet').open) $('sheet').close(); };
+const closeSheet = () => { delete $('sheet').dataset.hold; if ($('sheet').open) $('sheet').close(); }; // hold: shown only once, so only its own button closes it
 
 function field(f, n) {
   let input;
@@ -339,6 +339,7 @@ function drawOwn() {
   $('login').hidden = $('door').hidden = true; $('nav').hidden = $('view').hidden = $('cross').hidden = false; $('leave').hidden = !own; $('leave').textContent = 'Settings'; $('cross').textContent = 'Work';
   drawBrand(); $('title').textContent = OWN_VIEWS.find(v => v[0] === view)[1];
   drawTabs({friends: own ? own.asking.length : 0});
+  if (view === 'share' && shown.startsWith('personal share') && sharing.words && document.activeElement.tagName === 'TEXTAREA') return; // someone is writing: what is new shows afterwards
   const state = 'personal ' + view + JSON.stringify([own, ownKey, drawnDay]);
   if (state === shown) return;
   shown = state; $('view').replaceChildren(...ownView());
@@ -362,8 +363,8 @@ function drawTabs(waits) {
   $('nav').classList.toggle('tight', [...$('tabs').querySelectorAll('.word')].some(s => s.offsetWidth > s.parentElement.clientWidth));
 }
 // Nothing of one person stays for the next one on the same phone, not even hidden in the page.
-function clearOut() { scenes.clear(); now = org = looks = trying = null; ownLook = {}; room = null; half = daysOf = 0; drafts.clear(); inServer = ''; own = null; topic = 0; side = 'work'; layLook(); view = 'work'; shown = ''; dropFiles(); closeSheet(); $('sheet').replaceChildren(); if ('speechSynthesis' in window) speechSynthesis.cancel(); }
-function leave(text) { forget(key); key = ''; clearOut(); draw(); say(text); }
+function clearOut() { scenes.clear(); now = org = looks = trying = null; ownLook = {}; room = null; half = daysOf = 0; drafts.clear(); inServer = ''; own = null; Object.assign(sharing, freshShare()); topic = 0; side = 'work'; layLook(); view = 'work'; shown = ''; dropFiles(); closeSheet(); $('sheet').replaceChildren(); if ('speechSynthesis' in window) speechSynthesis.cancel(); }
+function leave(text) { if (!ownPhone()) sessionStorage.removeItem('personal'); forget(key); key = ''; findOwn(); clearOut(); draw(); say(text); }
 async function load(days = true) {
   if (!key || atDoor) return draw();
   const asked = key;

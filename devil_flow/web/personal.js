@@ -2,7 +2,7 @@
 // company's key, except asking whether the side is open and starting an account.
 
 const OWN_VIEWS = [['talk', 'Chats'], ['status', 'Status'], ['mine', 'Personal'], ['share', 'Share'], ['friends', 'People']];
-let own = null, ownKey = localStorage.getItem('personal') || sessionStorage.getItem('personal') || '';
+let own = null, ownKey = '';
 const ownPhone = () => !key || localStorage.getItem('key') === key; // not a shared phone, and not a typed access key
 const mayCross = () => Boolean(ownKey || (now && now.personal && now.personal.open && (ownPhone() || now.personal.made_up)));
 const OUT = 'This phone is signed out of your Personal side.';
@@ -15,8 +15,12 @@ async function me(method, path, body) {
     throw Object.assign(new Error(OUT), {status: 401});
   }
 }
+// The side that belongs to the phone's owner stays in localStorage. Whoever comes in for one shift never sees it, and theirs goes when they sign out.
+const freshShare = () => ({words: '', to: 'close', forDay: false, id: ''}), sharing = freshShare();
+function findOwn() { ownKey = (ownPhone() && localStorage.getItem('personal')) || sessionStorage.getItem('personal') || ''; }
 function keepOwn(token) { dropOwn(); ownKey = token; (ownPhone() ? localStorage : sessionStorage).setItem('personal', token); }
-function dropOwn() { ownKey = ''; own = null; ownLook = {}; localStorage.removeItem('personal'); sessionStorage.removeItem('personal'); }
+function dropOwn() { for (const store of [localStorage, sessionStorage]) if (store.getItem('personal') === ownKey) store.removeItem('personal'); ownKey = ''; own = null; ownLook = {}; Object.assign(sharing, freshShare()); }
+findOwn();
 
 // Crossing over: the other side opens from under the finger.
 function cross(x, y) {
@@ -38,7 +42,7 @@ function holdToCross(b) {
     if (e.button || timer) return;
     const r = b.getBoundingClientRect(), x = r.left + r.width / 2, y = r.top + 24, target = mayCross() || side !== 'work' ? hueFor(side === 'work' ? 'personal' : 'work') : hue;
     n = 0; held = false; b.classList.add('hold');
-    timer = setInterval(() => { if (n % 3 === 0) spark(x, y, 8, 55, target); if (++n >= 9) { stop(); held = true; cross(x, y); } }, 50);
+    timer = setInterval(() => { if (!b.isConnected) return stop(); if (n % 3 === 0) spark(x, y, 8, 55, target); if (++n >= 9) { stop(); held = true; cross(x, y); } }, 50);
   };
   b.onpointerup = b.onpointerleave = b.onpointercancel = stop;
   b.oncontextmenu = e => e.preventDefault();
@@ -88,14 +92,14 @@ function askFriend(link) {
 }
 // A scanned link: #personal-CODE from one's own other phone, #friend-CODE from a friend.
 function ownLink(what, code) {
-  if (what === 'personal' && ownKey) return say('This phone has a Personal side open already. Sign out of that one first.');
-  if (what === 'friend' && !ownKey) return say('Open your Personal side first, then scan the code again.');
+  if (what === 'personal' && ownKey) { draw(); return say('This phone has a Personal side open already. Sign out of that one first.'); }
+  if (what === 'friend' && !ownKey) { draw(); return say('Open your Personal side first, then scan the code again.'); }
   if (side === 'work') { side = 'personal'; layLook(); }
   view = what === 'friend' ? 'friends' : 'mine'; room = null; shown = ''; draw(); if (ownKey) loadOwn();
   if (what === 'friend') askFriend(code); else openOwn(code);
 }
 function recovery(code, before = '') {
-  sheet('Write this down', el('p', 'code', code), el('p', '', before + 'If you lose this phone, this code brings your Personal side back. It is shown only now. Without it or a second phone, nobody can bring it back, not even us.'), button('btn main', closeSheet, 'I wrote it down'));
+  sheet('Write this down', el('p', 'code', code), el('p', '', before + 'If you lose this phone, this code brings your Personal side back. It is shown only now. Without it or a second phone, nobody can bring it back, not even us.'), button('btn main', closeSheet, 'I wrote it down')); $('sheet').dataset.hold = 'yes';
 }
 function ownSheet() {
   sheet(own ? own.me.name : 'Personal', own && own.look && button('btn', () => customise(false), 'Make it yours'), button('btn', () => ownCode('/devices/code', 'On your other phone', 'Scan this with it, or hold the middle button there, choose "I have one already" and type the code. It works for ten minutes. Whoever has it can open your Personal side.'), 'Add my other phone'),
@@ -143,7 +147,6 @@ function statusSheet(people, i, all) {
   sheet(p.id === own.me.id ? 'You' : who(p), pic, ...theirs.map(x => el('div', '', el('p', 'loud', x.words), el('p', 'mute', whenSaid(x.at)), x.mine && button('link', () => { closeSheet(); actOwn(() => me('POST', '/posts/' + x.id + '/remove'), 'Taken away.'); }, 'Take it away'))),
     i < people.length - 1 && button('btn main', () => statusSheet(people, i + 1, all), 'Next'), button('btn', closeSheet, 'Close'));
 }
-const sharing = {words: '', to: 'close', forDay: false, id: ''};
 function shareView(d) {
   const box = el('textarea'), send = el('button', 'btn main', 'Share it'), form = el('form', '', box);
   box.rows = 3; box.maxLength = 1000; box.placeholder = 'What do you want to tell them?'; box.setAttribute('aria-label', 'Your post'); box.value = sharing.words; box.oninput = () => { sharing.words = box.value; sharing.id = ''; };
