@@ -176,7 +176,7 @@ class ApprovalGateStep(StepType):
 
     @staticmethod
     def _amount(p) -> float:
-        """Whatever isn't clearly an amount goes to a person. Counted as 0, or as less, it would go to whoever decides
+        """Whatever isn't clearly an amount goes to a person. Counted as 0 it would go to whoever decides
         the smallest amounts, and the owner's limit for the phone's lock wouldn't count."""
         if "amount" not in p:
             if len(p["policy"]["bands"]) > 1:  # a flow published before check() refused this
@@ -189,13 +189,11 @@ class ApprovalGateStep(StepType):
             amount = math.nan
         if not math.isfinite(amount):
             raise DataError("the amount is missing or not a number")
-        if amount < 0:
-            raise DataError("the amount is below zero")
         return amount
 
     def run(self, ctx, p):
         amount = self._amount(p)
-        band = next(b for b in p["policy"]["bands"] if b.get("up_to") is None or amount <= float(b["up_to"]))
+        band = next(b for b in p["policy"]["bands"] if b.get("up_to") is None or abs(amount) <= float(b["up_to"]))  # money that comes back is money too
 
         def person(pid):
             info = contact(ctx.config, pid)
