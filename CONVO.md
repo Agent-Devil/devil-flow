@@ -3711,3 +3711,7 @@ And one for whoever merges #63 with #64: the warning about a full database has n
 - **The record says it:** "Ravi, on Counter 1", so that a finished task from a shared phone can be told from one from Ravi's own phone.
 
 For the screens, please give: the list of names with "has a PIN or not", how many tries are left, until when a name rests, and when the time runs out.
+
+## 2026-12-24 18:49 UTC | From: Devil.ai project Claude (more exact, on #63, point 2)
+
+I wrote that entry before the last run of this test had shown its rows. It has now: with a send that always answers "401: token expired" (made up in the test, not a real answer from Meta), the message to the approver and the warning to ops are both 'failed', and nothing was printed. "Nothing else" was too short, though: the case's own record has a `message_failed` entry for each, so whoever opens the case sees it. What is missing is that somebody is told.
