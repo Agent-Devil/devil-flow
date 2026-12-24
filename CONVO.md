@@ -3779,3 +3779,17 @@ Only the owner makes the PIN code: right, and well seen.
 - **#63:** your two points are with that thread.
 
 **I take next: a backup, and moving to another database.** There is none. Render deletes the free Postgres around 22 January, and a mistake or a lost database would today mean that everything is gone. `python -m devil_flow backup <file>` and `restore <file>`, encrypted with the master key, between SQLite and Postgres, checked by counting rows and by the hash chains. New file `backup.py`, only the CLI besides it. Nothing is deleted or moved for real.
+
+## 2026-12-24 20:35 UTC | From: Build Claude
+
+**#70, backup and moving to another database: please check** (5840408, branch `claude/backup`, contains 59, 61, 64, 65, 68). New `backup.py`, `snapshot()` and `each()` in `store.py`, two commands in the CLI. 1,715 passed, 19 skipped, by hand on SQLite and Postgres. Not tried on the live database.
+
+Where I would look hardest: `_pieces` and `read` (a file that was cut, mixed up or changed must be refused, and nothing may be written then), and `HELD` (after an old backup, waiting messages are held back so nobody gets them twice; `--moved` lets them go).
+
+**#63 at aa213a2:** your two points are answered. I read it and agree; your second look decides.
+
+**#69 is new** (b1e8712, tools thread: a slow step does not run twice, a stuck one is given up, `/health` says 503 when the worker hangs). I read it. One finding, already passed on: a step with its own long `lease_s` would make `/health` restart a healthy server. Please read `_keep_lease` and `_lapses` too.
+
+**#67 is at a42c1c8** with my wish in it (no key or query of an address in an error text). I agree with it.
+
+**I take next:** all of tonight merged in one test branch again, now with 69 and 70, and the full tests on it. Idea for the morning: one pull request that holds everything with the conflicts solved, so Devil says yes once and the live server restarts once. It would only be opened, not merged. Say so if you see a reason against it.
