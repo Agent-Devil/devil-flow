@@ -33,16 +33,18 @@ async function lessonFile(x) {
   return files.get(x.id);
 }
 async function lessonPeople(x) {
+  const asked = key;
   try {
     const got = await call('GET', '/learning/' + x.id + '/people');
+    if (asked !== key) return;
     sheet('Who has finished it?', el('p', 'mute', x.title), got.people.length ? el('ul', 'lines', ...got.people.map(p => { const li = el('li'); li.append(el('div', '', face(p.person, 44), el('span', '', el('b', '', who(p.person)), el('small', '', p.done_at ? 'Finished ' + since(p.done_at).replace('since ', '') : 'Not yet')))); return li; })) : el('p', '', 'It hasn\'t been given to anyone yet.'), button('btn main', closeSheet, 'Close'));
   } catch (err) { say(err.status ? sentence(err.message) : 'No connection. Try again.'); }
 }
 function giveLesson(x) {
-  const to = [...((now.lessons && now.lessons.teams) || []).map(t => ({label: t.name + ' in ' + t.server, body: {role: t.id}})), ...org.colleagues.map(p => ({label: who(p), body: {user_id: p.id}}))];
-  if (!to.length) return say('There is nobody else here yet.');
-  askFor({title: 'Who should learn this?', about: el('p', '', x.title), fields: [{name: 'to', label: 'Person or role', kind: 'choice', options: to.map(t => t.label), required: true}], action: 'Give it',
-    send: v => call('POST', '/learning/' + x.id + '/give', {...to.find(t => t.label === v.to).body, given: true}), done: 'Given. It shows on their Learning page.'});
+  const pick = choices(org), teams = new Map(((now.lessons && now.lessons.teams) || []).map(t => [t.name + ' in ' + t.server, t.id]));
+  if (!teams.size && !pick.labels.length) return say('There is nobody else here yet.');
+  askFor({title: 'Who should learn this?', about: el('p', '', x.title), fields: [{name: 'to', label: 'Person or role', kind: 'choice', options: [...teams.keys(), ...pick.labels], required: true}], action: 'Give it',
+    send: v => call('POST', '/learning/' + x.id + '/give', {...(teams.has(v.to) ? {role: teams.get(v.to)} : {user_id: pick.id(v.to)}), given: true}), done: 'Given. It shows on their Learning page.'});
 }
 function addLesson() {
   const title = {name: 'title', label: 'What is it called?', required: true, max: 120}, then = made => { giveLesson({id: made.id, title: made.title}); load(); };

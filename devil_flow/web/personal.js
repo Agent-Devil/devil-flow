@@ -70,11 +70,17 @@ function recovery(code) {
   sheet('Write this down', el('p', 'code', code), el('p', '', 'If you lose this phone, this code brings your Personal side back. It is shown only now. Without it or a second phone, nobody can bring it back, not even us.'), button('btn main', closeSheet, 'I wrote it down'));
 }
 function ownSheet() {
-  sheet(own ? own.me.name : 'Personal', button('btn', async () => { try { const c = await me('POST', '/devices/code'); sheet('On your other phone', qrOrNothing(c), el('p', 'code', c.code), el('p', 'mute', 'Hold the middle button there, choose "I have one already" and type this. It works for ten minutes. Whoever has it can open your Personal side.'), button('btn main', closeSheet, 'Close')); } catch (err) { say(err.status ? sentence(err.message) : 'No connection. Try again.'); } }, 'Add my other phone'),
+  sheet(own ? own.me.name : 'Personal', button('btn', () => ownCode('/devices/code', 'On your other phone', 'Hold the middle button there, choose "I have one already" and type this. It works for ten minutes. Whoever has it can open your Personal side.'), 'Add my other phone'),
     button('btn', () => askFor({title: 'Close it on this phone?', about: el('p', '', 'You need a code from another phone, or the one you wrote down, to open it here again.'), fields: [], action: 'Close it', send: () => me('POST', '/sign-out').catch(err => { if (err.status !== 401) throw err; }), after: () => { dropOwn(); shown = ''; draw(); }}), 'Sign out of Personal here'),
     button('btn', () => askFor({title: 'Delete everything?', about: el('p', '', 'Your list, your posts and your friends here are deleted for good. This can\'t be undone.'), fields: [], action: 'Delete it all', send: () => me('POST', '/leave'), after: () => { dropOwn(); shown = ''; draw(); say('Your Personal side is deleted.'); }}), 'Delete my Personal side'), button('btn main', closeSheet, 'Close'));
 }
-const qrOrNothing = c => c.qr && qrCode(c.qr);
+async function ownCode(path, title, text) {
+  const asked = ownKey;
+  try {
+    const c = await me('POST', path);
+    if (asked === ownKey && side === 'personal') sheet(title, c.qr && qrCode(c.qr), el('p', 'code', c.code), el('p', 'mute', text), button('btn main', () => { closeSheet(); loadOwn(); }, 'Close'));
+  } catch (err) { say(err.status ? sentence(err.message) : 'No connection. Try again.'); }
+}
 
 // ---------------------------------------------------------------- the five pages
 
@@ -134,7 +140,7 @@ function friendsView(d) {
   const out = d.asking.map(p => el('div', 'notice', el('p', '', el('b', '', who(p) + ' wants to be your friend here.')), el('p', '', 'Say yes only if you know them.'), el('div', 'row', button('btn', () => actOwn(() => me('POST', '/friends/' + p.id + '/no')), 'No'), button('btn main', () => actOwn(() => me('POST', '/friends/' + p.id + '/yes'), 'You are friends now.'), 'Yes'))));
   out.push(el('section', 'first', el('h2', 'large', d.friends.length ? 'Your people' : 'Nobody here yet'), !d.friends.length && el('p', 'mute', 'Sit next to a friend, show them your code, and say yes when they ask.')));
   if (d.friends.length) out.push(el('div', 'faces', ...d.friends.map(p => button('', () => friendSheet(p), face(p, Math.min(100, innerWidth * .25)), el('b', '', who(p)), p.close && el('small', '', 'Close friend')))));
-  out.push(button('btn main', async () => { try { const c = await me('POST', '/friends/code'); sheet('Show this to your friend', qrOrNothing(c), el('p', 'code', c.code), el('p', 'mute', 'They type it under People on their Personal side. Then you see their name and say yes.'), button('btn main', () => { closeSheet(); loadOwn(); }, 'Close')); } catch (err) { say(err.status ? sentence(err.message) : 'No connection. Try again.'); } }, 'Show my code'),
+  out.push(button('btn main', () => ownCode('/friends/code', 'Show this to your friend', 'They type it under People on their Personal side. Then you see their name and say yes.'), 'Show my code'),
     button('btn', () => { let got; askFor({title: 'Type your friend\'s code', about: null, fields: [{name: 'code', required: true, max: 80}], action: 'Ask', send: async v => { got = await me('POST', '/friends/add', {code: v.code}); }, after: () => { loadOwn(); say(got.name + ' can say yes now.'); }}); }, 'I have a friend\'s code'));
   return out;
 }

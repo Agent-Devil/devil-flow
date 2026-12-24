@@ -9,7 +9,7 @@ $('leave').onclick = () => side === 'personal' ? ownSheet() : askFor({title: 'Si
   send: () => call('POST', '/sign-out', {}).catch(err => { if (![400, 401].includes(err.status)) throw err; }), after: () => leave('You are signed out.')});
 addEventListener('hashchange', atStart);
 $('sheet').onclick = e => { if (e.target === $('sheet') && !$('sheet').querySelector('input,textarea,select')) closeSheet(); };
-const refresh = () => { if (document.hidden || $('sheet').open) return; if (side === 'personal') loadOwn(); else if (key) load(); };
+const refresh = () => { if (document.hidden || $('sheet').open) return; if (side === 'personal') loadOwn(); else if (key) load(false); };
 setInterval(refresh, 15000);
 setInterval(() => { if (!document.hidden && key && room && !$('sheet').open) listen(false); }, 4000);
 document.addEventListener('visibilitychange', refresh);

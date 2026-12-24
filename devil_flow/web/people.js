@@ -26,8 +26,10 @@ function qrCode(rows) {
   return svg;
 }
 async function showCode(title, text, path, body) {
+  const asked = key;
   try {
     const c = await call('POST', path, {...body, page: location.origin + location.pathname});
+    if (asked !== key) return;
     sheet(title, qrCode(c.qr), el('p', '', 'Or type this at ' + location.host + location.pathname), el('p', 'code', c.code), el('p', 'mute', text), button('btn main', () => { closeSheet(); load(); }, 'Close'));
   } catch (err) { say(sentence(err.message)); }
 }

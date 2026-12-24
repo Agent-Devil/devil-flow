@@ -125,7 +125,7 @@ function field(f, n) {
 
 // One form for every question on this page. `send` gets the values and an id that stays the same when they press again.
 function askFor({title, about, fields, action, send, done, stamp: mark, after}) {
-  const inputs = fields.map(field), wrong = el('div', '', ''), once = crypto.randomUUID ? crypto.randomUUID() : Date.now() + '-' + Math.random().toString(36).slice(2);
+  const asked = key, inputs = fields.map(field), wrong = el('div', '', ''), once = crypto.randomUUID ? crypto.randomUUID() : Date.now() + '-' + Math.random().toString(36).slice(2);
   const go = el('button', 'btn main', action), back = button('btn', closeSheet, 'Go back'), form = el('form', '', ...inputs.map(i => i.box), wrong, el('div', 'row', back, go));
   let sure = false;
   wrong.setAttribute('role', 'alert');
@@ -150,6 +150,7 @@ function askFor({title, about, fields, action, send, done, stamp: mark, after}) 
     go.disabled = back.disabled = true;
     try {
       const answer = await send(values, once);
+      if (asked !== key) return; // signed out while it was on its way
       closeSheet();
       if (after) return after();
       if (mark) await stamp(mark);
@@ -314,7 +315,12 @@ function workView(d) {
   out.push(el('p', 'all', all));
   return out;
 }
-function go(id) { view = id; room = null; draw(); scrollTo(0, 0); }
+function go(id) { view = id; room = null; draw(); scrollTo(0, 0); if (id === 'work' || id === 'analytics') newDays(); }
+// The days are counted from weeks of the record, so they are asked for only when someone looks, or has done something.
+async function newDays() {
+  const asked = key, days = await call('GET', '/days').catch(() => null);
+  if (asked === key && now && days) { now.days = days; draw(); }
+}
 function draw() {
   if (floorDay !== new Date().getDay()) layFloor();
   if (side === 'personal' && !atDoor) return drawOwn();
@@ -355,20 +361,22 @@ function drawTabs(waits) {
   $('nav').classList.toggle('tight', [...$('tabs').querySelectorAll('span')].some(s => s.offsetWidth > s.parentElement.clientWidth));
 }
 // Nothing of one person stays for the next one on the same phone, not even hidden in the page.
-function clearOut() { now = org = null; lineAt = room = null; half = daysOf = 0; inServer = ''; own = null; topic = 0; if (side !== 'work') { side = 'work'; layFloor(); } view = 'work'; shown = ''; dropFiles(); closeSheet(); $('sheet').replaceChildren(); if ('speechSynthesis' in window) speechSynthesis.cancel(); }
+function clearOut() { now = org = null; lineAt = room = null; half = daysOf = 0; drafts.clear(); inServer = ''; own = null; topic = 0; if (side !== 'work') { side = 'work'; layFloor(); } view = 'work'; shown = ''; dropFiles(); closeSheet(); $('sheet').replaceChildren(); if ('speechSynthesis' in window) speechSynthesis.cancel(); }
 function leave(text) { forget(key); key = ''; clearOut(); draw(); say(text); }
-async function load() {
+async function load(days = true) {
   if (!key || atDoor) return draw();
   const asked = key;
+  if (!now || floorDay !== new Date().getDay()) days = true;
   try {
     const [d, back, o] = await Promise.all([call('GET', '/app/data'), call('GET', '/news?unseen=1').catch(() => ({news: []})), organisation().catch(() => null)]);
     d.news = back.news;
     d.questions = o && o.staff ? await call('GET', '/questions').catch(() => null) : null;
     await besides(d);
-    [d.rooms, d.lessons, d.days, d.stories, d.personal] = await Promise.all([call('GET', '/rooms').catch(() => null), call('GET', '/learning').catch(() => null), call('GET', '/days').catch(() => null), call('GET', '/stories').catch(() => null), call('GET', '/personal').catch(() => null)]);
+    let counted;
+    [d.rooms, d.lessons, counted, d.stories, d.personal] = await Promise.all([call('GET', '/rooms').catch(() => null), call('GET', '/learning').catch(() => null), days ? call('GET', '/days').catch(() => null) : null, call('GET', '/stories').catch(() => null), call('GET', '/personal').catch(() => null)]);
     d.sheet = o && leads(o.me) ? await call('GET', '/day-sheet').catch(() => null) : null;
     if (asked !== key) return;
-    now = d; org = o || org; draw();
+    d.days = counted || (now && now.days); now = d; org = o || org; draw();
     if (d.sheet && view === 'work') sheetRead();
   } catch (err) {
     if (asked !== key) return;
