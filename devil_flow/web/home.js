@@ -161,7 +161,7 @@ function askFor({title, about, fields, action, send, done, stamp: mark, after}) 
       await load();
       say(typeof done === 'function' ? done(answer) : done);
     } catch (err) {
-      stop(err.status ? err.message : 'No connection. Press again when you are online, it will not be sent twice.');
+      stop(err.status ? err.message : err.told || 'No connection. Press again when you are online, it will not be sent twice.');
     }
   };
   sheet(title, about, form);
@@ -189,8 +189,8 @@ function facts(f) {
 function more(dl) {
   return dl && el('details', '', el('summary', '', 'Details'), dl);
 }
-// First what others wait for, the oldest first. Then this person's own work, by the day it is needed. What they said they can't do comes last.
-const queue = d => [...d.mine.map(x => ({kind: 'answer', x})), ...d.stuck.filter(s => s.mine).sort((a, b) => Boolean(a.cannot) - Boolean(b.cannot) || (a.due || Infinity) - (b.due || Infinity) || a.since - b.since).map(x => ({kind: 'work', x}))];
+// First what others wait for, the oldest first: requests, then questions. Then this person's own work, by the day it is needed. What they said they can't do comes last.
+const queue = d => [...d.mine.map(x => ({kind: 'answer', x})), ...((d.questions || {}).for_me || []).filter(q => !(q.later * 1000 > Date.now())).map(x => ({kind: 'question', x})), ...d.stuck.filter(s => s.mine).sort((a, b) => Boolean(a.cannot) - Boolean(b.cannot) || (a.due || Infinity) - (b.due || Infinity) || a.since - b.since).map(x => ({kind: 'work', x})), ...((d.questions || {}).for_me || []).filter(q => q.later * 1000 > Date.now()).map(x => ({kind: 'question', x}))];
 
 function answer(a, yes) {
   const failed = a.failed || [], reason = !yes || failed.length > 0;
@@ -198,7 +198,7 @@ function answer(a, yes) {
     about: el('div', '', el('p', '', titleOf(a)), a.facts.amount > 0 && el('p', '', el('b', '', rupees(a.facts.amount))), ...failed.map(t => el('p', 'warn', icon('triangle-alert'), el('span', '', t)))),
     fields: reason ? [{name: 'note', label: yes ? 'Why is a yes still right?' : 'Why not?', kind: 'long', required: true, max: 500}] : [],
     action: yes ? 'Yes' : 'No', stamp: yes ? 'Yes' : 'No',
-    send: v => call('POST', '/approvals/' + a.approval_id + '/decide', {decision: yes ? 'approve' : 'reject', note: v.note || null}),
+    send: async v => call('POST', '/approvals/' + a.approval_id + '/decide', {decision: yes ? 'approve' : 'reject', note: v.note || null, ...(yes ? {seen: shownOriginals(a), ...(a.lock ? {lock: await openLock({approval_id: a.approval_id})} : {})} : {})}),
     done: r => !yes ? 'You said no. They will see your reason.' : r.pending ? 'Your yes is saved. One more person has to answer.' : 'You said yes.'});
 }
 // A slip: what it says, and a stub to answer on. An amount is the first thing anyone looks for, so it is the biggest.
@@ -206,9 +206,9 @@ function answerSlip(a) {
   const failed = a.failed || [], sum = a.facts.amount > 0;
   return {body: [sum && el('p', 'sum', rupees(a.facts.amount)), el('h2', '', slipTitle(a)),
     ...failed.map(t => el('p', 'warn', icon('triangle-alert'), el('span', '', t))), !failed.length && a.line && el('p', '', a.line),
-    facts(a.facts), a.approved_by.length > 0 && el('p', '', people(a.approved_by) + ' already said yes.'),
-    a.waiting_for.length > 0 && el('p', '', 'Also waits for ' + people(a.waiting_for) + '.')],
-  stub: [button('', () => answer(a, false), 'No'), button('yes', () => answer(a, true), 'Yes')]};
+    facts(a.facts), originalsPart(a.originals), talkPart(a), a.approved_by.length > 0 && el('p', '', people(a.approved_by) + ' already said yes.'),
+    a.waiting_for.length > 0 && el('p', '', 'Also waits for ' + people(a.waiting_for) + '.'), ...(a.lock && !hasLock() ? lockNeeded() : []), askLink(a)],
+  stub: [button('', () => answer(a, false), 'No'), (!a.lock || hasLock()) && button('yes', () => answer(a, true), 'Yes')]};
 }
 // "by Friday, 26 December". The time only counts when it isn't the end of a day.
 function byWhen(due) {
@@ -229,7 +229,7 @@ function workSlip(s) {
     action: 'Send', send: v => call('POST', step + '/new-date', v), done: 'Your day is saved. Whoever asked for this hears it.'}), s.due ? 'Another day' : 'Name a day');
   const cannot = !s.cannot && button('', () => askFor({title: 'What is in the way?', about: about(), fields: [{name: 'reason', label: 'Say why', kind: 'long', max: 500, required: true}],
     action: 'Send', stamp: 'Can\'t', send: v => call('POST', step + '/cannot', v), done: 'Whoever asked for this hears it now.'}), 'I can\'t');
-  return {body: [el('h2', '', titleOf(s)), s.why && el('p', '', niceDates(s.why)), more(facts(s.facts)), el('p', '', whenLine(s)), org && org.colleagues.length > 1 && button('link', () => handOn(s, step), 'Give it to someone else'),
+  return {body: [el('h2', '', titleOf(s)), s.why && el('p', '', niceDates(s.why)), more(facts(s.facts)), el('p', '', whenLine(s)), org && org.colleagues.length > 1 && button('link', () => handOn(s, step), 'Give it to someone else'), talkPart(s), askLink(s),
     !simple && el('p', '', 'This one needs a longer answer. Open it in the full list below.')],
   stub: [simple && button('yes', () => askFor({title: 'Finish this?', about: el('p', '', titleOf(s)),
     fields: s.finish.fields.map(f => ({...f, label: words(f.name)})), action: 'Done', stamp: 'Done',
@@ -241,11 +241,11 @@ function readAloud(text) {
 }
 function nextSlip(d) {
   const line = queue(d), first = line[0], more = line.length - 1;
-  const label = first && first.kind === 'answer' ? 'Someone waits for your answer' : 'Next for you';
-  const text = first ? (first.kind === 'answer' ? slipTitle : titleOf)(first.x) + (first.kind === 'answer' && first.x.facts.amount > 0 ? '. ' + first.x.facts.amount + ' rupees' : '') : 'Nothing needs you now';
+  const label = first && first.kind === 'answer' ? 'Someone waits for your answer' : first && first.kind === 'question' ? who(first.x.asker) + ' asks you' : 'Next for you';
+  const text = first ? (first.kind === 'question' ? first.x.words : (first.kind === 'answer' ? slipTitle : titleOf)(first.x)) + (first.kind === 'answer' && first.x.facts.amount > 0 ? '. ' + first.x.facts.amount + ' rupees' : '') : 'Nothing needs you now';
   const read = 'speechSynthesis' in window && button('', () => readAloud(label + '. ' + text), icon('volume-2'));
   if (read) read.setAttribute('aria-label', 'Read it to me');
-  const {body, stub} = first ? (first.kind === 'answer' ? answerSlip : workSlip)(first.x) : {body: [el('h2', '', text), el('p', '', 'When something does, it shows here.')], stub: null};
+  const {body, stub} = first ? {answer: answerSlip, question: questionSlip, work: workSlip}[first.kind](first.x) : {body: [el('h2', '', text), el('p', '', 'When something does, it shows here.')], stub: null};
   const slip = el('article', 'slip' + (!stub ? ' bare' : stub.filter(Boolean).length > 2 ? ' three' : ''), el('div', 'body', el('div', 'top', el('p', '', label), read), ...body), stub && el('div', 'stub', ...stub));
   slip.id = 'slip';
   return el('section', '', el('div', 'pile' + (more > 1 ? ' many' : more > 0 ? ' two' : ''), slip), more > 0 && el('p', 'after', more + ' more after this'));
@@ -292,22 +292,23 @@ function newsLine(n) {
 // Only the newest word about each request, and it stays here until the person says they have read it.
 const latest = news => news.filter((n, i) => news.findIndex(x => x.case_id === n.case_id) === i);
 const AT_ONCE = 5;
-function cameBack(news) {
-  const lines = latest(news), shown = lines.slice(0, AT_ONCE), more = lines.length - shown.length, cases = new Set(shown.map(n => n.case_id));
+function cameBack(news, answered) {
+  const heard = answered.slice(0, AT_ONCE), lines = latest(news), shown = lines.slice(0, AT_ONCE - heard.length), more = lines.length + answered.length - shown.length - heard.length, cases = new Set(shown.map(n => n.case_id));
   const read = button('btn', async () => {
     read.disabled = true;
-    try { await call('POST', '/news/seen', {ids: news.filter(n => cases.has(n.case_id)).map(n => n.id)}); await load(); } catch (err) { read.disabled = false; say(sentence(err.message)); }
+    try { if (shown.length) await call('POST', '/news/seen', {ids: news.filter(n => cases.has(n.case_id)).map(n => n.id)}); if (heard.length) await call('POST', '/questions/seen', {ids: heard.map(q => q.id)}); await load(); } catch (err) { read.disabled = false; say(sentence(err.message)); }
   }, 'Got it');
-  return el('section', 'back', el('h2', '', 'What came back'), el('ul', 'stubs', ...shown.map(newsLine)), more > 0 && el('p', 'after', more + ' more after these'), read);
+  return el('section', 'back', el('h2', '', 'What came back'), el('ul', 'stubs', ...heard.map(answeredLine), ...shown.map(newsLine)), more > 0 && el('p', 'after', more + ' more after these'), read);
 }
 
 // ---------------------------------------------------------------- the page
 
 function workView(d) {
-  const news = d.news || [], told = new Set(latest(news).slice(0, AT_ONCE).map(n => n.case_id)), asked = (d.asked || []).filter(a => !told.has(a.case_id));
+  const news = d.news || [], q = d.questions || {answered: [], mine: []}, told = new Set(latest(news).slice(0, AT_ONCE - Math.min(q.answered.length, AT_ONCE)).map(n => n.case_id)), asked = (d.asked || []).filter(a => !told.has(a.case_id));
   const out = [nextSlip(d)], older = (d.more && d.more.asked) || 0, all = el('a', '', 'Open the full list');
   all.href = '/app'; all.onclick = e => { e.preventDefault(); fullList(); };
-  if (news.length) out.push(cameBack(news));
+  if (news.length || q.answered.length) out.push(cameBack(news, q.answered));
+  if (q.mine.length) out.push(waitingFor(q.mine));
   if (d.sheet) out.push(daySheet(d.sheet));
   if (d.forms.length) out.push(el('section', 'asks', el('h2', '', 'Ask for something'), ...d.forms.map(askButton)));
   if (asked.length) out.push(el('section', '', el('h2', '', 'What you asked for'), el('ul', 'stubs', ...asked.map(askedLine)), older > 0 && el('p', 'after', older + ' older ones are in the full list.')));
@@ -339,13 +340,15 @@ function draw() {
   $('nav').classList.remove('tight');
   $('nav').classList.toggle('tight', [...$('tabs').querySelectorAll('span')].some(s => s.offsetWidth > s.parentElement.clientWidth));
 }
-function leave(text) { key = ''; now = org = null; view = 'work'; forget(); closeSheet(); draw(); say(text); }
+function leave(text) { dropFiles(); key = ''; now = org = null; view = 'work'; forget(); closeSheet(); draw(); say(text); }
 async function load() {
   if (!key || atDoor) return draw();
   const asked = key;
   try {
     const [d, back, o] = await Promise.all([call('GET', '/app/data'), call('GET', '/news?unseen=1').catch(() => ({news: []})), organisation().catch(() => null)]);
     d.news = back.news;
+    d.questions = o && o.staff ? await call('GET', '/questions').catch(() => null) : null;
+    await besides(d);
     d.sheet = o && leads(o.me) ? await call('GET', '/day-sheet').catch(() => null) : null;
     if (asked !== key) return;
     now = d; org = o || org; draw();

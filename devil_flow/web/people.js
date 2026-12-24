@@ -7,9 +7,9 @@ const leads = me => ['owner', 'manager'].includes(me.role);
 async function organisation() {
   const me = await call('GET', '/me'), boss = me.role === 'owner';
   const staff = me.role !== 'viewer' && me.role !== 'engineer';
-  const [door, list, mine, with_, gone] = await Promise.all([leads(me) ? call('GET', '/joining') : {joining: []}, boss ? call('GET', '/people') : {people: []}, call('GET', '/devices'),
-    staff ? call('GET', '/colleagues') : {colleagues: []}, staff ? call('GET', '/away') : {away: []}]);
-  return {me, joining: door.joining, people: list.people, devices: mine.devices, colleagues: with_.colleagues, away: gone.away, staff};
+  const [door, list, mine, with_, gone, locks] = await Promise.all([leads(me) ? call('GET', '/joining') : {joining: []}, boss ? call('GET', '/people') : {people: []}, call('GET', '/devices'),
+    staff ? call('GET', '/colleagues') : {colleagues: []}, staff ? call('GET', '/away') : {away: []}, leads(me) ? call('GET', '/locks') : {locks: [], from_amount: null}]);
+  return {me, joining: door.joining, people: list.people, devices: mine.devices, colleagues: with_.colleagues, away: gone.away, locks, staff};
 }
 // How many things wait on the Organisation page, for the number on its button.
 const orgCount = o => !o ? 0 : o.joining.length + o.people.filter(p => p.let_in_by).length + o.me.new_devices.length;
@@ -78,6 +78,7 @@ function organisationView(o) {
   })), button('btn', () => askFor({title: 'Make a join code?', about: el('p', '', 'For the wall or a new colleague. It replaces the code you made before, and only opens "ask to join". You still let each person in.'),
     fields: [], action: 'Make it', send: async () => null, after: () => showCode('Scan to join', 'Whoever scans it asks to join, and shows you a number.', '/join-code', {})}), 'Bring someone in')));
   if (o.staff) out.push(awayPart(o));
+  if (leads(o.me)) out.push(lockPart(o));
   out.push(el('section', '', el('h2', '', 'Where you are signed in'), el('ul', 'rows', ...o.devices.map(d => row(d.name, d.this ? 'This one' : since(d.seen_at).replace('since', 'Last used'),
     !d.this && button('btn', () => act(() => call('POST', '/sign-out', {device: d.id}), 'Signed out there.'), 'Sign out')))),
     !o.devices.length && el('p', 'mute', 'You came in with an access key.'),
