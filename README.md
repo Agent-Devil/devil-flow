@@ -230,6 +230,24 @@ leaves out what changed exactly at the moment asked for; an order seen twice is 
 own pages and were tried on stand-ins, not yet on a real shop. WooCommerce sends amounts as text (`"10.50"`), which the version that
 saves files (`data_sync_files`) still refuses: there the case stops for a person and nothing is saved.
 
+**A real CRM.** The same for leads, in `config.crm`. `names` gives a field the CRM's name for it (`null` leaves it out), `always` adds
+fields, and `shape` puts them where the CRM wants them. Some CRMs answer "fine" to the call and refuse the lead inside the answer;
+`accepted` says what the answer must hold. Otherwise the case stops for a person with the CRM's own words.
+
+```
+Zoho:     {"contacts_url": "https://www.zohoapis.in/crm/v8/Leads/upsert", "auth_as": "Authorization: Zoho-oauthtoken {key}",
+           "names": {"name": "Last_Name", "email": "Email", "phone": "Phone", "source": "Lead_Source", "note": "Description"},
+           "shape": {"data": ["{fields}"], "duplicate_check_fields": ["Email"]},
+           "accepted": {"field": "data.0.status", "values": ["success"], "why": "data.0.message"}}
+HubSpot:  {"contacts_url": "https://api.hubapi.com/crm/v3/objects/contacts",
+           "names": {"name": "firstname", "source": null, "note": null}, "shape": {"properties": "{fields}"},
+           "accepted": {"field": "id"}}
+```
+
+Zoho's `upsert` address updates a person it knows by email instead of adding a second one. Empty fields are not sent, so they do
+not wipe what the CRM has. For HubSpot, put the name of your own field for the
+message in `note`; `null` leaves the message out. These settings follow the CRMs' own pages and were tried on stand-ins, not yet on a real CRM.
+
 **Posts are looked at first.** `post.check` counts the letters, hashtags and @ names of a post and opens the link to its
 picture, before anybody is asked to approve it. The writer hears in plain words what the site would refuse ("The picture is
 too tall ..."). The limits stand in the flow, so each site has its own. The Instagram flow uses Meta's: JPEG, 8 MB, 4:5 to

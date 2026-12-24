@@ -461,10 +461,38 @@ def _reason(body: str) -> tuple[str, bool]:
 
 
 def _field(doc, path: str):
-    """`a.b` of a JSON answer; the answer itself for \"\" or \".\"; None when it is not there."""
+    """`a.b` of a JSON answer (a.0.b goes into a list); the answer itself for \"\" or \".\"; None when it is not there."""
     for k in path.split(".") if path not in ("", ".") else ():
-        doc = doc.get(k) if isinstance(doc, dict) else None
+        if isinstance(doc, list) and k.isdecimal():
+            doc = doc[int(k)] if int(k) < len(doc) else None
+        else:
+            doc = doc.get(k) if isinstance(doc, dict) else None
     return doc
+
+
+def _in_their_words(p) -> object:
+    """What is sent, with the names and in the form the other system wants (json_names, json_always, json_shape)."""
+    ours, names, always, shape = p.get("json"), p.get("json_names"), p.get("json_always"), p.get("json_shape")
+    if not (names or always or shape):
+        return ours
+    if not isinstance(ours, dict):
+        raise PermanentError("json_names, json_always and json_shape need json to be an object", not_applied=True)
+    # nothing empty: the other system may know the person already, and would put the empty value over what it has
+    fields = {**(always or {}), **{(names or {}).get(k, k): v for k, v in ours.items() if (names or {}).get(k, k) and v not in (None, "")}}
+
+    def fill(part):
+        if isinstance(part, dict):
+            return {k: fill(v) for k, v in part.items()}
+        if isinstance(part, list):
+            return [fill(v) for v in part]
+        if part == "{fields}":
+            return fields
+        if isinstance(part, str) and re.fullmatch(r"\{\w+\}", part):
+            if part[1:-1] not in ours:
+                raise PermanentError(f"json_shape: there is no field {part}", not_applied=True)
+            return ours[part[1:-1]]
+        return part
+    return fill(shape) if shape else fields
 
 
 def _with_field(doc, path: str, value):
@@ -475,7 +503,9 @@ def _with_field(doc, path: str, value):
 
 
 class HttpPostStep(_Http):
-    params = {**_Http.params, "check_done": {"type": "object"}}
+    params = {**_Http.params, "check_done": {"type": "object"}, "json_names": {"type": "object"}, "json_always": {"type": "object"},
+              "json_shape": {"type": "object"}, "accepted": {"type": "object"}}
+    usual_empty = (*_Http.usual_empty, "json_names", "json_always", "json_shape", "accepted")
     name = "http.post"
     side_effect = "write"
     method = "POST"
@@ -485,10 +515,21 @@ class HttpPostStep(_Http):
                    "[values], wait: [values]}. After an unclear failure the field is read from url first. With first: true it is "
                    "also read before anything is sent, for systems that need time to prepare: a not_done value sends, a wait value "
                    "tries again later, and failed: {value: \"what the person should do\"} stops with those words (why: a second "
-                   "field to quote).")
+                   "field to quote). Some systems answer 200 also when they refuse: accepted: {field: \"data.0.status\", values: "
+                   "[\"success\"], why: \"data.0.message\"} says what the answer must hold (without values: the field must be there). "
+                   "json_names: {name: \"Last_Name\"} sends a field under the name the other system has for it (null leaves it out, and "
+                   "empty fields are left out), json_always adds fields, and json_shape: {data: [\"{fields}\"]} puts them where the "
+                   "system wants them (\"{email}\" is one field). All of these can come from config, so one flow fits several systems.")
 
     def check(self, step, flow):
         c, problems = step.params.get("check_done"), super().check(step, flow)
+        a = step.params.get("accepted")
+        if isinstance(a, dict):
+            if not a.get("field"):
+                problems.append("accepted needs field: where the answer says whether it worked")
+            problems += [f"accepted: unknown key '{k}'" for k in a if k not in ("field", "values", "why")]
+            if not isinstance(a.get("values", []), list):
+                problems.append("accepted.values must be a list")
         if c is None:
             return problems
         problems += [f"check_done needs {k}" for k in ("url", "field", "done") if not c.get(k)]
@@ -541,7 +582,19 @@ class HttpPostStep(_Http):
             except StepError as e:
                 e.details["not_applied"] = True  # we only looked
                 raise
-        return self._call(ctx, p, idem_key=key)
+        out = self._call(ctx, {**p, "json": _in_their_words(p)}, idem_key=key)
+        a = p.get("accepted")
+        if a:
+            said = _field(out["json"], a["field"])
+            if said in (None, "", [], {}):
+                why = _field(out["json"], a["why"]) if a.get("why") else None
+                raise DataError(f"HTTP {out['status']}, but the answer has no {a['field']}, so nobody knows whether it was taken"
+                                + _reason(json.dumps({"message": why}))[0], body=ctx.scrub(json.dumps(out["json"]))[:500], answered=True)
+            if a.get("values") and said not in a["values"]:
+                why = _field(out["json"], a["why"]) if a.get("why") else None
+                raise DataError(f"HTTP {out['status']}, but it was refused: {a['field']} is {ctx.scrub(str(said))[:100]}" + _reason(json.dumps({"message": why}))[0],
+                                body=ctx.scrub(json.dumps(out["json"]))[:500], answered=True, not_applied=True)
+        return out
 
     def run(self, ctx, p):
         return ctx.effect("post", lambda key: self._send(ctx, p, key), resend_safe=bool(p.get("safe_to_resend")))
