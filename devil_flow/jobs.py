@@ -29,15 +29,17 @@ import re
 
 from . import listening
 from .discovery.when import IST, Wish, read
-from .often import ANY_DAY, how_often
+from .often import ANY_DAY, how_often, weekdays_in
 from .rooms import staff, text
 from .sight import person
 
 FLOW = "quick_job"
 LONGEST = 500
 FARTHEST = 366 * 86400
+HALF_A_YEAR = 183 * 86400
 
 _MONTH = (r"(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sept?(?:ember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\b")
+_MONTHS = "jan feb mar apr may jun jul aug sep oct nov dec".split()
 # a number is part of a time only with one of these behind it; "send 12 photos by Friday" is not about 12 o'clock
 _PLAIN_NUMBER = re.compile(r"(?<![\d/:.])\d+(?![\d/:]|\.\d|(?:st|nd|rd|th)\b|\s*(?:a\.?m\b|p\.?m\b|baje\b|o'?\s?clock\b|min|hour|hr|ghant|"
                            rf"(?:of\s+)?{_MONTH}))", re.I)
@@ -62,13 +64,26 @@ _BARE_HOUR = re.compile(r"\b(?:by|before|at|till|until|around)\s+\d{1,2}\b(?![:/
 _A_DAY = rf"(?:{ANY_DAY}|today|tomorrow|tmrw?|aaj|kal|parso+n?|day after tomorrow|\d{{1,2}}(?:/\d{{1,2}}(?:/\d{{2,4}})?|(?:st|nd|rd|th)\b|\s+{_MONTH})|{_MONTH}\s+\d)"
 _BEFORE = re.compile(r"\b(?:before|pehle)\b", re.I)
 _BEFORE_A_DAY = re.compile(rf"\bbefore\s+(?:the\s+|next\s+|this\s+)?{_A_DAY}|{_A_DAY}\s+(?:se|ke)\s+pehle\b", re.I)
+_UNIT = r"(?:days?|din|weeks?|hafte|months?|mahine|years?|quarters?|hours?|hrs?|ghant[ae]|min(?:ute)?s?)"
+# "two days before Friday", but "the day before Friday" is a day we know
+_COUNTED_FROM = re.compile(rf"(?<!the day )(?<!the )\b{_UNIT}\s+(?:before|after|from|prior|ahead|pehle|baad)\b", re.I)
+# with one of these in it and no date found, somebody meant a time that we can't read
+_ABOUT_TIME = re.compile(rf"\b(?!may\b){_MONTH}|\b(?:by|in|until|till|before|from|after|for|next|this|of)\s+may\b|\b{_N}\s+{_UNIT}\b|\b(?:{ANY_DAY}|midnight|tonight)\b|"
+                         r"\b(?:by|on|before|until|till)\s+(?:the\s+)?\d{1,3}(?:st|nd|rd|th)\b", re.I)
+_NTH_THING = re.compile(rf"\b\d{{1,2}}(?:st|nd|rd|th)\s+(?!(?:of|tak|ko|se|ke|at|by|before|after|or|and|in|for|morning|evening|afternoon)\b|{_MONTH})(?=[^\W\d])", re.I)
+_WITH_YEAR = (re.compile(rf"\b(?P<d>\d{{1,2}})(?:st|nd|rd|th)?\s*(?:of\s+)?(?P<m>{_MONTH}),?\s+(?P<y>20\d\d)\b", re.I),
+              re.compile(rf"\b(?P<m>{_MONTH})\s+(?P<d>\d{{1,2}})(?:st|nd|rd|th)?,?\s+(?P<y>20\d\d)\b", re.I))
 _TWO_WAYS = re.compile(r"\b(?:or|not|don'?t|except|unless|after|maybe|nahi+n?|mat|baad)\b", re.I)
 _ORDER = re.compile(r"^(?:(?:please|pls|hey|hi|hello|ok|so)[\s,]+)*(?:(?:ask|tell|remind|get|can|could|will)\s+)?$", re.I)
 _AFTER = re.compile(r"^(?:\s*[,:-]\s*|\s+ko\s+|\s+)(?:(?:please|pls)\s+)?(?:(?:to|will|should|must|has to|needs to|can you|could you|bolo|kaho|bolna)\s+)?(?:(?:please|pls)\s+)?", re.I)
 _NEWS = re.compile(r"^\s+(?:is|was|has(?!\s+to\b)|had|said|says|did|came|went|are|and|or|i|we|'s)\b", re.I)
 _SUM = r"(?:₹|\brs\b\.?|\binr\b)\s*\d|\d[\d,.]*\s*(?:k\b|rs\b|rupees?\b|rupaye\b|rupaiya\b|lakhs?\b|crores?\b|/-)"
 _LABEL = r"(?:list|copy|of|order|invoice|bill|number|no|code|page|room|form|ticket|case|batch|item|part|model|file|version|all|about)\b"
-_PAYING = re.compile(rf"(?:^|[,.;:!]|\b(?:and|then|please|pls|bhai)\b)\s*(?:pay(?!\s*(?:attention|heed|a visit|slip|roll|day))|(?:gpay|google pay)(?!\s+(?:is|qr|code|app|machine)))\s+\w"
+_PAPER = r"(?!\s+(?:slips?|sheets?|list|details|reports?|receipts?|reminders?|proof|screenshot|link|status|copy|history|policy|form|request|box|book|register|counter)\b)"
+_PAYING = re.compile(rf"\b(?:send|give|transfer|release|clear|settle|make|do|process|hand over|return|lend|deposit)\s+(?:\w+\s+){{0,4}}?(?:money|cash|payments?|dues|salary|salaries|wages|advance|refunds?){_PAPER}(?![\w])"
+                     rf"|\b(?:clear|settle)\s+(?:\w+\s+){{0,3}}?(?:bills?|balance|account){_PAPER}(?![\w])"
+                     rf"|\b(?:recharge|top ?up)\b[^.!?\n]{{0,60}}?(?:{_SUM}|\bfor\s+\d{{2,}})"
+                     rf"|(?:^|[,.;:!]|\b(?:and|then|please|pls|bhai)\b)\s*(?:refund{_PAPER}|pay(?!\s*(?:attention|heed|a visit|slip|roll|day))|(?:gpay|google pay)(?!\s+(?:is|qr|code|app|machine)))\s+\w"
                      rf"|\b(?:gpay|google pay|phonepe|paytm|upi|neft|imps|rtgs)\b[^.!?\n]{{0,60}}?(?:{_SUM}|\b\d[\d,]{{2,}})"
                      rf"|\b(?:order|book|spend|reimburse|lend)\b[^.!?\n]{{0,60}}?\bfor\s+(?:{_SUM}|\d[\d,]{{3,}})"
                      rf"|\b(?:pay|paying|transfer|buy|purchase|refund(?!\s+of)|(?:send|give)\s+(?:\w+\s+)?(?=₹|rs\b|inr\b|\d))[^.!?\n]{{0,60}}?(?:{_SUM})"
@@ -87,6 +102,7 @@ def _wish(words: str, now: float) -> tuple[Wish, str]:
     """What when.py reads, and the words it read, without the numbers that are no time."""
     kept = [m.span() for m in _MONTH_FIRST.finditer(words)]
     words = _GREETING.sub(lambda m: " " * len(m[0]), words.replace("’", "'"))
+    words = _NTH_THING.sub(lambda m: m[0] if re.search(r"\b(?:by|on|before|until|till)\s+(?:the\s+)?$", words[:m.start()], re.I) else " " * len(m[0]), words)  # "the 3rd floor"
     clean = _PLAIN_NUMBER.sub(lambda m: m[0] if any(a <= m.start() < b for a, b in kept) else " ", words)
     return read(clean, dt.datetime.fromtimestamp(now, IST)), clean
 
@@ -117,11 +133,33 @@ def _dated(words: str, here: dt.datetime) -> tuple[list[dt.date | dt.datetime], 
     return out, words
 
 
+def _at_odds(words: str, here: dt.datetime) -> bool:
+    """Does it name more than one day? "Saturday 25 December" in a year when that is a Friday, "Monday's list by Friday"."""
+    days = {read(m[0], here).day for m in _A_DATE.finditer(words)}
+    days |= {read(m[0], here).day for m in re.finditer(r"\b(?:day after tomorrow|parso+n?|tomorrow|tmrw?|kal|today|aaj)\b", words, re.I)}
+    named = weekdays_in(words)
+    return len(days) > 1 or (named != {next(iter(days)).weekday()} if days and named else len(named) > 1)
+
+
 def due_in(words: str, now: float) -> tuple[float | None, bool]:
     """(until when, is it unclear) from what somebody wrote at `now`. A day alone means its end, in India. A word for
     time without a sure moment is unclear, and never lost without a word."""
     here = dt.datetime.fromtimestamp(now, IST)
     words = _DASHED.sub(lambda m: f"{m[1]}/{m[2]}/{m[3]}", _ISO.sub(lambda m: f"{m[3]}/{m[2]}/{m[1]}", words))
+    for pattern in _WITH_YEAR:
+        words = pattern.sub(lambda m: f"{m['d']}/{_MONTHS.index(m['m'][:3].lower()) + 1}/{m['y']}", words)
+    if _COUNTED_FROM.search(words):
+        return None, True
+    due, unclear = _due(words, now, here)
+    if due is None:
+        return None, unclear or bool(_ABOUT_TIME.search(words))
+    # without a year, a day far ahead is more likely one that has just gone by
+    if _at_odds(words, here) or (due - now > HALF_A_YEAR and not re.search(r"/\d{1,2}/\d", words)):
+        return None, True
+    return due, False
+
+
+def _due(words: str, now: float, here: dt.datetime) -> tuple[float | None, bool]:
     found, words = _dated(words, here)
     wish, clean = _wish(words, now)
     if any(read(m[0], here).day is None for m in _A_DATE.finditer(clean)):
