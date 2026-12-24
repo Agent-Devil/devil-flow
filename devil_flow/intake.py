@@ -32,6 +32,7 @@ import secrets as random_secrets
 import uuid
 
 from .errors import AccessDenied
+from .sight import person
 from .store import check_tenant, dumps, loads
 
 MAX_BYTES = 20_000   # one website entry
@@ -229,12 +230,26 @@ def _doors(store, tenant: str) -> list[dict]:
 
 # ---------------------------------------------------------------------- the staff's side (a logged-in person)
 
+def who_decides(flow, asker: str) -> list[dict] | None:
+    """The people who will be asked for a yes, or None when that depends on the amount, on settings or on the way through."""
+    gates = [s for s in flow.steps.values() if s.type == "approval.gate"]
+    bands = gates[0].params["policy"]["bands"] if len(gates) == 1 else []
+    if len(bands) != 1 or not isinstance(bands[0]["approvers"], list) or any(str(a).startswith("=") or "{{" in str(a) for a in bands[0]["approvers"]):
+        return None
+    return [person(a) for a in bands[0]["approvers"] if a != asker or "maker" not in gates[0].params] or None
+
+
 def forms(session) -> list[dict]:
     """The forms this person may fill in. Never the door's settings: they hold other people's phone numbers."""
     if not session.can("start"):
         return []
-    return [{"door": d["door"], "title": d["doc"]["title"], "fields": d["doc"]["fields"]}
-            for d in _doors(session.engine_for("start").store, session.user.tenant) if d["doc"]["kind"] == "people"]
+    engine = session.engine_for("start")
+
+    def card(d):
+        flow = engine.flow(d["doc"]["flow"])
+        return {"door": d["door"], "title": d["doc"]["title"], "fields": d["doc"]["fields"], "private": flow.private,
+                "decides": who_decides(flow, session.user.user_id)}
+    return [card(d) for d in _doors(engine.store, session.user.tenant) if d["doc"]["kind"] == "people"]
 
 
 def submit(session, door: str, values: dict, submission_id: str | None = None) -> tuple[str, bool]:

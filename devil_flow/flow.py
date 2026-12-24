@@ -8,6 +8,7 @@ A flow is one JSON document::
       "name": "Vendor bills to Tally",
       "case_key": "=trigger.file_sha256",  # what makes two triggers the same case
       "config": {...},                   # defaults, merged under the tenant config at case start
+      "private": false,                  # true: only the owner and the people involved see its cases
       "steps": {
         "read":  {"type": "reader.extract", "params": {"path": "=trigger.path"}},
         "gate":  {"type": "approval.gate",  "params": {...}},
@@ -69,6 +70,11 @@ class Flow:
     steps: dict[str, Step]
     edges: list[Edge]
     doc: dict
+
+    @property
+    def private(self) -> bool:
+        """Only the owner and the people involved may see its cases (sight.py)."""
+        return self.doc.get("private") is True
 
     def incoming(self, step_id: str) -> list[Edge]:
         return [e for e in self.edges if e.dst == step_id]
@@ -153,6 +159,8 @@ def validate(doc: dict, registry) -> Flow:
         problems.append("'flow' must be an id like vendor_bills")
     if not flow.steps:
         problems.append("flow has no steps")
+    if not isinstance(doc.get("private", False), bool):
+        problems.append("'private' must be true or false")
 
     # steps and their types
     for sid, step in flow.steps.items():

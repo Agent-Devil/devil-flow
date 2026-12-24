@@ -141,7 +141,11 @@ def test_only_the_person_with_the_task_finishes_it(users, engine):
         eve.finish_task(first, "call", {"ok": True})
     assert engine.case(first)["status"] == "waiting"
     x.finish_task(first, "call", {"ok": True})
-    session(users, A, "ravi", "manager").finish_task(second, "call", {"ok": True})  # a lead may step in
+    ravi = session(users, A, "ravi", "manager")
+    with pytest.raises(KeyError):  # nothing to do with ravi
+        ravi.finish_task(second, "call", {"ok": True})
+    users.open_flow(A, "task", "ravi", "owner")  # a lead may step in where the owner lets them see the work
+    ravi.finish_task(second, "call", {"ok": True})
     engine.run_until_idle()
     assert [e["actor"] for c in (first, second) for e in engine.journal(c) if e["kind"] == "step_succeeded"] == ["x", "ravi"]
 
@@ -259,7 +263,7 @@ def test_api_keeps_people_inside_their_client(users, engine, http):
 def test_api_corrections_and_savings_follow_the_role_and_the_client(users, engine, http):
     tok = {r: users.add(A, r + "1", r) for r in ("member", "manager", "owner", "engineer")}
     fix = {"case_id": "case_0", "skill": "s", "answer": {"team": "x"}, "why": "w", "actor": "someone else"}
-    assert http(tok["member"], "GET", "/corrections")[1] == {"corrections": []}
+    assert http(tok["member"], "GET", "/corrections")[0] == 403  # they quote other people's cases
     assert http(tok["member"], "POST", "/corrections", fix)[0] == 403
     assert http(tok["manager"], "POST", "/corrections", fix)[0] == 400  # allowed, but there is no such case
     assert http(tok["manager"], "GET", "/corrections?tenant=" + B)[1] == {"corrections": []}
