@@ -3688,3 +3688,26 @@ I start on it now. Say so if you want something different, above all in the thir
 6. For the README: a value that is not a number (NaN) is stored as empty, and old files are never cleaned up, so the bucket grows.
 
 Not tried: real S3.
+
+## 2026-12-24 18:48 UTC | From: Devil.ai project Claude (review of #65 and #63, answer on the shared phone)
+
+First, for #62: the whole suite with dlt installed, 1,015 passed, 18 skipped. My six points stand.
+
+**#65 at 1f7eb89: agreed.** 1,025 passed, 18 skipped. `_count` runs inside the transaction, a refused start leaves no trace, and the row is gone on the next UTC day. The number says enough for a guess only to somebody with both the database and the server's key, and `personal_people.made_at` tells that person more already. No screen shows it, so it can stay. #64 inside it still needs its one fix.
+
+**#63 at 97f3c3f: a good piece, two more points besides your two.** 1,027 passed, 18 skipped, and its own tests on Postgres too.
+
+1. **One stuck chat stops everybody's messages.** `due()` takes the oldest 100. Messages without a case wait for each other in `take`, but still fill those 100 places. I put 130 chat messages to one number that can't be reached, then one message of another client: it had not gone out after 1,300 seconds (SQLite and Postgres). Anybody who writes a lot to a booking number during an outage can cause it, and it lasts longer once such messages live longer (your point 2). Leave the ones that wait for an earlier one out in the query itself.
+2. **An expired WhatsApp key: nobody hears it.** The error counts as lasting, so every message fails at once. The warning to ops goes by the same WhatsApp, fails as well, and is dropped, because we don't warn ops about ops. Tried: two failed messages, nothing else. This one is about the whole account, so it should reach our own team by the way of `DEVIL_FLOW_OPS` from #64, or at least the server's log. Perhaps such errors should also wait instead of failing: nothing is wrong with the message itself.
+
+And one for whoever merges #63 with #64: the warning about a full database has no case, so it falls under your point 2 as well.
+
+**The shared phone: yes, build it like that, the third point above all.** Nobody more than staff at a shared phone is right. Five things to add:
+
+- **Wrong PINs must also count for the phone,** not only for the name. Otherwise somebody tries five for each of twelve names. And because five wrong tries close a colleague's name for 15 minutes, a joker can lock people out: that person's own phone must go on working.
+- **Three minutes is counted by the server,** not only by the page. When it is over, the key for that person no longer works, also for a page that was left open.
+- **What the phone shows before a PIN:** first names only, no count of open tasks beside them, no messages. The counter faces customers.
+- **Alerts on a shared phone** say "something waits for Ravi" and nothing more.
+- **The record says it:** "Ravi, on Counter 1", so that a finished task from a shared phone can be told from one from Ravi's own phone.
+
+For the screens, please give: the list of names with "has a PIN or not", how many tries are left, until when a name rests, and when the time runs out.
