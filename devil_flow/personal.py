@@ -213,8 +213,7 @@ class Me:
                     raise ValueError
             except ValueError:
                 raise ValueError("the day must be written like 2026-12-30") from None
-        self.all.engine.storage.need(len(what.encode()))
-        with self._change():
+        with self.all.engine.storage.need(len(what.encode())), self._change():
             self._room("personal_list", ITEMS)
             self.store.run("INSERT INTO personal_list (item_id, person_id, words, day, done, made_at) VALUES (?, ?, ?, ?, 0, ?)",
                            (iid, self.pid, _seal("list", iid, what), day, self._now()))
@@ -304,8 +303,7 @@ class Me:
         if not isinstance(send_id, str) or not re.fullmatch(r"[A-Za-z0-9_-]{8,64}", send_id):
             raise ValueError("send_id must be 8 to 64 letters or digits")
         until = now + DAY if _yes_or_no(for_a_day, "for_a_day") else None
-        self.all.engine.storage.need(len(what.encode()))
-        with self._change():
+        with self.all.engine.storage.need(len(what.encode())), self._change():
             sent = self.store.one("SELECT post_id FROM personal_posts WHERE person_id = ? AND send_id = ?", (self.pid, send_id))
             if sent:  # the phone didn't hear the first answer and sends it again
                 return {"id": sent["post_id"]}

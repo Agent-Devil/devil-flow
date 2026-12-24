@@ -6,6 +6,7 @@ import pytest
 from devil_flow import Engine
 from devil_flow.access import Session, User, Users
 from devil_flow.api import Api
+from devil_flow.originals import MANY
 from devil_flow.personal import Personal
 from devil_flow.storage import DAY, FILES, FRESH, FULL, LIMIT, MB, OPS, OURS, NoRoom, Storage, limit_of
 from test_api import call, serve
@@ -60,6 +61,20 @@ def test_a_burst_between_two_looks_is_counted_too(engine, owners, monkeypatch):
         s.add_original(case(s), content=IMAGE)
     with pytest.raises(NoRoom):
         ganga.add_original(case(ganga), content=IMAGE)
+
+
+def test_what_is_refused_uses_up_no_room(engine, owners, monkeypatch):
+    kaveri, ganga = owners.values()
+    cid = case(kaveri)
+    for _ in range(MANY):
+        kaveri.add_original(cid, "words")
+    size(engine, monkeypatch)
+    engine.storage.limit = 5 * KEPT
+    for _ in range(9):
+        with pytest.raises(ValueError, match="at most"):
+            kaveri.add_original(cid, content=IMAGE)
+    assert engine.storage._now() == {"total": 0, "files": 0}
+    ganga.add_original(case(ganga), content=IMAGE)
 
 
 def test_when_all_of_it_is_full_requests_still_go_on(engine, owners, monkeypatch):
