@@ -78,6 +78,18 @@ def _fix(eng, flow, case_id: str, step_id: str) -> dict:
             "approval": flow.steps[step_id].type == "approval.gate"}
 
 
+def _together(session, stuck: list[dict]) -> list[dict]:
+    """Two or more steps that stopped for the same reason: one card, and one "try again" for all (together.py). Each of
+    their own cards is marked with the group, so that the page can keep it inside that one."""
+    if not session.can("fix"):
+        return []
+    found = [g for g in session.stopped_steps() if g["count"] > 1]
+    group_of = {step: g["group"] for g in found for step in g["steps"]}
+    for s in stuck:
+        s["group"] = group_of.get((s["case_id"], s["step"]))
+    return [{k: g[k] for k in ("group", "flow", "step", "error", "count", "since")} for g in found]
+
+
 def task_message(eng, case_id: str, step_id: str) -> dict:
     """What the person was sent with their task."""
     for r in eng.store.all("SELECT body FROM outbox WHERE case_id = ? AND tenant = ? ORDER BY created_at DESC", (case_id, eng.tenant)):
@@ -118,6 +130,7 @@ def data(session) -> dict:
     stuck = [s for cid, c in held.items() if cid in levels for s in _stuck(session, c, levels[cid])]
 
     stuck.sort(key=lambda s: not s["mine"])  # this person's own first; the rest keep their order
+    together = _together(session, stuck)
 
     done = []
     for c in sight.cases("completed", limit=RECENT):
@@ -133,7 +146,7 @@ def data(session) -> dict:
     working = sight.count("running")
     return {"me": {"tenant": session.user.tenant, "user_id": session.user.user_id, "can_approve": session.can("approve")},
             "locks": session.locks()["locks"] if session.can("approve") else [], "lock_waits": session.locks()["waits"] if session.can("approve") else None,
-            "forms": intake.forms(session), "mine": mine, "others": others, "stuck": stuck, "done": done, "working": working,
+            "forms": intake.forms(session), "mine": mine, "others": others, "stuck": stuck, "together": together, "done": done, "working": working,
             "asked": asked, "more": more,
             "company": company_screen.data(session), "designs": design_screen.data(session)}
 
@@ -288,6 +301,19 @@ function stuckCard(s) {
       act('Skip this step', 'skip', 'The steps that depend on it will not run.', 'Skipped.')]);
   }
   return c;
+}
+function togetherCard(g, own) {
+  const c = card({message: words(g.flow) + ': ' + g.step.replace(/_/g, ' ')});
+  c.append(el('p', g.count + ' stopped here for the same reason.', 'bad'), el('p', g.error), el('p', 'The first one on ' + when(g.since), 'soft'));
+  actions(c, [{label: 'Try all ' + g.count + ' again', go: true, help: 'Use this once the cause is fixed. Your note goes into the record of each one.', fields: [{name: 'note', label: 'What did you fix?', kind: 'long', required: true}],
+    send: v => call('POST', '/stopped/' + g.group + '/retry', {note: v.note}), done: r => 'Trying ' + r.sent + ' again.' + (r.left ? ' ' + r.left + ' are left. Press the button once more for those.' : '')}]);
+  if (own.length) { const d = el('details'); d.append(el('summary', own.length < g.count ? 'One by one (the first ' + own.length + ')' : 'One by one', 'soft'), ...own.map(stuckCard)); c.append(d); }
+  return c;
+}
+function stuckOnes(d) {
+  const alone = d.stuck.filter(s => !s.group), n = alone.length + d.together.reduce((a, g) => a + g.count, 0);
+  fill('stuck', [...alone.filter(s => s.mine).map(stuckCard), ...d.together.map(g => togetherCard(g, d.stuck.filter(s => s.group === g.group))), ...alone.filter(s => !s.mine).map(stuckCard)], x => x, 'No tasks, and nothing is stuck.');
+  $('stuck-n').textContent = n;
 }
 function field(f, id) {
   const box = el('div'), label = el('label', f.label + (f.required ? '' : ' (optional)'));
@@ -487,7 +513,7 @@ async function load(force) {
   newForms(d.forms);
   fill('mine', d.mine, mineCard, d.me.can_approve ? 'Nothing to approve.' : 'Your role can look but not approve.');
   fill('others', d.others, othersCard, 'Nothing is waiting for anyone else.');
-  fill('stuck', d.stuck, stuckCard, 'No tasks, and nothing is stuck.');
+  stuckOnes(d);
   fill('done', d.done, doneCard, 'Nothing has finished yet.');
   designs(d.designs);
   company(d.company);

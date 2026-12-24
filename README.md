@@ -318,6 +318,15 @@ To try joining and signing in with real phones, open `/home` as the owner and ma
 Postgres: `export DEVIL_FLOW_DB=postgresql://user:pass@host/db`. Tests run on both when
 `DEVIL_FLOW_TEST_PG` is set.
 
+**Before a flow runs for a real client** ([devil_flow/ready.py](devil_flow/ready.py)):
+
+```bash
+python -m devil_flow ready instagram_post --tenant acme --config acme.json   # without --config: the settings of its timers and doors
+```
+
+It lists every setting that is not filled in, key that is not stored and person nobody can reach. It calls nobody, so
+whether a key works only a real try can tell.
+
 **A backup, or moving to another database** ([devil_flow/backup.py](devil_flow/backup.py)):
 
 ```bash
