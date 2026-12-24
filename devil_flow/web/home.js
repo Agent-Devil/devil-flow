@@ -1,0 +1,308 @@
+'use strict';
+const ICONS = { // Lucide, ISC licence
+  'message-circle': '<path d="M7.9 20A9 9 0 1 0 4 16.1L2 22Z" />',
+  'chart-column': '<path d="M3 3v16a2 2 0 0 0 2 2h16" /> <path d="M18 17V9" /> <path d="M13 17V5" /> <path d="M8 17v-3" />',
+  'briefcase': '<path d="M16 20V4a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16" /> <rect width="20" height="14" x="2" y="6" rx="2" />',
+  'newspaper': '<path d="M4 22h16a2 2 0 0 0 2-2V4a2 2 0 0 0-2-2H8a2 2 0 0 0-2 2v16a2 2 0 0 1-2 2Zm0 0a2 2 0 0 1-2-2v-9c0-1.1.9-2 2-2h2" /> <path d="M18 14h-8" /> <path d="M15 18h-5" /> <path d="M10 6h8v4h-8V6Z" />',
+  'building-2': '<path d="M6 22V4a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v18Z" /> <path d="M6 12H4a2 2 0 0 0-2 2v6a2 2 0 0 0 2 2h2" /> <path d="M18 9h2a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-2" /> <path d="M10 6h4" /> <path d="M10 10h4" /> <path d="M10 14h4" /> <path d="M10 18h4" />',
+  'volume-2': '<path d="M11 4.702a.705.705 0 0 0-1.203-.498L6.413 7.587A1.4 1.4 0 0 1 5.416 8H3a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h2.416a1.4 1.4 0 0 1 .997.413l3.383 3.384A.705.705 0 0 0 11 19.298z" /> <path d="M16 9a5 5 0 0 1 0 6" /> <path d="M19.364 18.364a9 9 0 0 0 0-12.728" />',
+  'calendar': '<path d="M8 2v4" /> <path d="M16 2v4" /> <rect width="18" height="18" x="3" y="4" rx="2" /> <path d="M3 10h18" />',
+  'wallet': '<path d="M19 7V4a1 1 0 0 0-1-1H5a2 2 0 0 0 0 4h15a1 1 0 0 1 1 1v4h-3a2 2 0 0 0 0 4h3a1 1 0 0 0 1-1v-2a1 1 0 0 0-1-1" /> <path d="M3 5v14a2 2 0 0 0 2 2h15a1 1 0 0 0 1-1v-4" />',
+  'hand-helping': '<path d="M11 12h2a2 2 0 1 0 0-4h-3c-.6 0-1.1.2-1.4.6L3 14" /> <path d="m7 18 1.6-1.4c.3-.4.8-.6 1.4-.6h4c1.1 0 2.1-.4 2.8-1.2l4.6-4.4a2 2 0 0 0-2.75-2.91l-4.2 3.9" /> <path d="m2 13 6 6" />',
+  'triangle-alert': '<path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3" /> <path d="M12 9v4" /> <path d="M12 17h.01" />',
+};
+const $ = id => document.getElementById(id);
+const VIEWS = [['chats', 'message-circle', 'Chats'], ['analytics', 'chart-column', 'Analytics'], ['work', 'briefcase', 'Work'],
+  ['news', 'newspaper', 'News'], ['organisation', 'building-2', 'Organisation']];
+let key = sessionStorage.getItem('key') || '', view = 'work', now = null, shown = '', sayTimer = 0;
+
+// ---------------------------------------------------------------- small helpers
+
+function el(tag, cls, ...children) {
+  const e = document.createElement(tag);
+  if (cls) e.className = cls;
+  e.append(...children.filter(c => c !== null && c !== undefined && c !== false && c !== ''));
+  return e;
+}
+function icon(name) {
+  const doc = new DOMParser().parseFromString('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true">' + ICONS[name] + '</svg>', 'image/svg+xml');
+  return document.importNode(doc.documentElement, true);
+}
+function button(cls, onclick, ...children) { const b = el('button', cls, ...children); b.type = 'button'; b.onclick = onclick; return b; }
+const words = k => { const t = String(k).replace(/_/g, ' '); return t[0].toUpperCase() + t.slice(1); };
+// A person is {id, name, title}. The name comes with sign-in; until then the id is made readable.
+const who = p => p ? (typeof p === 'object' ? p.name || words(p.id) : words(p)) : '';
+const people = list => list.map(who).join(' and ');
+const rupees = n => '₹' + Number(n).toLocaleString('en-IN');
+const today = () => { const d = new Date(); return [d.getFullYear(), String(d.getMonth() + 1).padStart(2, '0'), String(d.getDate()).padStart(2, '0')].join('-'); };
+const niceDates = t => String(t).replace(/\b\d{4}-\d\d-\d\d\b/g, d => {
+  const x = new Date(d + 'T12:00:00');
+  return isNaN(x) ? d : x.toLocaleDateString('en-IN', {weekday: 'short', day: 'numeric', month: 'short'});
+});
+function since(seconds) {
+  const then = new Date(seconds * 1000), day = d => new Date(d).setHours(0, 0, 0, 0), days = Math.round((day(new Date()) - day(then)) / 864e5);
+  if (days <= 0) return 'since ' + then.toLocaleTimeString('en-IN', {hour: 'numeric', minute: '2-digit'});
+  if (days === 1) return 'since yesterday';
+  return 'since ' + then.toLocaleDateString('en-IN', days < 7 ? {weekday: 'long'} : {day: 'numeric', month: 'long'});
+}
+function say(text) {
+  clearTimeout(sayTimer);
+  $('say').textContent = text;
+  if (text) sayTimer = setTimeout(() => say(''), 5000);
+}
+async function call(method, path, body) {
+  const r = await fetch(path, {method, headers: {Authorization: 'Bearer ' + key, 'Content-Type': 'application/json'}, body: body && JSON.stringify(body)});
+  const out = await r.json().catch(() => ({}));
+  if (!r.ok) throw Object.assign(new Error(out.error || 'Something went wrong.'), {status: r.status});
+  return out;
+}
+
+// ---------------------------------------------------------------- amounts
+
+// The server refuses an amount it cannot read. This offers what someone probably meant, and sends it only after a tap.
+function meant(text) {
+  const m = text.trim().toLowerCase().match(/^(?:₹|rs\.?)?\s*(\d{1,4}(?:\.\d{1,2})?)\s*(k|thousand|hazaa?r|lakhs?|lacs?|crores?|cr)$/);
+  return m ? Math.round(m[1] * {k: 1e3, t: 1e3, h: 1e3, l: 1e5, c: 1e7}[m[2][0]]) : 0;
+}
+function amount(text) {
+  const m = text.trim().match(/^(?:₹|rs\.?|inr)?\s*(\d+|\d{1,3}(?:,\d{2,3})*,\d{3})(\.\d{1,2})?(?:\s*\/-)?$/i);
+  return m ? Number(m[1].replace(/,/g, '') + (m[2] || '')) : 0;
+}
+const SMALL = 'zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen'.split(' ');
+const TENS = '- - twenty thirty forty fifty sixty seventy eighty ninety'.split(' ');
+function spell(n) {
+  if (n < 20) return SMALL[n];
+  if (n < 100) return TENS[Math.floor(n / 10)] + (n % 10 ? ' ' + SMALL[n % 10] : '');
+  const [size, name] = [[1e7, 'crore'], [1e5, 'lakh'], [1e3, 'thousand'], [100, 'hundred']].find(x => n >= x[0]);
+  return spell(Math.floor(n / size)) + ' ' + name + (n % size ? ' ' + spell(n % size) : '');
+}
+function inWords(n) {
+  const whole = Math.floor(n), paise = Math.round((n - whole) * 100);
+  return spell(whole) + ' rupees' + (paise ? ' and ' + spell(paise) + ' paise' : '');
+}
+
+// ---------------------------------------------------------------- the sheet that comes up from below
+
+function sheet(title, ...children) {
+  const box = $('sheet'), body = el('div', '', el('h2', '', title), ...children);
+  box.replaceChildren(body);
+  if (!box.open) box.showModal();
+  return body;
+}
+const closeSheet = () => { if ($('sheet').open) $('sheet').close(); };
+
+function field(f, n) {
+  let input;
+  if (f.kind === 'choice' || f.kind === 'yesno') {
+    input = el('select');
+    for (const [value, text] of [['', 'Choose'], ...(f.kind === 'yesno' ? [['yes', 'Yes'], ['no', 'No']] : f.options.map(o => [o, o]))]) {
+      const o = el('option', '', text); o.value = value; input.append(o);
+    }
+  } else if (f.kind === 'long') { input = el('textarea'); input.rows = 3; } else {
+    input = el('input');
+    input.type = {email: 'email', url: 'url', phone: 'tel', date: 'date'}[f.kind] || 'text';
+    if (f.kind === 'money' || f.kind === 'number') input.inputMode = 'decimal';
+    input.autocomplete = 'off';
+  }
+  input.id = 'field-' + n;
+  if (f.max && f.kind !== 'date') input.maxLength = f.max;
+  if (f.value !== null && f.value !== undefined) input.value = f.kind === 'yesno' ? (f.value ? 'yes' : 'no') : f.value;
+  const label = el('label', '', words(f.label || f.name) + (f.required ? '' : ', only if you want to'), input);
+  const hint = el('p', 'hint');
+  hint.setAttribute('aria-live', 'polite');
+  if (f.kind === 'money') input.addEventListener('input', () => {
+    const n = amount(input.value), guess = meant(input.value);
+    hint.replaceChildren(n ? inWords(n) : guess ? button('link', () => { input.value = guess; input.dispatchEvent(new Event('input')); }, 'Did you mean ' + rupees(guess) + '?')
+      : input.value.trim() ? 'Write it like 1500 or 1500.50' : '');
+  });
+  const read = () => {
+    const v = input.value.trim();
+    return v === '' ? undefined : f.kind === 'number' ? Number(v.replace(/,/g, '')) : f.kind === 'yesno' ? v === 'yes' : v;
+  };
+  return {f, input, read, box: el('div', '', label, f.kind === 'money' && hint)};
+}
+
+// One form for every question on this page. `send` gets the values and an id that stays the same when they press again.
+function askFor({title, about, fields, action, send, done, stamp: mark}) {
+  const inputs = fields.map(field), wrong = el('div', '', ''), once = crypto.randomUUID ? crypto.randomUUID() : Date.now() + '-' + Math.random().toString(36).slice(2);
+  const go = el('button', 'btn main', action), back = button('btn', closeSheet, 'Go back'), form = el('form', '', ...inputs.map(i => i.box), wrong, el('div', 'row', back, go));
+  let sure = false;
+  wrong.setAttribute('role', 'alert');
+  form.noValidate = true;
+  const stop = (text, input) => { wrong.replaceChildren(el('p', 'warn', icon('triangle-alert'), el('span', '', text))); go.disabled = back.disabled = false; if (input) input.focus(); };
+  form.oninput = () => { wrong.replaceChildren(); sure = false; };
+  form.onsubmit = async e => {
+    e.preventDefault();
+    const values = {}, at = {};
+    for (const i of inputs) { const v = i.read(); if (v !== undefined) values[i.f.name] = v; at[i.f.name] = i; }
+    for (const i of inputs) {
+      const f = i.f, v = values[f.name], name = words(f.label || f.name);
+      if (v === undefined) { if (f.required) return stop(name + ' is missing.', i.input); continue; }
+      if (f.kind === 'money' && !amount(v)) return stop('Write the amount like 1500 or 1500.50.', i.input);
+      if (f.kind === 'number' && Number.isNaN(v)) return stop(name + ' must be a number.', i.input);
+      if (f.not_before && v < values[f.not_before]) return stop(name + ' cannot be before ' + words(at[f.not_before].f.label || f.not_before).toLowerCase() + '.', i.input);
+    }
+    const past = inputs.find(i => i.f.kind === 'date' && values[i.f.name] < today());
+    if (past && !sure) { stop('That day has passed. If you mean it, for example for sick leave you already took, press again.'); sure = true; return; }
+    go.disabled = back.disabled = true;
+    try {
+      const answer = await send(values, once);
+      closeSheet();
+      if (mark) await stamp(mark);
+      await load();
+      say(typeof done === 'function' ? done(answer) : done);
+    } catch (err) {
+      stop(err.status ? err.message : 'No connection. Press again when you are online, it will not be sent twice.');
+    }
+  };
+  sheet(title, about, form);
+  if (inputs[0] && inputs[0].f.kind !== 'date') inputs[0].input.focus();
+}
+
+// ---------------------------------------------------------------- what comes next
+
+const titleOf = a => niceDates(a.message || a.title).replace(/(₹[\d,]+)\.00\b/g, '$1');
+// A message says its amount at the end, for people who read it elsewhere. On a slip the big number already does.
+const slipTitle = a => titleOf(a).replace(/: ₹([\d,.]+)\?$/, (all, n) => Number(n.replace(/,/g, '')) === Number(a.facts.amount) ? '?' : all);
+function facts(f) {
+  const dl = el('dl');
+  for (const [k, v] of Object.entries(f || {})) {
+    if (v === null || v === '' || k === 'amount') continue;
+    const dd = el('dd');
+    if (typeof v === 'string' && /^https:\/\/\S+$/.test(v)) {
+      const a = el('a', '', v); a.href = v; a.target = '_blank'; a.rel = 'noopener noreferrer'; dd.append(a);
+    } else dd.textContent = typeof v === 'number' ? v.toLocaleString('en-IN') : typeof v === 'boolean' ? (v ? 'Yes' : 'No') : typeof v === 'object' ? JSON.stringify(v) : niceDates(v);
+    dl.append(el('dt', '', words(k)), dd);
+  }
+  return dl.childElementCount ? dl : null;
+}
+// A task already says what to do, so its details stay folded and the button stays in reach on a small phone.
+function more(dl) {
+  return dl && el('details', '', el('summary', '', 'Details'), dl);
+}
+// First what others wait for, then this person's own work, the oldest first in both.
+const queue = d => [...d.mine.map(x => ({kind: 'answer', x})), ...d.stuck.filter(s => s.mine).sort((a, b) => a.since - b.since).map(x => ({kind: 'work', x}))];
+
+function answer(a, yes) {
+  const failed = a.failed || [], reason = !yes || failed.length > 0;
+  askFor({title: yes ? 'Say yes?' : 'Say no?',
+    about: el('div', '', el('p', '', titleOf(a)), a.facts.amount > 0 && el('p', '', el('b', '', rupees(a.facts.amount))), ...failed.map(t => el('p', 'warn', icon('triangle-alert'), el('span', '', t)))),
+    fields: reason ? [{name: 'note', label: yes ? 'Why is a yes still right?' : 'Why not?', kind: 'long', required: true, max: 500}] : [],
+    action: yes ? 'Yes' : 'No', stamp: yes ? 'Yes' : 'No',
+    send: v => call('POST', '/approvals/' + a.approval_id + '/decide', {decision: yes ? 'approve' : 'reject', note: v.note || null}),
+    done: r => !yes ? 'You said no. They will see your reason.' : r.pending ? 'Your yes is saved. One more person has to answer.' : 'You said yes.'});
+}
+// A slip: what it says, and a stub to answer on. An amount is the first thing anyone looks for, so it is the biggest.
+function answerSlip(a) {
+  const failed = a.failed || [], sum = a.facts.amount > 0;
+  return {body: [sum && el('p', 'sum', rupees(a.facts.amount)), el('h2', '', slipTitle(a)),
+    ...failed.map(t => el('p', 'warn', icon('triangle-alert'), el('span', '', t))), !failed.length && a.line && el('p', '', a.line),
+    facts(a.facts), a.approved_by.length > 0 && el('p', '', people(a.approved_by) + ' already said yes.'),
+    a.waiting_for.length > 0 && el('p', '', 'Also waits for ' + people(a.waiting_for) + '.')],
+  stub: [button('', () => answer(a, false), 'No'), button('yes', () => answer(a, true), 'Yes')]};
+}
+function workSlip(s) {
+  const at = '/cases/' + s.case_id + '/steps/' + s.step + '/finish';
+  return {body: [el('h2', '', titleOf(s)), s.why && el('p', '', niceDates(s.why)), more(facts(s.facts)), el('p', '', 'With you ' + since(s.since) + '.'),
+    !(s.finish && s.finish.simple) && el('p', '', 'This one needs a longer answer. Open it in the full list below.')],
+  stub: s.finish && s.finish.simple ? [button('yes', () => askFor({title: 'Finish this?', about: el('p', '', titleOf(s)),
+    fields: s.finish.fields.map(f => ({...f, label: words(f.name)})), action: 'Done', stamp: 'Done',
+    send: v => call('POST', at, {output: v}), done: 'Done. It moves on by itself.'}), 'Done')] : null};
+}
+function readAloud(text) {
+  speechSynthesis.cancel();
+  speechSynthesis.speak(Object.assign(new SpeechSynthesisUtterance(text), {lang: 'en-IN'}));
+}
+function nextSlip(d) {
+  const line = queue(d), first = line[0], more = line.length - 1;
+  const label = first && first.kind === 'answer' ? 'Someone waits for your answer' : 'Next for you';
+  const text = first ? (first.kind === 'answer' ? slipTitle : titleOf)(first.x) + (first.kind === 'answer' && first.x.facts.amount > 0 ? '. ' + first.x.facts.amount + ' rupees' : '') : 'Nothing needs you now';
+  const read = 'speechSynthesis' in window && button('', () => readAloud(label + '. ' + text), icon('volume-2'));
+  if (read) read.setAttribute('aria-label', 'Read it to me');
+  const {body, stub} = first ? (first.kind === 'answer' ? answerSlip : workSlip)(first.x) : {body: [el('h2', '', text), el('p', '', 'When something does, it shows here.')], stub: null};
+  const slip = el('article', stub ? 'slip' : 'slip bare', el('div', 'body', el('div', 'top', el('p', '', label), read), ...body), stub && el('div', 'stub', ...stub));
+  slip.id = 'slip';
+  return el('section', '', el('div', 'pile' + (more > 1 ? ' many' : more ? ' two' : ''), slip), more > 0 && el('p', 'after', more + ' more after this'));
+}
+// The answer is stamped on the slip and the slip leaves, so it is clear which one was answered.
+async function stamp(text) {
+  const slip = $('slip');
+  if (!slip) return;
+  slip.append(el('div', 'stamp', el('b', '', text)));
+  slip.classList.add('gone');
+  await new Promise(r => setTimeout(r, 800));
+}
+
+// ---------------------------------------------------------------- asking for something
+
+const formIcon = f => f.fields.some(x => x.kind === 'date') ? 'calendar' : f.fields.some(x => x.kind === 'money') ? 'wallet' : 'hand-helping';
+function askButton(f) {
+  const reader = (f.decides || []).length ? people(f.decides) + (f.private ? ' and the owner read this. Nobody else.' : ' decides this.') : 'Your company rules pick who decides.';
+  return button('', () => askFor({title: f.title, fields: f.fields, action: 'Send', about: el('p', 'mute', reader),
+    send: (values, once) => call('POST', '/app/submit', {door: f.door, values, submission_id: once}), done: 'Sent. You will hear back here.'}), icon(formIcon(f)), f.title);
+}
+// The stub of a slip this person sent: what came of it, and who has it.
+function askedLine(a) {
+  const answered = a.answer || null, no = a.state === 'refused' || (answered && !answered.yes), yes = !no && (a.state === 'approved' || Boolean(answered));
+  const mark = no ? 'No' : yes ? 'Yes' : {working: 'On its way', waiting: 'Waiting', finished: 'Done', stuck: 'Held up', cancelled: 'Stopped'}[a.state] || words(a.state);
+  const more = answered ? who(answered.by) + (answered.note ? ': ' + answered.note : '') : a.state === 'waiting' && (a.with || []).length ? 'With ' + people(a.with) + (a.since ? ' ' + since(a.since) : '')
+    : a.state === 'stuck' ? 'The owner can see it.' : '';
+  return el('li', '', el('div', 'mark' + (yes || a.state === 'finished' && !no ? ' yes' : no ? '' : ' wait'), mark), el('div', '', el('b', '', titleOf(a)), more && el('span', '', more)));
+}
+
+// ---------------------------------------------------------------- the page
+
+function workView(d) {
+  const out = [nextSlip(d)], older = (d.more && d.more.asked) || 0, all = el('a', '', 'Open the full list');
+  all.href = '/app';
+  if (d.forms.length) out.push(el('section', 'asks', el('h2', '', 'Ask for something'), ...d.forms.map(askButton)));
+  if (d.asked && d.asked.length) out.push(el('section', '', el('h2', '', 'What you asked for'), el('ul', 'stubs', ...d.asked.map(askedLine)), older > 0 && el('p', 'after', older + ' older ones are in the full list.')));
+  out.push(el('p', 'all', all));
+  return out;
+}
+function laterView() {
+  const text = {chats: 'Talk about the work comes here: one place for every request and task, and one room per team.',
+    analytics: 'What is stuck, what was decided and what got better comes here.', news: 'Notices and what changed for you come here.',
+    organisation: 'People, stand-ins and who may say yes come here.'}[view];
+  return [el('p', '', el('b', '', 'Not built yet.')), el('p', 'mute', text)];
+}
+function draw() {
+  const inside = Boolean(key && now);
+  $('login').hidden = inside; $('nav').hidden = !inside; $('leave').hidden = !inside; $('view').hidden = !inside;
+  $('title').textContent = inside ? VIEWS.find(v => v[0] === view)[2] : 'Your work';
+  if (!inside) { shown = ''; return; }
+  const state = view + JSON.stringify(now);
+  if (state === shown) return;
+  shown = state;
+  $('view').replaceChildren(...(view === 'work' ? workView(now) : laterView()));
+  $('tabs').replaceChildren(...VIEWS.map(([id, pic, name]) => {
+    const b = button(id === 'work' ? 'mid' : '', () => { view = id; draw(); scrollTo(0, 0); }, icon(pic), el('span', '', name));
+    if (id === view) b.setAttribute('aria-current', 'page');
+    b.setAttribute('aria-label', name);
+    return b;
+  }));
+  // With very large text the five words do not fit, so only the button you are on keeps its word.
+  $('nav').classList.remove('tight');
+  $('nav').classList.toggle('tight', [...$('tabs').querySelectorAll('span')].some(s => s.offsetWidth > s.parentElement.clientWidth));
+}
+function leave(text) { key = ''; now = null; view = 'work'; sessionStorage.removeItem('key'); closeSheet(); draw(); say(text); }
+async function load() {
+  if (!key) return draw();
+  const asked = key;
+  try {
+    const d = await call('GET', '/app/data');
+    if (asked !== key) return;
+    now = d; sessionStorage.setItem('key', key); draw();
+  } catch (err) {
+    if (asked !== key) return;
+    if (err.status === 401) leave('That key does not work. Check it, or ask for a new one.');
+    else say(err.status ? err.message : 'No connection. This may be out of date.');
+    if (!now) draw();
+  }
+}
+$('login').onsubmit = e => { e.preventDefault(); key = $('key').value.trim(); $('key').value = ''; load(); };
+$('leave').onclick = () => leave('You are signed out.');
+$('sheet').onclick = e => { if (e.target === $('sheet') && !$('sheet').querySelector('input,textarea,select')) closeSheet(); };
+setInterval(() => { if (!document.hidden && key && !$('sheet').open) load(); }, 15000);
+document.addEventListener('visibilitychange', () => { if (!document.hidden && key && !$('sheet').open) load(); });
+load();

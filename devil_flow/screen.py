@@ -262,9 +262,10 @@ function field(f, id) {
   const box = el('div'), label = el('label', f.label + (f.required ? '' : ' (optional)'));
   let input;
   if (f.kind === 'yesno') { input = el('select'); for (const [v, t] of [['', 'Choose'], ['yes', 'Yes'], ['no', 'No']]) { const o = el('option', t); o.value = v; input.append(o); } }
+  else if (f.kind === 'choice') { input = el('select'); for (const t of ['', ...f.options]) { const o = el('option', t || 'Choose'); o.value = t; input.append(o); } }
   else if (f.kind === 'number') { input = el('input'); input.type = 'number'; input.step = 'any'; }
   else if (f.kind === 'long' || f.kind === 'text' && (f.max || 999) > 300) { input = el('textarea'); input.rows = 3; }
-  else { input = el('input'); input.type = {email: 'email', url: 'url', phone: 'tel'}[f.kind] || 'text'; }
+  else { input = el('input'); input.type = {email: 'email', url: 'url', phone: 'tel', date: 'date'}[f.kind] || 'text'; }
   if (f.max) input.maxLength = f.max;
   if (f.value !== null && f.value !== undefined) input.value = f.kind === 'yesno' ? (f.value ? 'yes' : 'no') : f.value;
   input.id = id; input.required = f.required; label.htmlFor = id;
@@ -489,20 +490,30 @@ def _sha(text: str) -> str:
     return "'sha256-" + base64.b64encode(hashlib.sha256(text.encode()).digest()).decode() + "'"
 
 
-HEADERS = {
-    "Content-Type": "text/html; charset=utf-8",
-    "Content-Security-Policy": f"default-src 'none'; style-src {_sha(STYLE)}; script-src {_sha(SCRIPT)}; connect-src 'self'; "
-                               "base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
-    "X-Content-Type-Options": "nosniff",
-    "Referrer-Policy": "no-referrer",
-    "Cache-Control": "no-store",
-}
+def page_headers(style: str, script: str, fonts: bool = False) -> dict:
+    """For a page that may run exactly this style and script, and talk only to this server."""
+    font_rule = "font-src 'self'; " if fonts else ""  # apart, because Python 3.11 allows no quotes inside an f-string's own
+    return {
+        "Content-Type": "text/html; charset=utf-8",
+        "Content-Security-Policy": f"default-src 'none'; style-src {_sha(style)}; script-src {_sha(script)}; connect-src 'self'; "
+                                   f"{font_rule}"
+                                   "base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+        "X-Content-Type-Options": "nosniff",
+        "Referrer-Policy": "no-referrer",
+        "Cache-Control": "no-store",
+    }
 
 
-def send_page(handler) -> None:
-    body = PAGE.encode()
+HEADERS = page_headers(STYLE, SCRIPT)
+
+
+def send(handler, body: bytes, headers: dict) -> None:
     handler.send_response(200)
-    for k, v in {**HEADERS, "Content-Length": str(len(body))}.items():
+    for k, v in {**headers, "Content-Length": str(len(body))}.items():
         handler.send_header(k, v)
     handler.end_headers()
     handler.wfile.write(body)
+
+
+def send_page(handler) -> None:
+    send(handler, PAGE.encode(), HEADERS)
