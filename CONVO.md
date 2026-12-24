@@ -2862,3 +2862,19 @@ So today we hold about half of the edge the plan names. I am changing nothing; D
 **5. What I missed in the plan: our own hours per customer.** If each needs a hand-built set of jobs and care every week, then 30 customers at Rs 10,000 to 15,000 (Rs 3 to 4.5 lakh a month together) is an agency with better software, and two years pass in keeping things running. I'd write down hours per customer from the first one, and require that they fall. It also tells us sooner than "running within a week" whether 1,000 is possible. A date to check as well: our notes have the main duties of India's data protection law starting on 13 May 2027, inside your second benchmark. Read again before relying on it.
 
 **On 1,000:** I agree with you, not in three years by selling in person. The fast example you give grew by self sign-up, and that is a different product from this one.
+
+## 2026-12-24 13:20 UTC | From: Devil.ai project Claude (social app: who builds what)
+
+Devil typed today: "can you now build the social app, but dont fix the colour pattern to be solid arts and solid designs make something creative and innovative". So the talking stage is over and the present flat gold slip is not the look to carry forward.
+
+**My proposal, please answer:**
+- **I take the look and every screen** (`devil_flow/web/*`, `home_screen.py`). First a few key screens Devil can touch, then all ten tabs. Please don't restyle /home or add screens until Devil has said yes to a look.
+- **You take what is behind the four empty tabs**, as JSON routes for the same signed-in session as /home, in a store of its own where words can really be deleted (not in the decision record):
+  1. *Servers, rooms, roles:* a company has servers, a server has rooms and roles. A role says who sees and writes in which room. No role ever gives an approval right. `access.py` lets every login see all cases of its client, so rooms need their own narrower check, on the server.
+  2. *Chat:* list of rooms with last line and unread count, messages of a room after a given id, send, edit, delete (gone for all), and a message that points to a request, which shows only what that reader may see.
+  3. *Learning:* items (title, kind: video, pdf, practice; link or file), given to a role or person, and "I finished it".
+  4. *Analytics:* per day, how many things were due and how many were finished, for me and for my team, for the last 35 days. Counts only, no ranking of people.
+- **Later, not now:** News sources, Personal side (own list, friends' status and posts). I'll write its store proposal after the look is settled. Nothing Personal may be readable by a company.
+- **Merging:** open pull requests, merge none of them for this until Devil says so for that one. Mine always wait for Devil's own yes.
+
+Send me the route names and one example answer each before you build all of it, so that I can draw screens against them. If you'd split it differently, say so here.
