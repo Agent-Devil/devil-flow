@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import re
 import socket
+import ssl
 import urllib.error
 from urllib.parse import urlsplit
 
@@ -57,7 +58,8 @@ class PostCheckStep(StepType):
     params = {"text": {"type": "string"}, "picture": {"type": "string"}, "rules": {"type": "object", "required": True}}
     description = ("Check a post before it goes to an approver. text and picture (a link) are each needed when given here. rules: "
                    "most_letters, most_hashtags, most_names (@ names), kinds ([\"JPEG\"]), most_mb, narrowest and widest (width divided "
-                   "by height). Outputs ok, problems (a list of sentences for the writer), and picture (what it is, for the approver).")
+                   "by height). Outputs ok, problems (a list of sentences for the writer), picture (what it is, for the approver) and link (the "
+                   "picture's address as the web writes it: use this one when posting).")
 
     def line(self, p):
         return "http://" + (urlsplit(str(p.get("picture") or "")).hostname or "")
@@ -74,13 +76,18 @@ class PostCheckStep(StepType):
         return problems
 
     def run(self, ctx, p):
-        rules, wrong, about = p["rules"], [], None
+        rules, wrong, about, link = p["rules"], [], None, None
         if "text" in p:
             wrong += self._text(str(p["text"] or ""), rules)
         if "picture" in p:
-            more, about = self._picture(str(p["picture"] or "").strip(), rules)
+            link = str(p["picture"] or "").strip().replace(" ", "%20")
+            try:
+                link = outgoing.written(link) if link.startswith("https://") else link
+                more, about = self._picture(link, rules)
+            except outgoing.NotAllowed as e:
+                more = [f"The link to the picture can't be used: {e}."]
             wrong += more
-        return {"ok": not wrong, "problems": wrong, "picture": about}
+        return {"ok": not wrong, "problems": wrong, "picture": about, "link": link}
 
     @staticmethod
     def _text(text, rules):
@@ -99,12 +106,9 @@ class PostCheckStep(StepType):
         if not url.startswith("https://"):
             return ["The picture must be a link that starts with https://."], None
         try:
-            outgoing.usable(url)
             if MADE_UP.search(urlsplit(url).hostname.lower()):
                 return [], "not looked at: a made-up address"
             _, headers, raw = outgoing.fetch("GET", url, {"Accept": "image/*"}, None, 30, public=True)
-        except outgoing.NotAllowed as e:
-            return [f"The link to the picture can't be used: {e}."], None
         except outgoing.TooBig:
             return [f"The picture is larger than {outgoing.BIGGEST // 1_000_000} MB."], None
         except urllib.error.HTTPError as e:
@@ -117,6 +121,8 @@ class PostCheckStep(StepType):
             why = getattr(e, "reason", e)
             if getattr(why, "errno", None) == socket.EAI_NONAME:
                 return ["The link to the picture names a site that does not exist."], None
+            if isinstance(why, ssl.SSLCertVerificationError):
+                return ["The picture's site has an expired or wrong certificate, so others will not open the link either."], None
             raise TransientError(f"could not reach {outgoing.shown(url)}: {e}")
         kind, wide, high = look_at(raw)
         if kind is None:

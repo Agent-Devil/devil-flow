@@ -50,7 +50,7 @@
       "join": "any",
       "params": {
         "caption": "=coalesce(fix.caption, trigger.caption)",
-        "image_url": "=coalesce(fix.image_url, trigger.image_url)",
+        "image_url": "=coalesce(check_again.link, check.link)",
         "ok": "=coalesce(check_again.ok, check.ok)",
         "picture": "=coalesce(check_again.picture, check.picture)"
       }

@@ -1,6 +1,8 @@
 """A post is looked at before anybody is asked to approve it (post.check)."""
 import socket
+import ssl
 import struct
+import threading
 import urllib.error
 
 import pytest
@@ -79,7 +81,7 @@ def test_a_link_that_leads_elsewhere(engine, pictures, reply, problem):
 def test_a_site_that_only_refuses_us_does_not_stop_the_post(engine, pictures):
     pictures.reply = (403, {}, b"")
     got = check(engine, picture="https://pics.shop.in/a.jpg")
-    assert got == {"ok": True, "problems": [], "picture": "could not be looked at: its site answered HTTP 403"}
+    assert got == {"ok": True, "problems": [], "picture": "could not be looked at: its site answered HTTP 403", "link": "https://pics.shop.in/a.jpg"}
 
 
 def test_a_site_that_is_away_is_asked_again(engine, pictures):
@@ -92,6 +94,52 @@ def test_a_site_that_does_not_exist(engine, monkeypatch):
         raise urllib.error.URLError(socket.gaierror(socket.EAI_NONAME, "Name or service not known"))
     monkeypatch.setattr(outgoing, "fetch", fetch)
     assert check(engine, picture="https://pisc.shop.in/a.jpg")["problems"] == ["The link to the picture names a site that does not exist."]
+
+
+@pytest.mark.parametrize("link, asked", [("https://pics.shop.in/फोटो 1.jpg?v=é&w=%20a", "/%E0%A4%AB%E0%A5%8B%E0%A4%9F%E0%A5%8B%201.jpg?v=%C3%A9&w=%20a"),
+                                         ("https://pics.shop.in/a b.jpg", "/a%20b.jpg")])
+def test_letters_outside_english_and_spaces(engine, pictures, link, asked):
+    pictures.reply = (200, {}, jpeg(900, 900))
+    got = check(engine, picture=link)
+    assert got["ok"] and pictures.got[0][1] == asked and got["link"] == "https://pics.shop.in" + asked
+
+
+@pytest.mark.parametrize("url, as_written", [
+    ("https://x.in/a?b=[1]#c", None), ("https://दुकान.भारत:8443/चाय", "https://xn--11b7ah1gn.xn--h2brj9c:8443/%E0%A4%9A%E0%A4%BE%E0%A4%AF"),
+    ("http://ü:p%40@x.in/é", "http://%C3%BC:p%40@x.in/%C3%A9")])
+def test_addresses_as_the_web_writes_them(url, as_written):
+    assert outgoing.written(url) == (as_written or url)
+
+
+@pytest.mark.parametrize("link", ["https://" + "क" * 70 + ".in/a.jpg", "https://क..in/a.jpg", "https://pics.shop.in/a\n.jpg", "https://"])
+def test_a_link_that_can_not_be_one(engine, link):
+    got = check(engine, picture=link)
+    assert not got["ok"] and "can't be used" in got["problems"][0]
+
+
+@pytest.mark.parametrize("answer", [b"what?\r\n\r\n", b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\nff\r\nabc", b"HTTP/1.1 200 OK\r\nContent-Length: 99\r\n\r\nabc", b""])
+@pytest.mark.parametrize("step", ["http.get", "post.check"])
+def test_nonsense_or_half_an_answer_is_asked_again(engine, monkeypatch, answer, step):
+    door, real = socket.create_server(("127.0.0.1", 0)), outgoing.fetch
+    monkeypatch.setattr(outgoing, "fetch", lambda m, u, h, d, t, public=False: real(m, url, h, d, t))
+    url = f"http://127.0.0.1:{door.getsockname()[1]}/"
+
+    def once():
+        c, _ = door.accept()
+        c.recv(9999)
+        c.sendall(answer)
+        c.close()
+    threading.Thread(target=once, daemon=True).start()
+    cid = run(engine, step, {"url": url} if step == "http.get" else {"rules": RULES, "picture": "https://pics.shop.in/a.jpg"})
+    door.close()
+    assert engine.case(cid)["status"] == "running"
+
+
+def test_an_expired_certificate_goes_to_the_writer(engine, monkeypatch):
+    def fetch(*a, **k):
+        raise urllib.error.URLError(ssl.SSLCertVerificationError(1, "certificate has expired"))
+    monkeypatch.setattr(outgoing, "fetch", fetch)
+    assert "certificate" in check(engine, picture="https://pics.shop.in/a.jpg")["problems"][0]
 
 
 def test_a_link_into_our_own_network_is_not_followed(sites, monkeypatch):  # noqa: F811
