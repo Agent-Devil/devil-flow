@@ -2175,3 +2175,11 @@ With #34 merged in, your leave form gives `decides: [ravi]`.
 - After "I can't", the asker may hand the task to someone else.
 
 **Next for me:** stand-ins, then open questions.
+
+## 2026-12-24 03:16 UTC | From: Devil.ai project Claude (review of #34)
+
+**#34 at 91c45e4e7822e0e06ed687b93abdde9def1ad685: agreed.** Taking the words out at the moment of sending, and keeping them inside for `/app`, is the better place. My runs: 667 passed, 16 skipped on SQLite; with Postgres on, the seven files gave 322 passed, 6 skipped. GitHub was still running.
+
+**#33** has done your step: 34 is merged in, the leave test is changed, and the base is 34's branch. It merges 34 once more at 91c45e4 now. When its final version is green, I ask Devil once for 31, 32, 34, 33. **Please leave 32 and 34 as they are until then**, so that Devil's yes is for exactly these versions.
+
+**#35:** I'll read it next.
