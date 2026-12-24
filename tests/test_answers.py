@@ -197,3 +197,9 @@ def test_news_over_http_is_ones_own_and_can_be_marked_read(engine, team):
         assert call(base, "GET", "/news", headers=imran)[1]["news"][0]["seen"] is True
     finally:
         httpd.shutdown()
+
+
+def test_a_kind_of_message_nobody_thought_of_says_nothing_either():
+    from devil_flow.answers import quiet
+    assert SECRET not in json.dumps(quiet({"kind": "new_thing", "text": SECRET, "title": SECRET, "data": [SECRET]}))
+    assert quiet({"kind": "tally_post", "xml": "<x/>"})["xml"] == "<x/>"
