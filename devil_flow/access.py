@@ -14,6 +14,9 @@
 | engineer | Devil.ai's engineer          | build flows and settings, start and fix cases, follow the        |
 |          |                              | interviews. Never approves or picks, and cannot add people       |
 
+Looking is limited to the cases a person is involved in, plus the flows the owner opened to them; the owner sees all
+(sight.py). Fixing, cancelling and finishing someone else's task need the whole view of that case, not only the role.
+
 A session belongs to one client and uses an engine locked to that client. The name written in the record is
 always the logged-in person, never one they typed. For someone to approve, their user id must be the approver
 id used in the flow (config.people).
@@ -30,6 +33,7 @@ from dataclasses import dataclass
 
 from .errors import AccessDenied
 from .security import client_file, sign
+from .sight import Sight, plain
 from .store import check_tenant
 
 _LOOK = {"look"}
@@ -77,7 +81,24 @@ class Users:
         return token
 
     def remove(self, tenant: str, user_id: str) -> bool:
-        return self.store.run("DELETE FROM users WHERE tenant = ? AND user_id = ?", (tenant, user_id)) > 0
+        with self.store.tx():
+            self.store.run("DELETE FROM flow_openings WHERE tenant = ? AND user_id = ?", (tenant, user_id))
+            return self.store.run("DELETE FROM users WHERE tenant = ? AND user_id = ?", (tenant, user_id)) > 0
+
+    def open_flow(self, tenant: str, flow_id: str, user_id: str, by: str) -> None:
+        """Let a person see every case of one flow. Not possible for a private flow."""
+        if self.engine.for_tenant(tenant).flow(flow_id).private:
+            raise AccessDenied("this flow is private, so it cannot be opened to anyone")
+        if not any(p["user_id"] == user_id for p in self.list(tenant)):
+            raise ValueError(f"there is no person '{user_id}'")
+        self.store.run("INSERT INTO flow_openings (tenant, flow_id, user_id, opened_by, opened_at) VALUES (?, ?, ?, ?, ?) "
+                       "ON CONFLICT DO NOTHING", (tenant, flow_id, user_id, by, self.engine.clock.now()))
+
+    def close_flow(self, tenant: str, flow_id: str, user_id: str) -> bool:
+        return self.store.run("DELETE FROM flow_openings WHERE tenant = ? AND flow_id = ? AND user_id = ?", (tenant, flow_id, user_id)) > 0
+
+    def openings(self, tenant: str) -> list[dict]:
+        return self.store.all("SELECT flow_id, user_id, opened_by, opened_at FROM flow_openings WHERE tenant = ? ORDER BY flow_id, user_id", (tenant,))
 
     def list(self, tenant: str) -> list[dict]:
         return self.store.all("SELECT user_id, role, created_at, expires_at FROM users WHERE tenant = ? ORDER BY user_id", (tenant,))
@@ -99,6 +120,7 @@ class Session:
         self.user = user
         self._all = engine
         self._engine = engine.for_tenant(user.tenant)
+        self._sight = Sight(self._engine, user)
 
     def can(self, action: str) -> bool:
         return action in ROLES.get(self.user.role, set())
@@ -115,30 +137,57 @@ class Session:
     # look
     def cases(self, status=None, flow_id=None) -> list[dict]:
         self._need("look")
-        return self._engine.cases(status, flow_id)
+        return self._sight.cases(status, flow_id)
+
+    @property
+    def sight(self) -> Sight:
+        """What this person may see (sight.py). For lists that need more than cases() gives."""
+        self._need("look")
+        return self._sight
+
+    def _level(self, case_id: str) -> str:
+        level = self._sight.level(case_id)
+        if level is None:
+            raise KeyError(f"no case {case_id}")  # the same words as for a case that does not exist
+        return level
+
+    def need_full(self, case_id: str) -> None:
+        if self._level(case_id) != "full":
+            raise AccessDenied("only the owner, or someone this flow was opened to, may do this")
+
+    def card(self, case_id: str) -> dict:
+        self._need("look")
+        return self._sight.card(case_id)
 
     def case(self, case_id: str) -> dict:
         self._need("look")
+        level = self._level(case_id)
         c = self._engine.case(case_id)
+        if level != "full":
+            reads = self._sight.may_read_request(case_id, level)
+            return {"case": {k: c[k] for k in ("case_id", "flow_id", "status", "created_at", "updated_at")}
+                    | {"trigger": plain(c["trigger"]) if reads else {}},
+                    "tasks": [{k: t[k] for k in ("step_id", "status")} for t in self._engine.tasks(case_id)], "outputs": {}}
         if not self.can("build"):
             c.pop("config")  # settings: other people's phone numbers, approval limits, connector details
         return {"case": c, "tasks": self._engine.tasks(case_id), "outputs": self._engine.state(case_id).outputs}
 
     def journal(self, case_id: str) -> list[dict]:
         self._need("look")
+        self.need_full(case_id)
         return self._engine.journal(case_id)
 
     def audit(self, case_id: str) -> str:
         from . import audit
         self._need("look")
+        self.need_full(case_id)
         return audit.report(self._engine, case_id)
 
     def approvals(self, case_id=None, status=None) -> list[dict]:
         self._need("look")
-        rows = self._engine.approvals(case_id, status)
+        rows = self._sight.approvals(case_id, status)
         for r in rows:
             r["mine"] = r["approver"] == self.user.user_id and self.can("approve")
-            r["request"] = {k: v for k, v in r["request"].items() if k in ("message", "facts", "quorum", "maker")}
         return rows
 
     # act
@@ -152,7 +201,8 @@ class Session:
 
     def finish_task(self, case_id: str, step_id: str, output: dict) -> None:
         self._need("finish_task")
-        if not self.can("fix") and self._engine.assignee(case_id, step_id) != self.user.user_id:
+        level = self._level(case_id)
+        if self._engine.assignee(case_id, step_id) != self.user.user_id and not (self.can("fix") and level == "full"):
             raise AccessDenied("this task was given to someone else")
         self._engine.complete_human(case_id, step_id, output, actor=self.user.user_id)
 
@@ -166,10 +216,12 @@ class Session:
 
     def resolve(self, case_id: str, step_id: str, action: str, output: dict | None = None, note: str | None = None) -> None:
         self._need("fix")
+        self.need_full(case_id)
         self._engine.resolve(case_id, step_id, action, self.user.user_id, output, note)
 
     def cancel(self, case_id: str, reason: str) -> None:
         self._need("fix")
+        self.need_full(case_id)
         self._engine.cancel(case_id, self.user.user_id, reason)
 
     # set up
@@ -216,3 +268,15 @@ class Session:
         if user_id == self.user.user_id:
             raise AccessDenied("you cannot remove yourself")
         return Users(self._all).remove(self.user.tenant, user_id)
+
+    def openings(self) -> list[dict]:
+        self._need("people")
+        return Users(self._all).openings(self.user.tenant)
+
+    def open_flow(self, flow_id: str, user_id: str) -> None:
+        self._need("people")
+        Users(self._all).open_flow(self.user.tenant, flow_id, user_id, self.user.user_id)
+
+    def close_flow(self, flow_id: str, user_id: str) -> bool:
+        self._need("people")
+        return Users(self._all).close_flow(self.user.tenant, flow_id, user_id)

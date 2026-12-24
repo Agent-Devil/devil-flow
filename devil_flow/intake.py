@@ -233,8 +233,9 @@ def forms(session) -> list[dict]:
     """The forms this person may fill in. Never the door's settings: they hold other people's phone numbers."""
     if not session.can("start"):
         return []
-    return [{"door": d["door"], "title": d["doc"]["title"], "fields": d["doc"]["fields"]}
-            for d in _doors(session.engine_for("start").store, session.user.tenant) if d["doc"]["kind"] == "people"]
+    engine = session.engine_for("start")
+    return [{"door": d["door"], "title": d["doc"]["title"], "fields": d["doc"]["fields"], "private": engine.flow(d["doc"]["flow"]).private}
+            for d in _doors(engine.store, session.user.tenant) if d["doc"]["kind"] == "people"]
 
 
 def submit(session, door: str, values: dict, submission_id: str | None = None) -> tuple[str, bool]:

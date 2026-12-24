@@ -31,6 +31,9 @@ def site(engine):
     users = Users(engine)
     keys = {"asha": users.add("kaveri", "asha", "owner"), "ravi": users.add("kaveri", "ravi", "manager"),
             "viewer": users.add("kaveri", "viewer", "viewer"), "other": users.add("zenith", "asha", "owner")}
+    for who in ("ravi", "viewer"):
+        for flow in ("pay", "check_bill"):
+            users.open_flow("kaveri", flow, who, "asha")
     srv, base = serve(Api(engine, token="t0ken").handler())
     as_ = {who: {"Authorization": f"Bearer {key}"} for who, key in keys.items()}
 
@@ -110,6 +113,7 @@ def test_the_button_to_finish_a_task_is_only_for_the_person_who_has_it(site):
     start("check_bill", "B-7")
     for who, may in (("accountant", True), ("eve", False)):
         key = {"Authorization": "Bearer " + Users(engine).add("kaveri", who, "member")}
+        Users(engine).open_flow("kaveri", "check_bill", who, "asha")
         (task,) = see(base, key)["stuck"]
         assert ("finish" in task) == may, who
         assert call(base, "POST", f"/cases/{task['case_id']}/steps/look/finish", {"output": {}}, key)[0] == (200 if may else 403)

@@ -58,7 +58,10 @@ def build(folder: str, world: PracticeServer) -> tuple[Engine, dict[str, str], s
                           tenant=TENANT, config=config)
     engine.run_until_idle()
     users = Users(engine)
-    return engine, {who: users.add(TENANT, who, role) for who, role in PEOPLE.items()}, website_key
+    keys = {who: users.add(TENANT, who, role) for who, role in PEOPLE.items()}
+    for flow in ("instagram_post", "lead_followup"):
+        users.open_flow(TENANT, flow, "brand_manager", "demo")
+    return engine, keys, website_key
 
 
 if __name__ == "__main__":
