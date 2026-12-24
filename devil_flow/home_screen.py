@@ -1,0 +1,42 @@
+"""The start page of the social app: one thing to do next, and a way to ask for something.
+
+  GET /home                 the page. It holds no data, so it needs no login
+  GET /home/{name}.woff2    its typeface
+
+It shows what `/app/data` gives (screen.py) and answers through the ordinary routes: /app/submit for a form,
+/approvals/{id}/decide for a yes or no, /cases/{id}/steps/{step}/finish for a finished task. So it has no power of its
+own, and a person sees nothing here that `/app` would not show them. `/app` stays as the full list.
+
+The style and the script are files in devil_flow/web, put into the page as it is sent. The page's policy allows exactly
+those two, so nothing a client typed can run here.
+"""
+from __future__ import annotations
+
+from pathlib import Path
+
+from .screen import page_headers, send
+
+WEB = Path(__file__).parent / "web"
+STYLE = (WEB / "home.css").read_text(encoding="utf-8")
+SCRIPT = (WEB / "home.js").read_text(encoding="utf-8")
+
+PAGE = f"""<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Your work</title><style>{STYLE}</style></head><body><main>
+<header><h1 id="title">Your work</h1><button id="leave" class="link" hidden>Sign out</button></header>
+<form id="login" hidden><label>Your access key<input id="key" type="password" autocomplete="off" required></label>
+<p class="mute">You get this key from the person who set up your account.</p><button class="btn main">Open</button></form>
+<div id="view" hidden></div><noscript>This page needs JavaScript.</noscript></main>
+<div id="say" role="status"></div><dialog id="sheet"></dialog>
+<nav id="nav" aria-label="Main" hidden><div id="tabs"></div></nav><script>{SCRIPT}</script></body></html>"""
+
+HEADERS = page_headers(STYLE, SCRIPT, fonts=True)
+FONTS = {f"/home/{f.name}": f.read_bytes() for f in WEB.glob("*.woff2")}
+
+
+def send_page(handler) -> None:
+    send(handler, PAGE.encode(), HEADERS)
+
+
+def send_font(handler, path: str) -> None:
+    send(handler, FONTS[path], {"Content-Type": "font/woff2", "X-Content-Type-Options": "nosniff", "Cache-Control": "public, max-age=2592000"})

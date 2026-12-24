@@ -1,0 +1,35 @@
+{
+  "flow": "spend_request",
+  "name": "Money to spend: ask first, then buy",
+  "description": "One case per request. Up to 10,000 rupees the lead answers, above that the owner. Nobody answers their own request. The person who asked hears a yes or a no with its reason. It pays nothing.",
+  "case_key": "=trigger.request_id",
+  "steps": {
+    "gate": {
+      "type": "approval.gate",
+      "params": {
+        "amount": "=trigger.amount",
+        "message": "{{ trigger.what }}?",
+        "facts": {"asked_by": "=trigger.asked_by", "why": "=trigger.why"},
+        "maker": "=trigger.asked_by",
+        "timeout_hours": 24,
+        "escalate_to": ["=config.spend.owner"],
+        "policy": {"bands": [
+          {"up_to": 10000, "approvers": ["=if(trigger.asked_by == config.spend.lead, config.spend.owner, config.spend.lead)"], "quorum": 1},
+          {"up_to": null, "approvers": ["=config.spend.owner"], "quorum": 1}
+        ]}
+      }
+    },
+    "tell_yes": {
+      "type": "notify.message",
+      "params": {"to": "=trigger.asked_by", "text": "Approved: {{ trigger.what }}. You can go ahead."}
+    },
+    "tell_no": {
+      "type": "notify.message",
+      "params": {"to": "=trigger.asked_by", "text": "Not approved: {{ trigger.what }}. {{ gate.note }}"}
+    }
+  },
+  "edges": [
+    {"from": "gate", "to": "tell_yes", "when": "=gate.approved"},
+    {"from": "gate", "to": "tell_no", "when": "=not gate.approved"}
+  ]
+}

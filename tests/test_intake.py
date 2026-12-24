@@ -11,7 +11,7 @@ from devil_flow.access import Users
 from devil_flow.api import Api
 from devil_flow.errors import AccessDenied, DataError, TransientError
 from devil_flow.flow import parse_flow
-from devil_flow.intake import MAX_BYTES, Doors, TooMany, check_door
+from devil_flow.intake import MAX_BYTES, Doors, TooMany, check_door, clean
 from devil_flow.store import dumps
 
 from test_api import call, serve
@@ -276,3 +276,53 @@ def test_every_task_in_the_library_can_be_asked_or_says_it_cannot():
                 got = asks.fields(flow, step.id)
                 print(name, step.id, got and [(f["name"], f["kind"]) for f in got])
                 assert got is None or all(f["name"] for f in got)
+
+
+# ------------------------------------------------------------------ dates, amounts and choices
+
+DAYS = [{"name": "first_day", "kind": "date", "required": True}, {"name": "last_day", "kind": "date", "not_before": "first_day"}]
+
+
+def tidy(fields, values):
+    return clean(check_door({**FORM, "fields": fields})["fields"], values)
+
+
+def test_a_date_must_be_a_real_day():
+    assert tidy(DAYS, {"first_day": "2028-02-29"}) == {"first_day": "2028-02-29", "last_day": ""}
+    for bad in ("whenever", "2026-02-29", "20261224", "24-12-2026", "2026-W52-4", "2026-12-24T10:00"):
+        with pytest.raises(ValueError):
+            tidy(DAYS, {"first_day": bad})
+
+
+def test_the_last_day_cannot_come_before_the_first():
+    assert tidy(DAYS, {"first_day": "2026-12-24", "last_day": "2026-12-24"})["last_day"] == "2026-12-24"
+    with pytest.raises(ValueError, match="Last day cannot be before First day"):
+        tidy(DAYS, {"first_day": "2026-12-24", "last_day": "2026-12-23"})
+
+
+@pytest.mark.parametrize("typed, amount", [("1500", 1500), ("1,500.50", 1500.5), ("₹1,50,000", 150000), ("Rs. 2,000/-", 2000), ("150,000", 150000), (84480, 84480)])
+def test_an_amount_is_read_as_it_was_meant(typed, amount):
+    assert tidy([{"name": "amount", "kind": "money"}], {"amount": typed}) == {"amount": amount}
+
+
+@pytest.mark.parametrize("typed", ["1.5 lakh", "2k", "-500", "1e5", "1.500,50", "1,50", "1,5000", "1 500", "0", "1500.505", "about 200"])
+def test_an_unclear_amount_is_refused_and_never_guessed(typed):
+    with pytest.raises(ValueError, match="not an amount we can read"):
+        tidy([{"name": "amount", "kind": "money"}], {"amount": typed})
+
+
+def test_a_choice_takes_only_its_own_options():
+    size = [{"name": "size", "kind": "choice", "options": ["Small", "Large"]}]
+    assert tidy(size, {"size": "Large"}) == {"size": "Large"}
+    with pytest.raises(ValueError, match="must be one of: Small, Large"):
+        tidy(size, {"size": "Huge"})
+
+
+@pytest.mark.parametrize("fields", [
+    [{"name": "a", "kind": "choice"}], [{"name": "a", "options": ["x", "y"]}], [{"name": "a", "kind": "choice", "options": ["x"]}],
+    [{"name": "a", "kind": "choice", "options": ["x", "x"]}], [{"name": "a", "kind": "choice", "options": ["x", 1]}],
+    [{"name": "a", "kind": "date", "not_before": "b"}], [{"name": "b"}, {"name": "a", "kind": "date", "not_before": "b"}],
+    [{"name": "b", "kind": "date"}, {"name": "a", "not_before": "b"}]])
+def test_a_door_with_a_muddled_field_is_refused(fields):
+    with pytest.raises(ValueError):
+        check_door({**FORM, "fields": fields})
