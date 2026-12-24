@@ -30,6 +30,9 @@ These need a person's token:
   POST /people/{id}/remove                 {to?}  out at once; `to` takes over. Later: /people/{id}/take-over {to}
   GET  /people/log, /people/left-behind    what happened to people; what still waits for someone who left
   GET  /day-sheet  POST /day-sheet/opened  what needs the owner or a lead today (day_sheet.py)
+  GET|POST /cases/{id}/originals           {words?, content?}  the message, photo, recording or PDF it came from (originals.py)
+  GET  /originals/{id}                     the file; POST /originals/{id}/erase, POST /cases/{id}/erase (owner: all of them)
+  POST /keeping                            {days}  how long they are kept after the work is over
   GET  /colleagues                         who can be given a task, by name
   POST /sign-in/codes                      {user_id?, page?} -> {code, expires_at, link, qr}  one device, ten minutes
   GET  /devices  POST /sign-out            {device?}  this person's own devices
@@ -214,7 +217,7 @@ def _person_route(s: Session, method: str, path: str, q: dict, body: dict) -> tu
         return 200, s.hand_over(body.get("to"))
     if route == ("GET", "/questions"):
         return 200, s.questions.open()
-    m = re.fullmatch(r"/questions/(que_[0-9a-f]+)/(answer|later|not-me|withdraw|again)", path)
+    m = re.fullmatch(r"/questions/(que_[0-9a-f]+)/(answer|later|not-me|withdraw|again|erase)", path)
     if m and method == "POST":
         if m[2] == "answer":
             s.questions.answer(m[1], body.get("words"), body.get("elsewhere") is True)
@@ -228,6 +231,23 @@ def _person_route(s: Session, method: str, path: str, q: dict, body: dict) -> tu
         return 200, {"questions": s.questions.about(m[1])}
     if m and method == "POST":
         return 201, {"id": s.questions.ask(m[1], body.get("to"), body.get("words"))}
+    m = re.fullmatch(r"/cases/(case_[0-9a-f]+)/originals", path)
+    if m and method == "GET":
+        return 200, {"originals": s.originals.about(m[1]), "kept_days": s.kept_days()}
+    if m and method == "POST":
+        return 201, {"id": s.add_original(m[1], body.get("words"), body.get("content"))}
+    m = re.fullmatch(r"/cases/(case_[0-9a-f]+)/erase", path)
+    if m and method == "POST":
+        return 200, {"erased": s.originals.erase_all(m[1])}
+    m = re.fullmatch(r"/originals/(org_[0-9a-f]+)(/erase)?", path)
+    if m and method == "GET" and not m[2]:
+        return 200, *s.originals.file(m[1])
+    if m and method == "POST" and m[2]:
+        s.originals.erase(m[1])
+        return 200, {"ok": True}
+    if route == ("POST", "/keeping"):
+        s.keep(body.get("days"))
+        return 200, {"kept_days": s.kept_days()}
     if route == ("GET", "/away"):
         return 200, {"away": s.away()}
     if route == ("POST", "/away/preview"):
@@ -442,6 +462,10 @@ class Api:
                         if session:
                             body = self._json(raw) if method == "POST" else {}
                             code, res, *ctype = person_route(session, method, path, q, body)
+                            if isinstance(res, bytes):  # a file somebody sent: shown by our page, never opened as a page, and not kept by the browser
+                                return self._send(code, ctype=ctype[0], raw=res, headers={
+                                    "X-Content-Type-Options": "nosniff", "Cache-Control": "no-store", "Content-Disposition": "attachment",
+                                    "Content-Security-Policy": "default-src 'none'; sandbox"})
                             return self._send(code, res, *ctype or ["text/markdown" if isinstance(res, str) else "application/json"])
                         return self._send(401, {"error": "missing or wrong API token"})
                     body = self._json(raw) if method == "POST" else {}

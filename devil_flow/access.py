@@ -36,6 +36,7 @@ from .day_sheet import DaySheet
 from .duties import Duties
 from .errors import AccessDenied
 from .leaving import Leaving
+from .originals import Originals, keep, kept_days
 from .questions import Questions
 from .security import client_file, sign
 from .sight import ASKER, Sight, person, plain
@@ -150,6 +151,7 @@ class Session:
         self._sight = Sight(self._engine, user)
         self._news = News(self._engine, user, self._sight)
         self._questions = Questions(self._engine, user, self._sight)
+        self._originals = Originals(self._engine, user, self._sight)
 
     def can(self, action: str) -> bool:
         return action in ROLES.get(self.user.role, set())
@@ -227,6 +229,25 @@ class Session:
     def news_seen(self, ids: list[str]) -> int:
         self._need("look")
         return self._news.seen(ids)
+
+    @property
+    def originals(self) -> Originals:
+        """What a request came from: messages, photos, recordings (originals.py)."""
+        self._need("look")
+        return self._originals
+
+    def add_original(self, case_id: str, words=None, content=None) -> str:
+        self._need("start")
+        return self._originals.add(case_id, words, content)
+
+    def kept_days(self) -> int:
+        """For how long after the work is over messages, photos and recordings are kept. Everyone may know."""
+        return kept_days(self._engine.store, self.user.tenant)
+
+    def keep(self, days) -> None:
+        if self.user.role != "owner":
+            raise AccessDenied("only the owner can change this")
+        keep(self._all.store, self.user.tenant, days, self.user.user_id, self._engine.clock.now())
 
     @property
     def questions(self) -> Questions:
@@ -327,11 +348,12 @@ class Session:
         return self._engine.decide(approval_id, self.user.user_id, decision, sign(approval_id, decision), note, via=self._with())
 
     def _with(self) -> str | None:
-        """What this person is signed in with, for the record of a yes."""
+        """What this person is signed in with, for the record of a yes. They named it themselves, hence the quotes."""
         if not self._device or not self._device.get("name"):
             return None
         by = self._device["let_in_by"]
-        return f"on {self._device['name']}" + (f", let in by {by}" if by != self.user.user_id else "")
+        name = self._device["name"].replace('"', "'")
+        return f'on "{name}"' + (f", let in by {by}" if by != self.user.user_id else "")
 
     def resolve(self, case_id: str, step_id: str, action: str, output: dict | None = None, note: str | None = None) -> None:
         self._need("fix")

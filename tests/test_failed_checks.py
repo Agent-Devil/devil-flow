@@ -95,3 +95,10 @@ def test_the_confirm_page_says_it(engine, team):  # noqa: F811
         assert "Failed: The shop is on our list." in page and "Third ladder" in page
     finally:
         srv.shutdown()
+
+
+def test_a_check_named_by_the_request_can_have_no_name(engine, team):  # noqa: F811
+    publish(engine, amount=0, policy={"bands": [{"up_to": None, "approvers": ["ravi"]}]}, checks=[{"name": "=trigger.amount", "ok": False}])
+    cid = ask(engine, team)
+    (r,) = team["ravi"].approvals(cid)
+    assert r["request"]["failed"] == ["a check without a name"] and "Failed checks: a check" in team["boss"].audit(cid)

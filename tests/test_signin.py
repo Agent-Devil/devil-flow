@@ -293,7 +293,7 @@ def test_a_new_device_from_someone_else_is_announced_and_recorded(engine, team):
     zero(engine.for_tenant(A))
     cid = ask(engine, team)
     false.decide(engine.approvals(cid)[0]["approval_id"], "approve")
-    assert "Approve on Boss's laptop, let in by boss" in team["boss"].audit(cid)
+    assert "Approve on \"Boss's laptop\", let in by boss" in team["boss"].audit(cid)
     engine.clock.advance(8 * DAY)
     assert own.new_devices() == []
 

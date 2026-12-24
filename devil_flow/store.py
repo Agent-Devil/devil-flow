@@ -80,6 +80,8 @@ CLIENT_TABLES = {
     "private_cases": "SELECT, INSERT",
     "news": "SELECT, INSERT, UPDATE",
     "questions": "SELECT, INSERT, UPDATE, DELETE",
+    "originals": "SELECT, INSERT, UPDATE",
+    "keeping": "SELECT",
     "away": "SELECT, INSERT, UPDATE, DELETE",
     "duties": "SELECT, INSERT, UPDATE, DELETE",
     "flow_openings": "SELECT",  # only Users (access.py) changes them, for the owner
@@ -178,6 +180,28 @@ CREATE TABLE IF NOT EXISTS questions (
 CREATE INDEX IF NOT EXISTS questions_case ON questions (case_id);
 CREATE INDEX IF NOT EXISTS questions_answerer ON questions (tenant, answerer, state);
 CREATE INDEX IF NOT EXISTS questions_asker ON questions (tenant, asker, state);
+CREATE TABLE IF NOT EXISTS originals (
+    tenant      TEXT NOT NULL,
+    original_id TEXT PRIMARY KEY,
+    case_id     TEXT NOT NULL,
+    added_by    TEXT NOT NULL,
+    added_at    DOUBLE PRECISION NOT NULL,
+    kind        TEXT NOT NULL,
+    mime        TEXT,
+    size        INTEGER NOT NULL,
+    words       TEXT,
+    content     TEXT,
+    erased_at   DOUBLE PRECISION,
+    erased_by   TEXT
+);
+CREATE INDEX IF NOT EXISTS originals_case ON originals (case_id);
+CREATE INDEX IF NOT EXISTS originals_kept ON originals (tenant) WHERE erased_at IS NULL;
+CREATE TABLE IF NOT EXISTS keeping (
+    tenant TEXT NOT NULL PRIMARY KEY,
+    days   INTEGER NOT NULL,
+    set_by TEXT NOT NULL,
+    set_at DOUBLE PRECISION NOT NULL
+);
 CREATE TABLE IF NOT EXISTS away (
     tenant     TEXT NOT NULL,
     user_id    TEXT NOT NULL,
