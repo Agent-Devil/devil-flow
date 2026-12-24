@@ -15,15 +15,18 @@ function device() {
 }
 // A person's own phone stays signed in. A shared one forgets when the page is closed, and so does a typed access key.
 function keep(token, onlyNow) {
-  forget();
+  forget(sessionStorage.getItem('key')); forget(localStorage.getItem('key')); notAsking();
   clearOut();
   key = token; atDoor = null;
   (onlyNow ? sessionStorage : localStorage).setItem('key', token);
 }
-function forget() { sessionStorage.removeItem('key'); localStorage.removeItem('key'); sessionStorage.removeItem('asked'); }
+// Only this key: another tab may have stored a newer one since.
+function forget(old) { for (const store of [sessionStorage, localStorage]) if (store.getItem('key') === old) store.removeItem('key'); }
+// Whoever scans the wall code while signed in stays signed in when they aren't let in.
+function notAsking() { sessionStorage.removeItem('asked'); }
 function door(...children) { atDoor = el('div', '', ...children); draw(); }
 function slipOf(body, stub) { return el('article', stub ? 'slip' : 'slip bare', el('div', 'body', ...body), stub && el('div', 'stub', ...stub)); }
-function backOut(text) { atDoor = null; draw(); if (text) say(text); }
+function backOut(text) { atDoor = null; if (key) load(); else draw(); if (text) say(text); }
 const doorTrouble = err => backOut(err.status ? sentence(err.message) : 'No connection. Try again when you are online.');
 
 async function useCode(code) {
@@ -70,8 +73,8 @@ function waitAtDoor(asked) {
       const {state} = await knock('/join/check', {token: asked.token});
       if (mine !== asking) return;
       if (state === 'in') { keep(asked.token); await load(); say('You are in. Welcome.'); return; }
-      if (state !== 'waiting') { forget(); return backOut(state === 'refused' ? 'You were not let in. Ask the person who sent you the code.' : 'This took too long. Scan the code again.'); }
-    } catch (err) { if (err.status) { forget(); return doorTrouble(err); } }
+      if (state !== 'waiting') { notAsking(); return backOut(state === 'refused' ? 'You were not let in. Ask the person who sent you the code.' : 'This took too long. Scan the code again.'); }
+    } catch (err) { if (err.status >= 400 && err.status < 500) { notAsking(); return doorTrouble(err); } }
     setTimeout(look, 3000);
   };
   setTimeout(look, 1500);

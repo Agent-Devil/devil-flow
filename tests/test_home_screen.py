@@ -1,7 +1,10 @@
 """The start page, and the two requests everyone can send from it."""
 import base64
 import hashlib
+import json
 import re
+import shutil
+import subprocess
 import urllib.request
 
 import pytest
@@ -150,3 +153,22 @@ def test_every_list_the_page_asks_for_is_there(site):
     key = site[1].owner
     for path in asked_for:
         assert call(base, "GET", path, headers={"Authorization": f"Bearer {key}"})[0] == 200, path
+
+
+@pytest.mark.skipif(not shutil.which("node"), reason="needs node")
+def test_only_the_key_that_ended_is_forgotten():
+    """An old tab must not throw away a newer sign-in, and being refused at the wall code ends no sign-in."""
+    door = (home_screen.WEB / "door.js").read_text(encoding="utf-8")
+    code = """
+const store = () => { const m = new Map(); return {getItem: k => m.has(k) ? m.get(k) : null, setItem: (k, v) => m.set(k, v), removeItem: k => m.delete(k)}; };
+var sessionStorage = store(), localStorage = store(), key = '', clearOut = () => {};
+""" + door + """
+const both = () => [sessionStorage.getItem('key'), localStorage.getItem('key'), sessionStorage.getItem('asked')], seen = [];
+keep('old'); localStorage.setItem('key', 'new'); forget('old'); seen.push(both());
+sessionStorage.setItem('asked', '1'); notAsking(); seen.push(both());
+keep('shared', true); seen.push(both());
+forget('shared'); seen.push(both());
+console.log(JSON.stringify(seen));
+"""
+    out = subprocess.run(["node", "-e", code], capture_output=True, text=True, timeout=30)
+    assert json.loads(out.stdout) == [[None, "new", None], [None, "new", None], ["shared", None, None], [None, None, None]], out.stderr

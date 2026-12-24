@@ -342,7 +342,7 @@ function draw() {
 }
 // Nothing of one person stays for the next one on the same phone, not even hidden in the page.
 function clearOut() { now = org = null; view = 'work'; shown = ''; dropFiles(); closeSheet(); $('sheet').replaceChildren(); if ('speechSynthesis' in window) speechSynthesis.cancel(); }
-function leave(text) { key = ''; clearOut(); forget(); draw(); say(text); }
+function leave(text) { forget(key); key = ''; clearOut(); draw(); say(text); }
 async function load() {
   if (!key || atDoor) return draw();
   const asked = key;

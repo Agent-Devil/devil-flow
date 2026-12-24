@@ -493,9 +493,12 @@ async function load(force) {
   company(d.company);
   $('working').textContent = d.working ? d.working + ' in progress now.' : '';
 }
-function out() { key = ''; last = ''; busy = false; sessionStorage.removeItem('key'); $('login').hidden = false; $('app').hidden = true; $('leave').hidden = true; $('who').textContent = ''; for (const i of ['new', 'mine', 'others', 'stuck', 'done', 'company', 'designs']) $(i).replaceChildren(); }
+function out() { for (const store of [sessionStorage, localStorage]) if (store.getItem('key') === key) store.removeItem('key'); key = ''; last = ''; busy = false; $('login').hidden = false; $('app').hidden = true; $('leave').hidden = true; $('who').textContent = ''; for (const i of ['new', 'mine', 'others', 'stuck', 'done', 'company', 'designs']) $(i).replaceChildren(); }
 $('login').onsubmit = e => { e.preventDefault(); key = $('key').value.trim(); $('key').value = ''; sessionStorage.setItem('key', key); say(''); load(true); };
-$('leave').onclick = () => { out(); say('You are signed out.'); };
+$('leave').onclick = async () => {  // the start page has the same sign-in, so it ends on the server and in both places here
+  try { await call('POST', '/sign-out', {}); } catch (err) { if (![400, 401].includes(err.status)) { say(err.status ? err.message : 'No connection. You are still signed in.', true); return; } }
+  out(); say('You are signed out.');
+};
 if (key) load(true); else $('login').hidden = false;
 setInterval(() => { if (key && !document.hidden) load(); }, 15000);
 """
