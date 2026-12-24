@@ -843,6 +843,10 @@ class Store:
             "ORDER BY available_at LIMIT 1"
         )
 
+    def lock_row_sql(self, sql: str) -> str:
+        """The same SELECT, but the row stays held until the transaction ends. SQLite has one writer at a time anyway."""
+        return sql
+
     def lock_case_sql(self) -> str:
         return "SELECT tenant, last_n, last_hash FROM cases WHERE case_id = ?"
 
@@ -1119,6 +1123,9 @@ class PostgresStore(Store):
 
     def claim_sql(self):
         return super().claim_sql() + " FOR UPDATE SKIP LOCKED"
+
+    def lock_row_sql(self, sql):
+        return sql + " FOR UPDATE"
 
     def lock_case_sql(self):
         return super().lock_case_sql() + " FOR UPDATE"
