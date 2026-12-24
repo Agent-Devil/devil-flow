@@ -171,6 +171,15 @@ def test_a_redirected_write_is_not_called_done(engine, sites, code, may_repeat):
     assert left == ([] if may_repeat else ["intent"])  # after 302 and 303 only a person can tell
 
 
+def test_no_key_from_an_address_in_the_error_text(engine, sites):
+    a, _ = sites
+    a.reply = (302, {"Location": "https://me:pw-secret@b.in/x/@y?token=q-secret#f-secret"}, b"")
+    moved = last_error(engine, run(engine, "http.post", {"url": a.url, "json": {}}))["error"]
+    gone = last_error(engine, run(engine, "http.get", {"url": "http://127.0.0.1:1/x?key=q-secret"}))["error"]
+    assert "https://b.in/x/@y?..." in moved and "http://127.0.0.1:1/x?..." in gone
+    assert "secret" not in moved + gone
+
+
 def test_values_from_outside_stay_values(engine, sites):
     a, _ = sites
     run(engine, "http.get", {"url": a.url + "/contacts?limit=1", "query": {"email": "=trigger.email", "none": None, "tag": ["a", "b"]}})
