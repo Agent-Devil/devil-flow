@@ -201,7 +201,7 @@ Every failure is put in a class, and the class decides what happens:
 | Class | Example | What happens |
 | --- | --- | --- |
 | transient | rate limit, an error on their side | retry later: wait doubles each time, with random jitter, up to `max_attempts`; then a person |
-| transient, and away | Tally not answering, a website that is down | the same, but these tries don't count: the step waits up to 4 hours, then a person |
+| transient, and away | Tally not answering, a website that is down | the same, but these tries don't count for the first 4 hours |
 | data | GSTIN invalid, totals don't add up, duplicate bill | stop and wait for a person |
 | permanent | bad credentials, money step without approval | block the case and alert ops |
 

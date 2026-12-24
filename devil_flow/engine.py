@@ -728,10 +728,9 @@ class Engine:
                 self._breaker_failure(task["connector"], task)
             attempts, base, cap = self._retry_policy(task, st)
             tries, rounds, away_since = self._tries(task)
-            if err.details.get("away") and attempts > 1:
-                again = self.clock.now() - (away_since or self.clock.now()) < AWAY_FOR
-            else:
-                again = tries + 1 < attempts
+            again = tries + 1 < attempts
+            if err.details.get("away") and attempts > 1:  # the flow may allow for more, not for less
+                again = rounds + 1 < attempts or self.clock.now() - (away_since or self.clock.now()) < AWAY_FOR
             if again:
                 rnd = random.Random(self._seed if self._seed is not None else None)
                 if self._seed is not None:
