@@ -113,6 +113,7 @@ Public routes, each with its own check:
 from __future__ import annotations
 
 import html
+import io
 import json
 import os
 import re
@@ -138,8 +139,27 @@ from .signin import SignIn
 from .store import loads
 
 SILENCE = 30  # seconds a caller may send nothing
+LONGEST_HEAD = 60  # seconds for the first line and all headers
 LONGEST_BODY = 300  # seconds for a whole body to come in: 5 MB over a slow mobile line takes two minutes
 LONGEST_SEND = 300  # seconds for our answer to go out, to a slow phone too
+
+
+class _Incoming(io.RawIOBase):
+    """What a caller sends. Until `end` is cleared, all of it together has to come before that moment."""
+
+    def __init__(self, connection):
+        self.connection, self.end = connection, time.monotonic() + LONGEST_HEAD
+
+    def readable(self):
+        return True
+
+    def readinto(self, room):
+        if self.end is not None:
+            left = self.end - time.monotonic()
+            if left <= 0:
+                raise TimeoutError("the headers came too slowly")
+            self.connection.settimeout(min(SILENCE, left))
+        return self.connection.recv_into(room)
 
 
 class _BadRequest(Exception):
@@ -506,6 +526,19 @@ class Api:
         class H(BaseHTTPRequestHandler):
             server_version = "DevilFlow/0.1"
             timeout = SILENCE  # without it a caller who sends nothing keeps a thread for ever
+
+            def setup(self):
+                super().setup()
+                self.rfile.close()
+                self._incoming = _Incoming(self.connection)
+                self.rfile = io.BufferedReader(self._incoming)
+
+            def parse_request(self):
+                try:
+                    return super().parse_request()
+                finally:
+                    self._incoming.end = None  # the body has its own limit
+                    self.connection.settimeout(SILENCE)
             answered = False
 
             def log_message(self, fmt, *args):  # quieter logs, no bodies

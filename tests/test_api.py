@@ -1,6 +1,7 @@
 """HTTP API, WhatsApp webhook, Tally bridge (against a fake Tally), and many workers at once."""
 import hashlib
 import hmac
+import io
 import json
 import threading
 import urllib.error
@@ -144,6 +145,25 @@ def test_tally_bridge_posts_once_and_resumes_case(api, tmp_path):
     assert eng.case(cid)["status"] == "completed"
     assert eng.state(cid).outputs["after"]["created"] == 1
     tally_srv.shutdown()
+
+
+def test_one_job_the_server_refuses_does_not_hold_up_the_others(tmp_path, monkeypatch, capsys):
+    b = Bridge("http://server", "kaveri", "t", "http://tally", str(tmp_path / "b.db"))
+    sent = []
+
+    def api(method, path, body=None):
+        if method == "GET":
+            return {"jobs": [{"msg_id": m, "xml": "<x/>"} for m in ("msg_1", "msg_2", "msg_3")]}
+        sent.append(path[-5:])
+        if path.endswith("msg_1"):
+            raise urllib.error.HTTPError(path, 409, "Conflict", {}, io.BytesIO(b"{}"))
+    posted = []
+    monkeypatch.setattr(b, "_api", api)
+    monkeypatch.setattr(b, "post_to_tally", lambda xml: posted.append(xml) or {"ok": True})
+    assert b.once() == 2 and sent == ["msg_1", "msg_2", "msg_3"]
+    assert "msg_1 (HTTP 409)" in capsys.readouterr().out
+    b.once()
+    assert len(posted) == 3  # told again, but never posted again
 
 
 def test_tally_direct_http_and_file_modes(engine, tmp_path):

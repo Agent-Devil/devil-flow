@@ -1065,7 +1065,7 @@ class SQLiteStore(Store):
         self.path = path
         self._scopes = threading.local()
         self._local = threading.local()
-        self._shared = None
+        self._shared, self._lock = None, contextlib.nullcontext()
         if path == ":memory:":
             # one shared connection so every thread sees the same in-memory database
             self._shared = sqlite3.connect(path, isolation_level=None, check_same_thread=False)
@@ -1101,10 +1101,7 @@ class SQLiteStore(Store):
             finally:
                 self._depth.n -= 1
             return
-        lock = getattr(self, "_lock", None)
-        if lock:
-            lock.acquire()
-        try:
+        with self._lock:
             self.conn.execute("BEGIN IMMEDIATE")
             self._depth.n = 1
             try:
@@ -1116,23 +1113,24 @@ class SQLiteStore(Store):
                 self.conn.execute("COMMIT")
             finally:
                 self._depth.n = 0
-        finally:
-            if lock:
-                lock.release()
 
+    # in memory all threads share one connection, so nobody may read or write in the middle of another's transaction
     def run(self, sql, params=()):
-        return self.conn.execute(sql, _fit(params)).rowcount
+        with self._lock:
+            return self.conn.execute(sql, _fit(params)).rowcount
 
     def all(self, sql, params=()):
-        return [dict(r) for r in self.conn.execute(sql, _fit(params)).fetchall()]
+        with self._lock:
+            return [dict(r) for r in self.conn.execute(sql, _fit(params)).fetchall()]
 
     @contextlib.contextmanager
     def snapshot(self):
-        self.conn.execute("BEGIN")  # a plain one: with a file (WAL) nobody has to wait for it
-        try:
-            yield self
-        finally:
-            self.conn.execute("ROLLBACK")
+        with self._lock:
+            self.conn.execute("BEGIN")  # a plain one: with a file (WAL) nobody has to wait for it
+            try:
+                yield self
+            finally:
+                self.conn.execute("ROLLBACK")
 
     def each(self, sql):
         for r in self.conn.execute(sql):

@@ -87,6 +87,21 @@ def test_only_working_hours_count(now, hours, then):
     assert after_hours(ist(now), hours, work_hours({"work_hours": OPEN})) == ist(then)
 
 
+@pytest.mark.parametrize("now, hours, then", [
+    ("2026-12-24 17:30", 2, "2026-12-26 10:30"),   # Christmas between
+    ("2026-12-25 11:00", 2, "2026-12-26 11:30"),   # an enquiry on the holiday itself
+    ("2026-12-24 11:00", 2, "2026-12-24 13:00"),
+])
+def test_a_holiday_does_not_count(now, hours, then):
+    assert after_hours(ist(now), hours, work_hours({"work_hours": {**OPEN, "holidays": ["2026-12-25"]}})) == ist(then)
+
+
+def test_a_night_shift_that_began_before_the_holiday_goes_on():
+    night = {"from": "22:00", "to": "06:00", "holidays": ["2026-12-25"]}
+    assert after_hours(ist("2026-12-24 23:00"), 6, work_hours({"work_hours": night})) == ist("2026-12-25 05:00")
+    assert after_hours(ist("2026-12-24 23:00"), 8, work_hours({"work_hours": night})) == ist("2026-12-26 23:00")
+
+
 NIGHT = {"work_hours": {"from": "22:00", "to": "06:00", "days": ["mon", "sat"]}}
 
 
@@ -105,7 +120,8 @@ def test_hours_that_never_come_are_an_error_and_not_a_crash():
         after_hours(ist("2026-12-14 23:00"), 8760, work_hours({"work_hours": {"from": "09:00", "to": "09:01", "days": ["mon"]}}))
 
 
-@pytest.mark.parametrize("bad", ["9 to 5", {"from": "09:30"}, {"from": "09:00", "to": "09:00"}, {**OPEN, "days": []}, {**OPEN, "days": ["Monday"]}, {**OPEN, "till": 1}])
+@pytest.mark.parametrize("bad", ["9 to 5", {"from": "09:30"}, {"from": "09:00", "to": "09:00"}, {**OPEN, "days": []}, {**OPEN, "days": ["Monday"]}, {**OPEN, "till": 1},
+                                 {**OPEN, "holidays": "2026-12-25"}, {**OPEN, "holidays": ["25 December"]}, {**OPEN, "holidays": [20261225]}])
 def test_unclear_working_hours_are_said_and_the_task_still_goes_out(engine, team, bad):
     with pytest.raises(ValueError, match="work_hours"):
         work_hours({"work_hours": bad})

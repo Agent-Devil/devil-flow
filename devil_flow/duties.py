@@ -51,36 +51,43 @@ def end_of_day(day: str) -> float:
     return dt.datetime(d.year, d.month, d.day, 23, 59, 59, tzinfo=IST).timestamp()
 
 
-def work_hours(config: dict) -> tuple[int, int, set[int]] | None:
-    """The client's working hours as (from, to: seconds into the day; days of the week, Monday is 0). ValueError when unclear."""
+def work_hours(config: dict) -> tuple[int, int, set[int], set[dt.date]] | None:
+    """The client's working hours as (from, to: seconds into the day; days of the week, Monday is 0; holidays). ValueError when unclear."""
     w = config.get("work_hours")
     if w is None:
         return None
-    if not isinstance(w, dict) or set(w) - {"from", "to", "days"}:
-        raise ValueError('work_hours must be like {"from": "09:30", "to": "18:30", "days": ["mon", "tue"]}')
+    if not isinstance(w, dict) or set(w) - {"from", "to", "days", "holidays"}:
+        raise ValueError('work_hours must be like {"from": "09:30", "to": "18:30", "days": ["mon", "tue"], "holidays": ["2027-01-26"]}')
     try:
         begin, end = ((t.hour * 60 + t.minute) * 60 for t in (dt.time.fromisoformat(w["from"]), dt.time.fromisoformat(w["to"])))
         days = {DAYS.index(d) for d in w.get("days", DAYS[:6])}
     except (KeyError, TypeError, ValueError):
         raise ValueError("work_hours: from and to are times like 09:30, and days are mon, tue, wed, thu, fri, sat or sun") from None
+    away = w.get("holidays") or []
+    try:
+        if not isinstance(away, list):
+            raise ValueError
+        holidays = {dt.date.fromisoformat(d) for d in away}
+    except (TypeError, ValueError):
+        raise ValueError("work_hours: holidays is a list of dates like 2027-01-26") from None
     if begin == end or not days:
         raise ValueError("work_hours: `from` and `to` must differ, and at least one day is needed")
-    return begin, end if end > begin else end + 86400, days  # 22:00 to 06:00 ends on the next morning
+    return begin, end if end > begin else end + 86400, days, holidays  # 22:00 to 06:00 ends on the next morning
 
 
-def after_hours(now: float, hours: float, work: tuple[int, int, set[int]] | None) -> float:
+def after_hours(now: float, hours: float, work: tuple[int, int, set[int], set[dt.date]] | None) -> float:
     """The moment `hours` from now, counting only working hours when they are known."""
     left = hours * 3600
     if not work or left <= 0:
         return now + left
-    begin, end, days = work
+    begin, end, days, holidays = work
     if left > FARTHEST:
         raise ValueError("the time is more than a year")
     local = dt.datetime.fromtimestamp(now, IST)
     midnight = dt.datetime(local.year, local.month, local.day, tzinfo=IST).timestamp()  # India's days all have 24 hours
     for k in range(-1, FARTHEST_DAYS):  # from yesterday, because its night shift may still be on
         start, stop = midnight + k * 86400 + begin, midnight + k * 86400 + end
-        if (local.weekday() + k) % 7 in days and stop > now:
+        if (local.weekday() + k) % 7 in days and stop > now and local.date() + dt.timedelta(days=k) not in holidays:
             start = max(start, now)
             if start + left <= stop:
                 return start + left
@@ -88,7 +95,7 @@ def after_hours(now: float, hours: float, work: tuple[int, int, set[int]] | None
     raise ValueError("with these working hours it takes more than ten years")
 
 
-def due_of(params: dict, now: float, work: tuple[int, int, set[int]] | None = None) -> float | None:
+def due_of(params: dict, now: float, work: tuple[int, int, set[int], set[dt.date]] | None = None) -> float | None:
     """When a task is needed, from the settings of its step."""
     if params.get("due"):
         return end_of_day(params["due"])

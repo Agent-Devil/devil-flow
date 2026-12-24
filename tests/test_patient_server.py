@@ -53,6 +53,22 @@ def test_a_body_that_drips_in_has_an_end(quick):
         assert time.monotonic() - began < 4
 
 
+def test_headers_that_drip_in_have_an_end(quick, monkeypatch):
+    monkeypatch.setattr(api_module, "LONGEST_HEAD", 0.8)
+    host, port = quick.removeprefix("http://").split(":")
+    for start in (b"", b"GET /health HTTP/1.1\r\nX-Slow: "):
+        with socket.create_connection((host, int(port)), timeout=5) as s:
+            s.sendall(start)
+            began = time.monotonic()
+            try:
+                while time.monotonic() - began < 5:
+                    s.sendall(b"a")
+                    time.sleep(0.1)
+            except OSError:
+                pass
+            assert time.monotonic() - began < 3
+
+
 def test_half_a_form_does_not_become_a_lead(site):  # noqa: F811
     engine, base, key, _ = site
     head = f"POST /intake HTTP/1.1\r\nAuthorization: {key['Authorization']}\r\nContent-Type: application/x-www-form-urlencoded\r\n"
