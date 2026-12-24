@@ -12,6 +12,8 @@ Admin routes need "Authorization: Bearer $DEVIL_FLOW_API_TOKEN".
   GET  /cases/{id}/journal                 every event
   GET  /cases/{id}/audit                   Markdown audit report
   POST /cases/{id}/steps/{step}/resolve    {action, actor, note, output?}
+  GET  /stopped                            steps that stopped for the same reason -> [{group, flow, step, error, count, since, cases}]
+  POST /stopped/{group}/retry              {note} -> {sent, left}: all of them again, once the cause is fixed
   POST /cases/{id}/cancel                  {actor, reason}
   GET  /approvals?status=pending           approvals
   POST /approvals/{id}/decide              {approver, decision, sig, note?}
@@ -295,6 +297,11 @@ def _person_route(s: Session, method: str, path: str, q: dict, body: dict) -> tu
     if route == ("POST", "/cases"):
         cid, created = s.start_case(body["flow"], body.get("trigger") or {}, body.get("config"))
         return (201 if created else 200), {"case_id": cid, "created": created}
+    if route == ("GET", "/stopped"):
+        return 200, {"stopped": s.stopped()}
+    m = re.fullmatch(r"/stopped/([0-9a-f]{16})/retry", path)
+    if m and method == "POST":
+        return 200, s.retry_stopped(m[1], _words(body, "note"))
     if route == ("GET", "/approvals"):
         return 200, {"approvals": s.approvals(q.get("case"), q.get("status"))}
     if route == ("POST", "/hand-over"):

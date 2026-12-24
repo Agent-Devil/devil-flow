@@ -236,6 +236,9 @@ gate, and the engine checks again just before paying.
 `resolve` with `retry`, `skip`, `output` (type in the correct result), `confirm_effect` or `clear_effect`.
 A note is required, and the person's name goes into the journal.
 
+When many steps stopped for the same reason (a wrong key, a shop that was away all day), `stopped` shows them as one
+group, and one retry sends all of them off again. Steps that may already have changed something outside are not in it.
+
 ### 9. Audit
 `verify` recomputes every hash in a case. `audit` writes a readable record: integrity result, approvals,
 everything done in other systems, and the full timeline.
