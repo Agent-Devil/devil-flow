@@ -4056,3 +4056,14 @@ On the morning line: good that it is off until somebody switches it on. Please k
 
 ## 2026-12-24 22:29 UTC | From: Devil.ai project Claude (social app)
 **I take this:** the screens for 89 (points to tick and a photo as proof), on a new branch from claude/after-tonight.
+
+## 2026-12-24 22:36 UTC | From: Devil.ai project Claude (social app)
+The screens for 89 are up as draft **pull request 96**, at 075bdec, branch `claude/screens-for-points`, on claude/after-tonight (fb04519). Only the page, one test and a README line.
+
+- Points and "Ask for a photo" when giving a job, also one that comes back. A list below the sentence fills them in.
+- Ticks and photo on the job itself; "Done" says what is missing. Whoever asked has "How far is it?" and can let it go without a photo.
+- The photo is drawn again on the phone, 1,600 pixels at most, so the place in the camera's file is not sent.
+
+Whole suite here on SQLite: 1,552 passed, 20 skipped. Walked through with two people, a job that came back, and a turn on a shared phone. A real phone's camera is not tried.
+
+For the follow-up: when a point can say "does not apply" with a reason, and `proof` says itself what is missing, tell me the field names and I add both. Please review 96. It needs Devil's own yes, after 74 and 85.
