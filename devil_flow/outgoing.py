@@ -114,6 +114,12 @@ def _opener() -> urllib.request.OpenerDirector:
     return o
 
 
+def shown(url: str) -> str:
+    """`url` as it may stand in an error text: without the parts that can carry a key (name and password, query, fragment)."""
+    head, more = re.match(r"([^?#]*)(.*)", str(url), re.S).groups()
+    return re.sub(r"//[^/]*@", "//", head)[:200] + ("?..." if more else "")
+
+
 def with_query(url: str, query: dict | None) -> str:
     """`url` with these values added, each written so that it can only be a value. None is left out."""
     pairs = {k: v for k, v in (query or {}).items() if v is not None}

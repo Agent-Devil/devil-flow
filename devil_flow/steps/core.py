@@ -263,7 +263,7 @@ class _Http(StepType):
             body = e.read(500).decode("utf-8", "replace")
             wait = {k: v for k, v in {"retry_after_s": outgoing.wait_asked(e.headers, ctx.now.timestamp())}.items() if v}
             if 300 <= e.code < 400:  # only a write gets here. After 302 and 303 the other system may well have done it
-                raise DataError(f"HTTP {e.code}: the address has moved to {str(e.headers.get('Location') or 'somewhere else')[:200]}. "
+                raise DataError(f"HTTP {e.code}: the address has moved to {outgoing.shown(e.headers.get('Location') or 'somewhere else')}. "
                                 "Put the right address in the settings", body=body, not_applied=e.code not in (302, 303))
             if e.code in (401, 403):
                 raise PermanentError(f"HTTP {e.code}: not allowed (check the credential)", body=body, not_applied=True)
@@ -273,7 +273,7 @@ class _Http(StepType):
             raise DataError(f"HTTP {e.code}", body=body, not_applied=e.code not in (408, 409))
         except (urllib.error.URLError, TimeoutError, ConnectionError) as e:
             why = getattr(e, "reason", e)
-            raise TransientError(f"could not reach {p['url']}: {e}", not_applied=isinstance(why, (ConnectionRefusedError, socket.gaierror)))
+            raise TransientError(f"could not reach {outgoing.shown(p['url'])}: {e}", not_applied=isinstance(why, (ConnectionRefusedError, socket.gaierror)))
         body = raw.decode("utf-8", "replace")
         try:
             parsed = json.loads(body) if body else None
