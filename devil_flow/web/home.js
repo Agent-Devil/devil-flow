@@ -350,7 +350,7 @@ function drawTabs(waits) {
   $('nav').classList.toggle('tight', [...$('tabs').querySelectorAll('.word')].some(s => s.offsetWidth > s.parentElement.clientWidth));
 }
 // Nothing of one person stays for the next one on the same phone, not even hidden in the page.
-function clearOut() { now = org = null; room = null; half = daysOf = topic = 0; drafts.clear(); inServer = ''; view = 'work'; shown = ''; dropFiles(); closeSheet(); $('sheet').replaceChildren(); if ('speechSynthesis' in window) speechSynthesis.cancel(); }
+function clearOut() { scenes.clear(); now = org = null; room = null; half = daysOf = topic = 0; drafts.clear(); inServer = ''; view = 'work'; shown = ''; dropFiles(); closeSheet(); $('sheet').replaceChildren(); if ('speechSynthesis' in window) speechSynthesis.cancel(); }
 function leave(text) { forget(key); key = ''; clearOut(); draw(); say(text); }
 async function load(days = true) {
   if (!key || atDoor) return draw();
