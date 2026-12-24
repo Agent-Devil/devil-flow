@@ -66,9 +66,9 @@ let turned = 0, answeredAt = -9; // answeredAt: a wave goes out through the net 
 function network({nodes, links}, label, middle = .6) {
   const up = new Map(links.map(([a, b]) => [b, a]).reverse());
   const c = scene('web', label, (g, w, h, t) => {
-    const {a, b, ink, page} = hue, turn = t * .1 + turned, cx = w * middle, cy = h * .47, size = Math.min(w * .22, h * .4), cos = Math.cos(turn), sin = Math.sin(turn);
+    const {a, b, ink, page} = hue, turn = t * .1 + turned, cx = w * middle, cy = h * .47, size = Math.min(w * .22, h * .4), cos = Math.cos(turn), sin = Math.sin(turn), inside = d => cy + (cy - 12) * Math.tanh(d / (cy - 12)); // no point leaves the picture
     glow(g, cx, cy, Math.max(w, h) * .55, a, .2);
-    const at = nodes.map(({p: [x, y, z]}) => { const X = x * cos - z * sin, Z = x * sin + z * cos, k = 3.6 / (3.6 + Z); return [cx + X * size * k, cy + (y * .94 + Z * .2) * size * k * 1.05, Math.max(.1, Math.min(1, (1.7 - Z) / 3.4)), k]; });
+    const at = nodes.map(({p: [x, y, z]}) => { const X = x * cos - z * sin, Z = x * sin + z * cos, k = 3.6 / (3.6 + Z); return [cx + X * size * k, inside((y * .94 + Z * .2) * size * k * 1.05), Math.max(.1, Math.min(1, (1.7 - Z) / 3.4)), k]; });
     g.lineCap = 'round';
     for (const [i, j] of links) { const p = at[i], q = at[j], near = (p[2] + q[2]) / 2; g.strokeStyle = rgb(blend(a, ink, .25), .12 + .42 * near); g.lineWidth = .6 + near; g.beginPath(); g.moveTo(p[0], p[1]); g.lineTo(q[0], q[1]); g.stroke(); }
     const run = (p, q, k, col, r) => { for (let j = 0; j < 7; j++) { const u = k - j * .03; if (u > 0) dot(g, between(p[0], q[0], u), between(p[1], q[1], u), r * (1 - j / 9), rgb(col, (1 - j / 7) * .9)); } };
@@ -106,9 +106,9 @@ function wave(seed) {
 
 // Finished work over the days as a line of light, and what had to be ready as a line of dots.
 function daysChart(days, due, done, label) {
-  const top = Math.max(2, ...due, ...done), born = performance.now() / 1000;
+  const top = Math.max(2, ...due, ...done), born = performance.now() / 1000, since = days.map(d => Date.parse(d) - Date.parse(days[0])), whole = since.at(-1) || 1;
   return scene('chart', label, (g, w, h, t) => {
-    const {a, b, ink} = hue, X = i => 7 + i * (w - 14) / Math.max(1, days.length - 1), Y = v => h - 26 - v / top * (h - 46), grown = calmPhone.matches ? 1 : Math.min(1, Math.max(0, 1 - (1 - (performance.now() / 1000 - born) / 1.1) ** 3)), last = grown * (days.length - 1);
+    const {a, b, ink} = hue, X = i => 7 + since[i] / whole * (w - 14), Y = v => h - 26 - v / top * (h - 46), grown = calmPhone.matches ? 1 : Math.min(1, Math.max(0, 1 - (1 - (performance.now() / 1000 - born) / 1.1) ** 3)), last = grown * (days.length - 1);
     const path = list => { g.beginPath(); g.moveTo(X(0), Y(list[0])); for (let i = 1; i <= last; i++) { const m = (X(i - 1) + X(i)) / 2; g.bezierCurveTo(m, Y(list[i - 1]), m, Y(list[i]), X(i), Y(list[i])); } };
     g.font = '550 13px Instrument,Anek,sans-serif'; g.lineCap = 'round';
     for (const v of [0, Math.round(top / 2), top]) { g.fillStyle = rgb(ink, .13); g.fillRect(0, Y(v), w, 1); if (v) { g.fillStyle = rgb(ink, .7); g.textAlign = 'left'; g.fillText(v, 0, Y(v) - 4); } }

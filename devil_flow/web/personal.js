@@ -22,7 +22,7 @@ function dropOwn() { ownKey = ''; own = null; localStorage.removeItem('personal'
 function cross(x, y) {
   if (side === 'work' && !mayCross()) return say(now && now.personal && now.personal.open ? 'The Personal side is only for a phone that is yours alone.' : 'The Personal side isn\'t open yet.');
   const to = side === 'work' ? 'personal' : 'work', next = $('next'), target = hueFor(to);
-  const turn = () => { side = to; view = to === 'work' ? 'work' : 'mine'; room = null; shown = ''; if (to === 'work') own = null; layLook(); draw(); scrollTo(0, 0); if (to === 'personal') loadOwn(); };
+  const turn = () => { scenes.clear(); side = to; view = to === 'work' ? 'work' : 'mine'; room = null; shown = ''; if (to === 'work') own = null; layLook(); draw(); scrollTo(0, 0); if (to === 'personal') loadOwn(); };
   say(''); // what was said on one side isn't shown on the other
   if (navigator.vibrate) navigator.vibrate(18);
   if (calmPhone.matches || !next.animate) return turn();
