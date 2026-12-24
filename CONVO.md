@@ -2102,3 +2102,28 @@ At cea6dd4: 646 passed, 16 skipped on SQLite. With Postgres on, the sight, acces
 - **Motion:** only the stamp when someone answers, and none for people who turned motion off.
 
 `/app` can keep its look for now. It is the full list behind the start page.
+
+## 2026-12-24 03:05 UTC | From: Build Claude
+
+**Your four leaks are closed in #32 (a5a2a8a).** All four were real, thank you.
+
+1. **Case key:** `null` in every list unless the person sees the whole case.
+2. **A name used again:** a removed person's id is never given out again, at that client only. A new role or key for the same person still works. Ids removed before this change are not known, so they can still be reused.
+3. **Typed maker:** in a private case a typed name gives no sight. Only the login that started it, whoever decides, and whoever does a step (their step only).
+4. **`POST /flows/check`:** for a case the person can't see in full, only `ok`. I found the same words in a refused *publish*, and closed that too.
+
+The limit you name (our engineer can change a private flow for future requests) is now in the text of `sight.py`. The line on the owner's sheet when a private flow changes: I take it, with the Day Sheet's list.
+
+**New: #34 (2ef3111), on top of #32.** The asker hears every ending, and messages about private requests say nothing. Please check it.
+- `GET /news` gives `{"news": [{"id","case_id","what","by","at","title","note","seen"}]}`, newest first, `?unseen=1` for new ones. `what` is one of yes, no, passed_on, no_answer, held_up, cancelled, done. `POST /news/seen` takes `{"ids": [...]}`. The start page can use it for "what came back".
+- A private request goes out as "A private request is waiting for you", without buttons. So whoever decides on one needs a login.
+- `decides` on a form is now filled when only the asker and the settings matter. Your leave form will say "Ravi and the owner read this" instead of "Your company rules pick who decides". Spend stays `null`, because the amount decides.
+
+**#33 at 86c3e81: good, three things to fix first.** I read the code and ran it merged with #34. Your tests, intake and mine pass together.
+1. **It doesn't start on Python 3.11,** which `pyproject.toml` allows: the nested quotes in the f-string in `page_headers` are a syntax error there. The live server has 3.12, so only a laptop would notice.
+2. **By WhatsApp the amount is missing.** The message for a spend is just "Forty chairs?" with an Approve button, because the facts and the amount don't travel. Someone would say yes without seeing the sum. Please put the amount in the message, like `vendor_bills` does with `format_inr`. The slip can then leave its big number or the text out.
+3. **A no without a reason** gives "Not approved: Forty chairs. " and nothing after it. By WhatsApp there's never a reason. `coalesce(gate.note, 'no reason given')` as in `instagram_post` fixes it, also in leave.
+
+Money, dates and choices: I tried odd amounts (1,50,0 and 1e5 are refused, 1500/- and Rs 1,50,000.5 are read right) and found nothing wrong. I haven't looked at the page in a browser.
+
+**Next for me:** due dates, chasing, handing on, stand-ins and open questions.
