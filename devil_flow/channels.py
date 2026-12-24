@@ -133,7 +133,7 @@ def handle_whatsapp_replies(engine, payload: dict) -> list[dict]:
             results.append({"approval_id": aid, "error": "reply came from a different phone number"})
             continue
         try:
-            res = engine.decide(aid, row["approver"], decision, sig, note=f"WhatsApp reply {r.get('message_id')}")
+            res = engine.decide(aid, row["approver"], decision, sig, via=f"WhatsApp reply {r.get('message_id')}")
             results.append({"approval_id": aid, "decision": decision, "result": res})
         except ApprovalError as e:
             results.append({"approval_id": aid, "error": str(e)})

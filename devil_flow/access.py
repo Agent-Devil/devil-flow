@@ -31,6 +31,7 @@ import re
 import secrets as random_secrets
 from dataclasses import dataclass
 
+from .answers import News
 from .errors import AccessDenied
 from .security import client_file, sign
 from .sight import Sight, plain
@@ -121,6 +122,7 @@ class Session:
         self._all = engine
         self._engine = engine.for_tenant(user.tenant)
         self._sight = Sight(self._engine, user)
+        self._news = News(self._engine, user, self._sight)
 
     def can(self, action: str) -> bool:
         return action in ROLES.get(self.user.role, set())
@@ -189,6 +191,15 @@ class Session:
         for r in rows:
             r["mine"] = r["approver"] == self.user.user_id and self.can("approve")
         return rows
+
+    def news(self, unseen: bool = False) -> list[dict]:
+        """How this person's own requests ended (answers.py)."""
+        self._need("look")
+        return self._news.list(unseen)
+
+    def news_seen(self, ids: list[str]) -> int:
+        self._need("look")
+        return self._news.seen(ids)
 
     # act
     def start_case(self, flow_id: str, trigger: dict, config: dict | None = None) -> tuple[str, bool]:

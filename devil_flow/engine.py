@@ -391,11 +391,12 @@ class Engine:
     def cancel(self, case_id: str, actor: str, reason: str) -> None:
         self._own_case(case_id)
         with self.store.tx():
-            self._append(case_id, "case_cancelled", None, {"reason": reason}, actor)
+            event = self._append(case_id, "case_cancelled", None, {"reason": reason}, actor)
             self.store.run("UPDATE tasks SET status = 'cancelled', lease_owner = NULL WHERE case_id = ? "
                            "AND status NOT IN ('done', 'skipped')", (case_id,))
             self.store.run("UPDATE approvals SET status = 'closed' WHERE case_id = ? AND status = 'pending'", (case_id,))
             self.store.run("UPDATE cases SET status = 'cancelled' WHERE case_id = ?", (case_id,))
+            self._tell(case_id, "cancelled", by=actor, event=event)
 
     # ------------------------------------------------------------------ scheduling
 
@@ -467,6 +468,9 @@ class Engine:
         if new != case["status"]:
             self.store.run("UPDATE cases SET status = ? WHERE case_id = ?", (new, case_id))
             self._append(case_id, "case_completed" if new == "completed" else "case_status", None, {"status": new})
+            if new == "completed":
+                from .answers import finished
+                finished(self, case_id)
         return new
 
     # ------------------------------------------------------------------ workers
@@ -640,6 +644,7 @@ class Engine:
                 self._refresh_case(task["case_id"])
                 if status in ("needs_human", "blocked"):
                     self._alert(task["case_id"], task["step_id"], status, data)
+                    self._tell(task["case_id"], "held_up")
         except LeaseLost:
             pass
 
@@ -765,9 +770,13 @@ class Engine:
 
     def enqueue_message(self, case_id: str | None, channel: str, recipient: str, body: dict,
                         tenant: str | None = None) -> str:
-        """Queue a message. It belongs to the case's client; without a case, say which client it is for."""
+        """Queue a message. It belongs to the case's client; without a case, say which client it is for.
+        About a private request it says only that there is something to read (answers.quiet)."""
         if case_id:
             tenant = self.case(case_id)["tenant"]
+            if self.store.one("SELECT 1 AS x FROM private_cases WHERE case_id = ?", (case_id,)):
+                from .answers import quiet
+                body = quiet(body)
         else:
             tenant = check_tenant(tenant or self.tenant)
         msg_id = new_id("msg")
@@ -789,6 +798,11 @@ class Engine:
         for r in rows:
             r["body"] = loads(r["body"])
         return rows
+
+    def _tell(self, case_id: str, what: str, **more) -> None:
+        """Tell whoever asked for this (answers.py)."""
+        from .answers import tell
+        tell(self, case_id, what, **more)
 
     def _alert(self, case_id: str, step_id: str, status: str, data: dict) -> None:
         cfg = loads(self.store.one("SELECT config FROM cases WHERE case_id = ?", (case_id,))["config"]) or {}
@@ -822,10 +836,12 @@ class Engine:
                     "INSERT INTO approvals (tenant, approval_id, case_id, step_id, approver, round, status, request, deadline) "
                     "VALUES (?, ?, ?, ?, ?, ?, 'pending', ?, ?)",
                     (ctx.tenant, aid, ctx.case_id, ctx.step_id, a["id"], round_, dumps({**request, "approver": a}), deadline))
-                body = {"kind": "approval_request", "approval_id": aid, "text": message, "facts": facts,
+                to = a.get("channel", channel)
+                # The facts stay inside, except on our own console. Whoever wants them opens the app.
+                body = {"kind": "approval_request", "approval_id": aid, "text": "[Escalated] " * (round_ > 1) + message, **({"facts": facts} if to == "console" else {}),
                         "approve": {"decision": "approve", "sig": sign(aid, "approve")},
                         "reject": {"decision": "reject", "sig": sign(aid, "reject")}}
-                self.enqueue_message(ctx.case_id, a.get("channel", channel), a.get("address", a["id"]), body)
+                self.enqueue_message(ctx.case_id, to, a.get("address", a["id"]), body)
             self._append(ctx.case_id, "approval_requested", ctx.step_id,
                          {"approvers": [a["id"] for a in eligible], "quorum": quorum, "round": round_,
                           "deadline": deadline, "facts": facts})
@@ -846,8 +862,8 @@ class Engine:
             r["request"] = loads(r["request"])
         return rows
 
-    def decide(self, approval_id: str, approver: str, decision: str, signature: str, note: str | None = None) -> dict:
-        """Record a signed decision. Returns the gate's result once the gate is settled, else {'pending': True}."""
+    def decide(self, approval_id: str, approver: str, decision: str, signature: str, note: str | None = None, via: str | None = None) -> dict:
+        """Record a signed decision. `note` is what the person wrote, `via` is how the answer reached us. Returns the gate's result once the gate is settled, else {'pending': True}."""
         if decision not in ("approve", "reject"):
             raise ApprovalError("decision must be approve or reject")
         if not verify(signature, approval_id, decision):
@@ -871,9 +887,9 @@ class Engine:
                 raise ApprovalError("this approval has expired")
             self.store.run("UPDATE approvals SET status = ?, decision = ?, decided_at = ?, note = ? WHERE approval_id = ?",
                            ("approved" if decision == "approve" else "rejected", decision, self.clock.now(), note, approval_id))
-            self._append(row["case_id"], "approval_given", row["step_id"],
-                         {"approval_id": approval_id, "decision": decision, "note": note, "round": row["round"]},
-                         actor=approver)
+            event = self._append(row["case_id"], "approval_given", row["step_id"],
+                                 {"approval_id": approval_id, "decision": decision, "note": note, "round": row["round"],
+                                  **({"via": via} if via else {})}, actor=approver)
             rows = self.store.all("SELECT * FROM approvals WHERE case_id = ? AND step_id = ? AND round = ?",
                                   (row["case_id"], row["step_id"], row["round"]))
             approved = [r["approver"] for r in rows if r["status"] == "approved"]
@@ -889,8 +905,17 @@ class Engine:
             self.store.run("UPDATE approvals SET status = 'closed' WHERE case_id = ? AND step_id = ? AND status = 'pending'",
                            (row["case_id"], row["step_id"]))
             result["decided_at"] = dt.datetime.fromtimestamp(self.clock.now(), dt.timezone.utc).isoformat()
+            self._settled(row["case_id"], row["step_id"], result, approver, event)
             self._resume(row["case_id"], row["step_id"], result, actor=approver)
             return result
+
+    def _settled(self, case_id: str, step_id: str, result: dict, by: str, event: int) -> None:
+        """Tell whoever asked. Someone the flow tells in its own words gets no second message from us."""
+        from .answers import askers, told_by_the_flow
+        flow, now = self._case_flow(case_id), dt.datetime.fromtimestamp(self.clock.now(), dt.timezone.utc)
+        edges = self._edge_results(flow, self._env(self.case(case_id), self.state(case_id)), step_id, result, now)
+        self._tell(case_id, "yes" if result["approved"] else "no", by=by, event=event,
+                   skip=told_by_the_flow(flow, step_id, edges, askers(self.store, case_id)))
 
     def _resume(self, case_id: str, step_id: str, output: dict, actor: str | None) -> None:
         task = self.store.one("SELECT * FROM tasks WHERE case_id = ? AND step_id = ?", (case_id, step_id))
@@ -932,8 +957,10 @@ class Engine:
             ctx = Ctx(self, case, flow, step_id, 0, self._env(case, self.state(case_id)))
             try:
                 self._open_approval(ctx, req["escalate_to"], min(req["quorum"], len(req["escalate_to"])),
-                                    req["timeout_s"], "[Escalated] " + req["message"], req["facts"],
+                                    req["timeout_s"], req["message"], req["facts"],
                                     maker=req.get("maker"), not_by=req.get("not_by"), channel=req.get("channel", "console"), round_=2)
+                with self.store.tx():
+                    self._tell(case_id, "passed_on")
                 return {"case_id": case_id, "step": step_id, "action": "escalated"}
             except DataError:
                 pass
@@ -943,6 +970,7 @@ class Engine:
                          {"kind": "data", "error": "approval timed out with no decision"})
             self._refresh_case(case_id)
             self._alert(case_id, step_id, "needs_human", {"error": "approval timed out"})
+            self._tell(case_id, "no_answer")
         return {"case_id": case_id, "step": step_id, "action": "needs_human"}
 
     # ------------------------------------------------------------------ people resolving stuck steps
