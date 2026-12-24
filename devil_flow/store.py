@@ -87,6 +87,7 @@ CLIENT_TABLES = {
     "successors": "SELECT",
     "profiles": "SELECT",
     "people_log": "SELECT",
+    "vouched": "SELECT",
     # signing in happens before we know the client, so only SignIn (signin.py) touches these three
     "devices": "SELECT",
     "codes": "SELECT",
@@ -338,6 +339,13 @@ CREATE TABLE IF NOT EXISTS people_log (
     detail   TEXT
 );
 CREATE INDEX IF NOT EXISTS people_log_newest ON people_log (tenant, at);
+CREATE TABLE IF NOT EXISTS vouched (
+    tenant  TEXT NOT NULL,
+    user_id TEXT NOT NULL,
+    by_user TEXT NOT NULL,
+    at      DOUBLE PRECISION NOT NULL,
+    PRIMARY KEY (tenant, user_id)
+);
 CREATE TABLE IF NOT EXISTS devices (
     device_id  TEXT PRIMARY KEY,
     tenant     TEXT NOT NULL,

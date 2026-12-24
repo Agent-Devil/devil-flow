@@ -26,6 +26,7 @@ These need a person's token:
   POST /secrets                            {name, value}
   GET  /people   POST /people              {name, role, title?} -> {user_id}, or {user_id, role} -> {token}
   POST /people/{id}/name|role|sign-out     {name, title?} | {role} | a lost phone: all their devices
+  POST /people/{id}/known                  the owner knows this person, whom a manager let in
   POST /people/{id}/remove                 {to?}  out at once; `to` takes over. Later: /people/{id}/take-over {to}
   GET  /people/log, /people/left-behind    what happened to people; what still waits for someone who left
   GET  /colleagues                         who can be given a task, by name
@@ -180,7 +181,7 @@ def _person_route(s: Session, method: str, path: str, q: dict, body: dict) -> tu
     if m and method == "POST":
         return 200, connect_screen.act(s, m.group(1), body)
     if route == ("GET", "/me"):
-        return 200, s.me()
+        return 200, {**s.me(), "new_devices": s.new_devices()}
     if route == ("POST", "/sign-in/codes"):
         return 201, _code(s.sign_in_code(body.get("user_id")), body.get("page"))
     if route == ("GET", "/devices"):
@@ -268,13 +269,15 @@ def _person_route(s: Session, method: str, path: str, q: dict, body: dict) -> tu
         return 200, {"log": s.people_log()}
     if route == ("GET", "/people/left-behind"):
         return 200, {"waiting": s.left_behind()}
-    m = re.fullmatch(r"/people/([a-z][a-z0-9_.-]*)/(remove|take-over|name|role|sign-out)", path)
+    m = re.fullmatch(r"/people/([a-z][a-z0-9_.-]*)/(remove|take-over|name|role|sign-out|known)", path)
     if m and method == "POST":
         who, act = m.groups()
         if act == "remove":
             return 200, {"removed": s.remove_person(who, body.get("to"))}
         if act == "take-over":
             return 200, s.take_over(who, body.get("to"))
+        if act == "known":
+            return 200, {"new": s.know(who)}
         if act == "sign-out":
             return 200, {"devices": s.sign_out_person(who)}
         if act == "name":
