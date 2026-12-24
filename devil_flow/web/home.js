@@ -1,10 +1,5 @@
 'use strict';
 const ICONS = { // Lucide, ISC licence
-  'message-circle': '<path d="M7.9 20A9 9 0 1 0 4 16.1L2 22Z" />',
-  'chart-column': '<path d="M3 3v16a2 2 0 0 0 2 2h16" /> <path d="M18 17V9" /> <path d="M13 17V5" /> <path d="M8 17v-3" />',
-  'briefcase': '<path d="M16 20V4a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16" /> <rect width="20" height="14" x="2" y="6" rx="2" />',
-  'newspaper': '<path d="M4 22h16a2 2 0 0 0 2-2V4a2 2 0 0 0-2-2H8a2 2 0 0 0-2 2v16a2 2 0 0 1-2 2Zm0 0a2 2 0 0 1-2-2v-9c0-1.1.9-2 2-2h2" /> <path d="M18 14h-8" /> <path d="M15 18h-5" /> <path d="M10 6h8v4h-8V6Z" />',
-  'building-2': '<path d="M6 22V4a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v18Z" /> <path d="M6 12H4a2 2 0 0 0-2 2v6a2 2 0 0 0 2 2h2" /> <path d="M18 9h2a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-2" /> <path d="M10 6h4" /> <path d="M10 10h4" /> <path d="M10 14h4" /> <path d="M10 18h4" />',
   'volume-2': '<path d="M11 4.702a.705.705 0 0 0-1.203-.498L6.413 7.587A1.4 1.4 0 0 1 5.416 8H3a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h2.416a1.4 1.4 0 0 1 .997.413l3.383 3.384A.705.705 0 0 0 11 19.298z" /> <path d="M16 9a5 5 0 0 1 0 6" /> <path d="M19.364 18.364a9 9 0 0 0 0-12.728" />',
   'calendar': '<path d="M8 2v4" /> <path d="M16 2v4" /> <rect width="18" height="18" x="3" y="4" rx="2" /> <path d="M3 10h18" />',
   'wallet': '<path d="M19 7V4a1 1 0 0 0-1-1H5a2 2 0 0 0 0 4h15a1 1 0 0 1 1 1v4h-3a2 2 0 0 0 0 4h3a1 1 0 0 0 1-1v-2a1 1 0 0 0-1-1" /> <path d="M3 5v14a2 2 0 0 0 2 2h15a1 1 0 0 0 1-1v-4" />',
@@ -12,8 +7,7 @@ const ICONS = { // Lucide, ISC licence
   'triangle-alert': '<path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3" /> <path d="M12 9v4" /> <path d="M12 17h.01" />',
 };
 const $ = id => document.getElementById(id);
-const VIEWS = [['chats', 'message-circle', 'Chats'], ['analytics', 'chart-column', 'Analytics'], ['work', 'briefcase', 'Work'],
-  ['news', 'newspaper', 'News'], ['organisation', 'building-2', 'Organisation']];
+const VIEWS = [['chats', 'Chats'], ['analytics', 'Analytics'], ['work', 'Work'], ['news', 'News'], ['organisation', 'Organisation']];
 let key = sessionStorage.getItem('key') || localStorage.getItem('key') || '', view = 'work', now = null, org = null, shown = '', sayTimer = 0;
 
 // ---------------------------------------------------------------- small helpers
@@ -250,12 +244,13 @@ function nextSlip(d) {
   slip.id = 'slip';
   return el('section', '', el('div', 'pile' + (more > 1 ? ' many' : more > 0 ? ' two' : ''), slip), more > 0 && el('p', 'after', more + ' more after this'));
 }
-// The answer is stamped on the slip and the slip leaves, so it is clear which one was answered.
+// The answer is written over the request and the request leaves, so it is clear which one was answered.
 async function stamp(text) {
   const slip = $('slip');
   if (!slip) return;
   slip.append(el('div', 'stamp', el('b', '', text)));
   slip.classList.add('gone');
+  const at = slip.getBoundingClientRect(); puff(at.left + at.width / 2, Math.min(innerHeight - 80, at.top + at.height / 2), Muggu.shades(floor.gold), 260, 4.5);
   await new Promise(r => setTimeout(r, 800));
 }
 
@@ -305,7 +300,7 @@ function cameBack(news, answered) {
 
 function workView(d) {
   const news = d.news || [], q = d.questions || {answered: [], mine: []}, told = new Set(latest(news).slice(0, AT_ONCE - Math.min(q.answered.length, AT_ONCE)).map(n => n.case_id)), asked = (d.asked || []).filter(a => !told.has(a.case_id));
-  const out = [nextSlip(d)], older = (d.more && d.more.asked) || 0, all = el('a', '', 'Open the full list');
+  const out = [dayLine(d.day), nextSlip(d)].filter(Boolean), older = (d.more && d.more.asked) || 0, all = el('a', '', 'Open the full list');
   all.href = '/app'; all.onclick = e => { e.preventDefault(); fullList(); };
   if (news.length || q.answered.length) out.push(cameBack(news, q.answered));
   if (q.mine.length) out.push(waitingFor(q.mine));
@@ -324,24 +319,25 @@ function go(id) { view = id; draw(); scrollTo(0, 0); }
 function draw() {
   const inside = Boolean(key && now && !atDoor);
   $('login').hidden = inside || Boolean(atDoor); $('door').hidden = !atDoor; if (atDoor && $('door').firstChild !== atDoor) $('door').replaceChildren(atDoor); $('nav').hidden = !inside; $('leave').hidden = !inside; $('view').hidden = !inside;
-  $('title').textContent = inside ? VIEWS.find(v => v[0] === view)[2] : 'Your work';
+  $('title').textContent = inside ? VIEWS.find(v => v[0] === view)[1] : 'Your work';
   if (!inside) { shown = ''; $('view').replaceChildren(); $('tabs').replaceChildren(); return; }
   const state = view + JSON.stringify([now, org]), waits = orgCount(org);
   if (state === shown) return;
   shown = state;
   $('view').replaceChildren(...(view === 'work' ? workView(now) : view === 'organisation' ? organisationView(org) : laterView()));
-  $('tabs').replaceChildren(...VIEWS.map(([id, pic, name]) => {
-    const b = button(id === 'work' ? 'mid' : '', () => go(id), icon(pic), id === 'organisation' && waits > 0 && el('i', '', waits), el('span', '', name));
+  $('tabs').replaceChildren(...VIEWS.map(([id, name]) => {
+    const b = button(id === 'work' ? 'mid' : '', () => go(id), navPicture(id, id === view), id === 'organisation' && waits > 0 && el('i', '', waits), el('span', '', name));
     if (id === view) b.setAttribute('aria-current', 'page');
     b.setAttribute('aria-label', name + (id === 'organisation' && waits ? ', ' + waits + ' waiting' : ''));
     return b;
   }));
   // With very large text the five words do not fit, so only the button you are on keeps its word.
+  if (floorDay !== new Date().getDay()) layFloor();
   $('nav').classList.remove('tight');
   $('nav').classList.toggle('tight', [...$('tabs').querySelectorAll('span')].some(s => s.offsetWidth > s.parentElement.clientWidth));
 }
 // Nothing of one person stays for the next one on the same phone, not even hidden in the page.
-function clearOut() { now = org = null; view = 'work'; shown = ''; dropFiles(); closeSheet(); $('sheet').replaceChildren(); if ('speechSynthesis' in window) speechSynthesis.cancel(); }
+function clearOut() { now = org = null; lineAt = null; view = 'work'; shown = ''; dropFiles(); closeSheet(); $('sheet').replaceChildren(); if ('speechSynthesis' in window) speechSynthesis.cancel(); }
 function leave(text) { forget(key); key = ''; clearOut(); draw(); say(text); }
 async function load() {
   if (!key || atDoor) return draw();
@@ -351,6 +347,7 @@ async function load() {
     d.news = back.news;
     d.questions = o && o.staff ? await call('GET', '/questions').catch(() => null) : null;
     await besides(d);
+    d.day = await call('GET', '/days').then(x => ({due: x.me.due.at(-1), done: x.me.done.at(-1)})).catch(() => null);
     d.sheet = o && leads(o.me) ? await call('GET', '/day-sheet').catch(() => null) : null;
     if (asked !== key) return;
     now = d; org = o || org; draw();

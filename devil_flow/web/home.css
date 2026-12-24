@@ -1,19 +1,22 @@
-/* The thing people have always asked with here is a slip of paper: someone fills one in, someone answers it, the stub
-   stays behind. So the one thing to do next is a gold slip whose stub is the answer, and everything around it is quiet.
-   Anek (Ek Type, OFL) because one family covers English, Hindi and Telugu. */
+/* A floor in the morning, and powder on it. The day's work draws one line round a grid of dots, a muggu, and the line
+   closes when everything is done. look.js sets the colours, because each day of the week has its own. The ones here are
+   Thursday's, for the moment before that. Anek (Ek Type, OFL) because one family covers English, Hindi and Telugu. */
 @font-face{font-family:Anek;src:url(/home/anek-latin.woff2) format("woff2");font-weight:100 800;font-stretch:75% 125%;font-display:swap;unicode-range:U+0-2AF,U+2000-206F,U+2212}
 @font-face{font-family:Anek;src:url(/home/anek-rupee.woff2) format("woff2");font-weight:100 800;font-stretch:75% 125%;font-display:swap;unicode-range:U+20B9}
 @font-face{font-family:Anek;src:url(/home/anek-devanagari.woff2) format("woff2");font-weight:100 800;font-display:swap;unicode-range:U+900-97F,U+200C-200D,U+25CC}
 @font-face{font-family:Anek;src:url(/home/anek-telugu.woff2) format("woff2");font-weight:100 800;font-display:swap;unicode-range:U+C00-C7F}
 :root{color-scheme:light dark;
---page:light-dark(#fff,#000);--ink:light-dark(#000,#fbf6e6);--mute:light-dark(#5b5546,#b0a78f);--rule:light-dark(#ddd6c2,#3b3626);
---gold:#f5b81c;--on-gold:#000;--fold:#8a6400;--link:light-dark(#7a5800,#f5b81c)}
+--hi:light-dark(#d8f1ef,#0b5560);--page:light-dark(#a3d6d6,#04202b);--ink:light-dark(#05343c,#f5efdf);--mute:light-dark(#1b6470,#c4cdc2);--rule:light-dark(#07505c3d,#f5efdf3d);--wash:light-dark(#07505c17,#f5efdf17);
+--gold:light-dark(#f4b52a,#ffc53d);--on-gold:light-dark(#042c33,#04202b);--link:light-dark(#955a00,#ffc53d);--stone:none}
 *{box-sizing:border-box}
 /* sizes that must not grow with very large text, or five buttons and a slip no longer fit a phone */
 :root{--side:min(1.25rem,20px)}
 [hidden]{display:none!important}
 html{-webkit-text-size-adjust:100%}
-body{margin:0;background:var(--page);color:var(--ink);font:1.125rem/1.35 Anek,system-ui,sans-serif;overflow-wrap:anywhere}
+html{background:var(--page)}
+body::before{content:"";position:fixed;inset:0;z-index:-1;background:var(--stone),radial-gradient(120% 70% at 78% 6%,var(--hi),#0000 70%),radial-gradient(90% 60% at 0 100%,color-mix(in srgb,var(--hi) 62%,var(--page)),#0000 75%),var(--page)}
+#air{position:fixed;inset:0;width:100%;height:100%;z-index:9;pointer-events:none}
+body{margin:0;color:var(--ink);font:1.125rem/1.35 Anek,system-ui,sans-serif;overflow-wrap:anywhere}
 main{max-width:32rem;margin:0 auto;padding:0 var(--side) 7rem}
 header{display:flex;align-items:center;gap:1rem;min-height:4rem}
 header h1{flex:1;font-size:1.5rem;font-weight:700;margin:0}
@@ -27,48 +30,49 @@ a,.link{color:var(--link);font-weight:600;text-decoration:underline;text-underli
 :focus-visible{outline:3px solid var(--ink);outline-offset:3px}
 svg{width:1.5rem;height:1.5rem;flex:none;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
 
-/* the slip */
-.pile{position:relative;padding-bottom:var(--under,0)}
-.pile::before,.pile::after{content:"";position:absolute;background:var(--gold);border:1px solid var(--fold);border-radius:3px;inset:auto .55rem 0;height:3rem;opacity:0}
-.pile::after{inset-inline:.28rem;bottom:.45rem}
-.pile.two{--under:.45rem}.pile.two::after{opacity:1;bottom:0}
-.pile.many{--under:.9rem}.pile.many::before,.pile.many::after{opacity:1}
-.slip{position:relative;z-index:1;color:var(--on-gold);--cut:.6rem;
-background:radial-gradient(circle at 0 0,#0000 var(--cut),var(--gold) calc(var(--cut) + .5px)) 0 100%/51% var(--stub) no-repeat,
-radial-gradient(circle at 100% 0,#0000 var(--cut),var(--gold) calc(var(--cut) + .5px)) 100% 100%/51% var(--stub) no-repeat,
-radial-gradient(circle at 0 100%,#0000 var(--cut),var(--gold) calc(var(--cut) + .5px)) 0 0/51% calc(100% - var(--stub)) no-repeat,
-radial-gradient(circle at 100% 100%,#0000 var(--cut),var(--gold) calc(var(--cut) + .5px)) 100% 0/51% calc(100% - var(--stub)) no-repeat;
---stub:5rem;border-radius:3px;display:flex;flex-direction:column}
-.slip.bare{background:var(--gold)}
-.slip :focus-visible{outline-color:#000}
-.body{padding:1rem var(--side) 1.4rem;display:grid;gap:.75rem;flex:1}
-.top{display:flex;align-items:center;min-height:3rem;gap:.75rem}.top p{flex:1;font-weight:500;overflow-wrap:break-word}
+/* one request: it lies on the floor itself, with its answer under it */
+.slip{position:relative;display:flex;flex-direction:column}
+.body{padding:.25rem 0 1rem;display:grid;gap:.6rem}
+.top{display:flex;align-items:center;min-height:3rem;gap:.75rem}.top p{flex:1;font-weight:500;color:var(--mute);overflow-wrap:break-word}
 .top button{flex:none;width:48px;height:48px;display:grid;place-items:center;margin-inline-end:-.6rem}
-.slip h2{font-size:min(2.1rem,11.5vw);line-height:1.02;font-weight:700;font-stretch:88%;letter-spacing:-.01em;margin:0;text-wrap:balance}
-.slip .sum{font-size:min(3.6rem,17vw);line-height:.9;font-weight:800;font-stretch:78%;letter-spacing:-.02em;font-variant-numeric:lining-nums}
-.slip .sum+h2{font-size:1.6rem;font-stretch:95%;line-height:1.1}
-.slip dl{border-top:1px solid #0004;padding-top:.75rem}
-summary{min-height:2.5rem;display:flex;align-items:center;font-weight:600;text-decoration:underline;text-underline-offset:.2em;cursor:pointer}
+.slip h2{font-size:min(1.9rem,9.5vw);line-height:1.08;font-weight:700;font-stretch:102%;letter-spacing:-.012em;margin:0;text-wrap:balance}
+.slip .sum{font-size:min(3.4rem,15vw);line-height:.95;font-weight:800;font-stretch:112%;letter-spacing:-.03em;font-variant-numeric:lining-nums}
+.slip .sum+h2{font-size:1.45rem;line-height:1.15}
+.slip dl{border-top:1px solid var(--rule);padding-top:.75rem}
+summary{min-height:3rem;display:flex;align-items:center;font-weight:600;text-decoration:underline;text-underline-offset:.2em;cursor:pointer}
 .warn{display:flex;gap:.6rem;font-weight:600}
-.slip .warn{background:#000;color:#fff;margin-inline:calc(-1*var(--side));padding:.75rem var(--side)}
-.stub{display:flex;min-height:var(--stub);border-top:2px dashed #0008;margin-inline:var(--cut)}
-.stub button{flex:1 1 0;font-size:1.6rem;font-weight:700;display:flex;align-items:center;justify-content:center;gap:.5rem;margin:.6rem .15rem .75rem}
-.stub button+button{border-inline-start:2px dashed #0008}
-.stub .yes{background:#000;color:var(--gold);border:0!important;border-radius:3px}
-.slip.three{--stub:8.6rem}
-.three .stub{display:grid;grid-template-columns:1fr 1fr;row-gap:0}.three .stub .yes{grid-column:1/-1;min-height:3.6rem;margin-bottom:.1rem}
-.three .stub button:not(.yes){font-size:1.2rem;min-height:3rem;margin:.3rem .15rem .6rem}.three .stub .yes+button{border:0}
-.after{margin:.7rem 0 0;color:var(--mute)}
+.slip .warn{background:var(--ink);color:var(--page);border-radius:4px 22px;padding:.75rem 1rem}
+.stub{display:flex;flex-direction:row-reverse;justify-content:flex-end;gap:.7rem;flex-wrap:wrap}
+.stub button{min-height:3.4rem;min-width:5.4rem;padding:.3rem 1.4rem;font-size:1.3rem;font-weight:700;border-radius:1.75rem;box-shadow:inset 0 0 0 1.5px var(--rule)}
+.stub .yes{color:var(--on-gold);box-shadow:none;min-width:7.5rem;margin:0 .15rem}
+.three .stub{flex-direction:row}.three .stub button:not(.yes){font-size:1.1rem;padding-inline:1.1rem}
+.after{margin:1rem 0 0;color:var(--mute)}
 dl{display:grid;grid-template-columns:minmax(min(4.5rem,30%),auto) 1fr;gap:.25rem 1rem;margin:0}
-dt{opacity:.75}dd{margin:0;font-weight:500}
+dt{color:var(--mute)}dd{margin:0;font-weight:500}
 
-/* an answered slip: stamped, then the stub comes off */
-.stamp{position:absolute;inset:0 0 var(--stub);display:grid;place-items:center;pointer-events:none}
-.stamp b{border:.3rem solid #000;border-radius:.4rem;background:var(--gold);padding:.1rem 1.2rem 0;font-size:3.4rem;line-height:1.15;font-weight:800;font-stretch:80%;transform:rotate(-9deg)}
+/* powder under a button. Until it is drawn, and where it can't be, the button is plain gold */
+.main,.yes,nav i{position:relative;isolation:isolate;background:var(--gold)}
+[data-heap]{background:none!important}
+canvas.heap{position:absolute;inset:-7px;z-index:-1;pointer-events:none;max-width:none}
+.main:active,.stub .yes:active{transform:scale(.98)}
+
+/* the day's line */
+.day{position:relative;display:flex;align-items:flex-end;overflow:hidden;margin-inline:calc(-1*var(--side));padding:0 var(--side) .5rem}
+.day canvas{position:absolute;inset-inline-end:-2.4rem;top:50%;transform:translateY(-50%)}
+.day p{position:relative;display:grid;font-weight:650;line-height:1.2;text-shadow:0 0 .6rem var(--page),0 0 .25rem var(--page)}
+.day b{font-size:min(6.4rem,25vw);line-height:.86;font-weight:800;font-stretch:118%;letter-spacing:-.03em}
+.day.closed{flex-direction:column;align-items:center;text-align:center;gap:.5rem}
+.day.closed canvas{position:static;transform:none}.day strong{font-size:2rem;line-height:1.05}
+
+/* an answered request */
+.stamp{position:absolute;inset:0;display:grid;place-items:center;pointer-events:none}
+.stamp b{font-size:min(7rem,30vw);line-height:1;font-weight:800;font-stretch:118%;letter-spacing:-.03em;color:var(--link)}
+.gone>.body,.gone>.stub{opacity:.12}
 @media(prefers-reduced-motion:no-preference){
-.stamp b{animation:stamp .18s cubic-bezier(.2,1.4,.5,1) both}@keyframes stamp{from{transform:rotate(-9deg) scale(1.7);opacity:0}}
-.gone{animation:gone .32s .5s ease-in both}@keyframes gone{to{transform:translateY(-1.5rem) rotate(-3deg);opacity:0}}
-dialog[open]{animation:up .2s ease-out}@keyframes up{from{transform:translateY(3rem)}}}
+.gone>.body,.gone>.stub{transition:opacity .2s}
+.stamp b{animation:stamp .26s cubic-bezier(.2,1.2,.4,1) both}@keyframes stamp{from{transform:scale(.8);opacity:0}}
+.gone{animation:gone .28s .52s ease-in both}@keyframes gone{to{transform:translateY(-1.2rem);opacity:0}}
+dialog[open]{animation:up .28s cubic-bezier(.2,.9,.2,1)}@keyframes up{from{transform:translateY(2.5rem);opacity:0}}}
 
 /* asking, and the stubs that stay behind */
 section>h2{font-size:1.35rem;font-weight:700;margin:2.5rem 0 .25rem}
@@ -76,9 +80,9 @@ section>h2{font-size:1.35rem;font-weight:700;margin:2.5rem 0 .25rem}
 .asks svg{color:var(--link)}
 .stubs{list-style:none;margin:.75rem 0 0;padding:0;display:grid;gap:.9rem}
 .stubs li{display:grid;grid-template-columns:5.6rem 1fr;gap:1rem;align-items:center}
-.mark{min-height:3.4rem;display:grid;place-items:center;text-align:center;font-weight:700;line-height:1.05;border:2px solid var(--ink);border-inline-end:2px dashed;border-radius:3px 0 0 3px;padding:.3rem}
-.mark.yes{background:var(--gold);color:#000;border-color:var(--gold);border-inline-end-color:var(--page)}
-.mark.wait{border-color:var(--mute);color:var(--mute);font-weight:600}
+.mark{min-height:2.9rem;display:grid;place-items:center;text-align:center;font-weight:700;line-height:1.05;border-radius:1.5rem;box-shadow:inset 0 0 0 1.5px var(--ink);padding:.3rem .5rem}
+.mark.yes{color:var(--on-gold);box-shadow:none}
+.mark.wait{box-shadow:inset 0 0 0 1.5px var(--rule);color:var(--mute);font-weight:600}
 .stubs b,.stubs span{display:block}.stubs b{font-weight:600;line-height:1.2}.stubs span{color:var(--mute)}
 .back .btn{margin-top:1rem;min-height:3.25rem;width:100%}
 .all{margin-top:2.5rem}
@@ -86,42 +90,43 @@ section>h2{font-size:1.35rem;font-weight:700;margin:2.5rem 0 .25rem}
 /* forms */
 form,dialog>div{display:grid;gap:1.1rem}
 label{display:grid;gap:.3rem;font-weight:600}
-input,select,textarea{width:100%;min-height:3.25rem;padding:.6rem .8rem;border:2px solid var(--ink);border-radius:3px;background:var(--page);font-weight:500;font-size:1.25rem}
+input,select,textarea{width:100%;min-height:3.25rem;padding:.6rem .8rem;border:0;box-shadow:inset 0 0 0 1.5px var(--mute);border-radius:1.6rem;background:var(--wash);font-weight:500;font-size:1.2rem}
+select option{background:var(--page);color:var(--ink)}
 .hint{color:var(--mute);font-weight:500;min-height:1.4em}
 .row{display:flex;flex-wrap:wrap;gap:.75rem}
-.btn{flex:1 1 8rem;min-height:3.75rem;padding:.5rem 1rem;border:2px solid var(--ink);border-radius:3px;font-weight:700;font-size:1.25rem}
-.main{background:var(--gold);border-color:var(--gold);color:var(--on-gold)}
-dialog{border:0;border-top:.5rem solid var(--gold);background:var(--page);color:var(--ink);width:min(32rem,100%);max-width:none;max-height:92dvh;margin:auto auto 0;padding:1.5rem 1.25rem calc(1.25rem + env(safe-area-inset-bottom));overflow:auto}
+.btn{flex:1 1 8rem;min-height:3.75rem;padding:.5rem 1rem;border-radius:1.9rem;box-shadow:inset 0 0 0 1.5px var(--rule);font-weight:700;font-size:1.2rem}
+.main{box-shadow:none;color:var(--on-gold)}
+dialog{border:0;border-radius:2rem 2rem 0 0;background:var(--stone),linear-gradient(200deg,var(--hi),var(--page) 80%);color:var(--ink);width:min(32rem,100%);max-width:none;max-height:92dvh;margin:auto auto 0;padding:1.5rem 1.25rem calc(1.25rem + env(safe-area-inset-bottom));overflow:auto}
 dialog::backdrop{background:#000a}
 dialog h2{margin:0;font-size:1.8rem;line-height:1.05;font-weight:700;font-stretch:90%}
-#say{position:fixed;inset-inline:1.25rem;bottom:5.75rem;z-index:3;max-width:29.5rem;margin:auto;background:var(--ink);color:var(--page);border-radius:3px;padding:.8rem 1rem;font-weight:500}
+#say{position:fixed;inset-inline:1.25rem;bottom:5.75rem;z-index:3;max-width:29.5rem;margin:auto;background:var(--ink);color:var(--page);border-radius:1.6rem;padding:.8rem 1.2rem;font-weight:500}
 #say:empty{display:none}
 
 /* the five buttons */
-nav{position:fixed;z-index:2;inset:auto 0 0;background:var(--page);border-top:1px solid var(--rule);padding:.3rem .25rem calc(.3rem + env(safe-area-inset-bottom))}
+nav{position:fixed;z-index:2;inset:auto 0 0;background:linear-gradient(#0000,var(--page) 1.6rem);padding:1.6rem .25rem calc(.3rem + env(safe-area-inset-bottom))}
 nav div{display:flex;max-width:32rem;margin:0 auto}
-nav svg{width:min(1.5rem,28px);height:min(1.5rem,28px)}
+nav canvas:not(.heap){flex:none;pointer-events:none}
 nav span{white-space:nowrap}
-nav button{flex:1 1 0;min-width:0;min-height:3.5rem;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:.15rem;font-size:.85rem;font-stretch:88%;color:var(--mute)}
+nav button{flex:1 1 0;min-width:0;min-height:3.5rem;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;gap:.1rem;font-size:.85rem;font-stretch:88%;color:var(--mute)}
 nav button[aria-current]{color:var(--ink);font-weight:700}
-nav .mid svg{background:var(--gold);color:#000;border-radius:3px;width:min(3.4rem,100%);height:min(2rem,36px);padding:4px 0}
+nav .mid canvas{margin-top:-1rem}
 nav.tight button:not([aria-current]) span{display:none}
 @media(min-width:60rem){main{padding-top:1.5rem}}
 
 /* coming in, and the people here */
-.check{display:flex;align-items:center;gap:.75rem;font-weight:500;min-height:3rem}.check input{width:1.75rem;height:1.75rem;min-height:0;flex:none;accent-color:#000}
+.check{display:flex;align-items:center;gap:.75rem;font-weight:500;min-height:3rem}.check input{width:1.75rem;height:1.75rem;min-height:0;flex:none;accent-color:var(--ink);box-shadow:none}
 #door .top{min-height:0;font-weight:500}#door h2{font-size:1.8rem;line-height:1.05;margin:0}
 .rows{list-style:none;margin:.5rem 0 1rem;padding:0}.rows li{display:flex;flex-wrap:wrap;align-items:center;gap:.5rem 1rem;border-bottom:1px solid var(--rule);min-height:4rem;padding:.4rem 0}
 .rows li>div{flex:1 1 9rem}.rows b,.rows span{display:block}.rows span{color:var(--mute)}.rows .btn{flex:0 1 auto;min-height:3rem;font-size:1.05rem}
 .person{flex:1;text-align:start;min-height:3.2rem}section>.btn{width:100%}
-.notice{border:2px solid var(--ink);border-radius:3px;padding:1rem;display:grid;gap:.6rem;margin-top:1rem}
-.qr{stroke:none;display:block;width:min(100%,17rem);height:auto;margin:0 auto}.code{font-size:min(1.8rem,8vw);font-weight:700;text-align:center;letter-spacing:.04em}
-nav button{position:relative}nav i{position:absolute;top:.1rem;left:calc(50% + .5rem);min-width:1.35rem;height:1.35rem;border-radius:1rem;background:var(--gold);color:#000;font:700 .85rem/1.45rem Anek,sans-serif;text-align:center}
+.notice{background:var(--wash);border-radius:4px 1.75rem;padding:1rem;display:grid;gap:.6rem;margin-top:1rem}
+.qr{stroke:none;background:#fff;color:#000;border-radius:1rem;display:block;width:min(100%,17rem);height:auto;margin:0 auto}.code{font-size:min(1.8rem,8vw);font-weight:700;text-align:center;letter-spacing:.04em}
+nav button{position:relative}nav i{position:absolute;top:.1rem;left:calc(50% + .5rem);min-width:1.35rem;height:1.35rem;border-radius:1rem;color:var(--on-gold);font:700 .85rem/1.45rem Anek,sans-serif;text-align:center}
 #view>section:first-child>h2{margin-top:.75rem}section>.mute+.btn{margin-top:.75rem}
 .today .stubs button{display:grid;grid-template-columns:5.6rem 1fr;gap:1rem;align-items:center;width:100%;text-align:start}.today .stubs li{display:block}
-.notice span{display:block}.slip .link{color:#000;justify-self:start}
+.notice span{display:block}.slip .link{justify-self:start}
 
 /* what belongs to a request besides the request */
-.talk,.came{border-top:1px solid #0004;padding-top:.75rem;display:grid;gap:.4rem}
+.talk,.came{border-top:1px solid var(--rule);padding-top:.75rem;display:grid;gap:.4rem}
 figure{margin:0;display:grid;gap:.3rem}figcaption{opacity:.75}blockquote{margin:0;font-weight:500;white-space:pre-wrap}
-figure img{display:block;max-width:100%;max-height:70vh;border-radius:3px}audio{width:100%}section>.btn+.btn{margin-top:.75rem}
+figure img{display:block;max-width:100%;max-height:70vh;border-radius:4px 1.5rem}audio{width:100%}section>.btn+.btn{margin-top:.75rem}
