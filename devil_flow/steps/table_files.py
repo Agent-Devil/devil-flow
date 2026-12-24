@@ -1,91 +1,104 @@
 """Keep a table as files: rows go into a Delta table, in an S3 bucket or in the client's own folder.
 
 A Delta table is ordinary Parquet files plus a log that says which files count. That log lets a row be replaced, so
-an order that changed is stored once, with its latest values. The loading is done by dlt (dlthub.com, Apache-2.0),
-which is an optional install: pip install "devil-flow[files]".
+an order that changed is stored once, with its latest values. It also decides who was first when two servers save at
+the same moment: the second is refused, reads the table again and tries again.
 
-What dlt does not look after, this step does (each has a test in tests/test_table_files.py):
-  * the same id twice in one batch: dlt would keep both, we keep the last (or the newest, with newest_by)
-  * a late retry that carries older values than the ones stored: left out when newest_by is set
-  * two servers making the same new table at once: dlt would add both batches without matching them, so the empty table
-    is made first, which only one of them can do
-  * a bucket that is not there (a typing mistake): dlt would create it, we stop
-  * dlt's usage reports to its makers: switched off
-  * the server's own AWS login: never used, a client's bucket is opened only with that client's keys
+This uses the deltalake library directly (delta-rs, Apache-2.0), an optional install: pip install "devil-flow[files]".
+The first version went through dlt. dlt writes without a way to say "only if it is newer", so with two servers an
+older value could replace a newer one, and most of the code was there to work around it.
 """
 from __future__ import annotations
 
 import datetime as dt
-import os
+import json
+import math
+import random
 import re
-import tempfile
 import threading
+import time
 
 from ..errors import DataError, PermanentError, TransientError
 from ..security import client_file
 from .base import StepType
 
-COLUMN_KINDS = {"text": "text", "number": "double", "whole number": "bigint", "yes or no": "bool", "time": "timestamp"}
 INSTALL = 'this server cannot write table files yet: pip install "devil-flow[files]"'
+KINDS = ("text", "number", "whole number", "yes or no", "time")
+TRIES = 6  # when another server saved in between; after that the engine tries again later
 
 
-def _dlt():
-    os.environ["RUNTIME__DLTHUB_TELEMETRY"] = "false"  # read when dlt is first imported and at every run
+def _delta():
     try:
-        import deltalake  # noqa: F401
-        import dlt
-        import pyarrow  # noqa: F401
+        import deltalake
+        import pyarrow
     except ImportError as e:
         raise PermanentError(INSTALL, missing=e.name, not_applied=True) from None
-    return dlt
-
-
-def _causes(e: BaseException | None):
-    seen = set()
-    while e is not None and id(e) not in seen:
-        seen.add(id(e))
-        yield e
-        e = e.__cause__ or e.__context__
+    return deltalake, pyarrow
 
 
 def _sorted_out(e: Exception):
-    """A failure from dlt, S3 or Delta as one of our three kinds of error."""
-    from dlt.common.configuration.exceptions import ConfigurationException
-    from dlt.common.schema.exceptions import DataValidationError
-
-    chain = list(_causes(e))
-    said = str(chain[-1]).strip()[:300]
-    for c in chain:
-        if isinstance(c, DataValidationError):
-            return DataError(f"column '{c.column_name}' got a value of another kind than the ones stored, nothing was saved "
-                             "(a column that can hold parts, like a price, should be set as a number in columns before the first save)",
-                             body=str(c)[:300], not_applied=True)
-        if isinstance(c, (PermissionError, ConfigurationException)):
-            return PermanentError("the storage does not let us in (check the keys and the bucket's rules)", body=said)
-        if isinstance(c, FileNotFoundError):
-            return PermanentError("the bucket or folder does not exist", body=said)
-    return TransientError(f"could not save to the storage: {type(chain[-1]).__name__}", body=said)
+    """A failure of the storage as one of our kinds of error. The library gives them as text only."""
+    full = re.sub(r"\x1b\[\d+m|↳", "", str(e))
+    said = " ".join(full.split())[-400:]  # the reason comes last
+    if re.search(r"NoSuchBucket|bucket does not exist", full, re.I):
+        return PermanentError("the bucket does not exist", body=said)
+    if re.search(r"AccessDenied|InvalidAccessKeyId|SignatureDoesNotMatch|Forbidden|Unauthorized|Unauthenticated|PermissionDenied|Permission denied", full, re.I):
+        return PermanentError("the storage does not let us in (check the keys and the bucket's rules)", body=said)
+    return TransientError(f"could not save to the storage: {type(e).__name__}", body=said)
 
 
-def _moment(value):
-    """A newest_by value in a form that compares rightly: times written as text become times (no zone means UTC)."""
-    if isinstance(value, str):
-        try:
-            value = dt.datetime.fromisoformat(value.strip())
-        except ValueError:
+def _refuse(why: str):
+    return DataError(f"{why}, nothing was saved", not_applied=True)
+
+
+# ---------------------------------------------------------------------- values
+
+def _time(value) -> dt.datetime:
+    """An ISO time, like 2026-12-24T10:00+05:30. Without a zone it means UTC. Anything else is a ValueError."""
+    if not isinstance(value, str):
+        raise ValueError
+    at = dt.datetime.fromisoformat(value.strip())
+    return (at if at.tzinfo else at.replace(tzinfo=dt.timezone.utc)).astimezone(dt.timezone.utc)
+
+
+def _kind(values: list) -> str | None:
+    """The one kind these values have. None when there are none, ValueError when they are mixed."""
+    kinds = set()
+    for v in values:
+        kinds.add("yes or no" if isinstance(v, bool) else "whole number" if isinstance(v, int) else
+                  "number" if isinstance(v, float) else "text")  # lists and objects are kept as JSON text
+    if kinds == {"whole number", "number"}:
+        return "number"
+    if len(kinds) > 1:
+        raise ValueError
+    return kinds.pop() if kinds else None
+
+
+def _as(kind: str, value, asked: bool):
+    """The value as this kind, or ValueError. asked: the flow named the kind, so a number may become text."""
+    if value is None:
+        return None
+    if kind == "time":
+        return _time(value)
+    if kind == "text":
+        if isinstance(value, str):
             return value
-    if isinstance(value, dt.datetime):
-        return value if value.tzinfo else value.replace(tzinfo=dt.timezone.utc)
-    if isinstance(value, dt.date):
-        return dt.datetime(value.year, value.month, value.day, tzinfo=dt.timezone.utc)
-    return value
+        if isinstance(value, (dict, list)) or asked:
+            return json.dumps(value, ensure_ascii=False)
+    elif kind == "yes or no":
+        if isinstance(value, bool):
+            return value
+    elif isinstance(value, (int, float)) and not isinstance(value, bool):
+        if kind == "number":
+            return float(value)
+        if float(value).is_integer() and -2**63 <= int(value) < 2**63:
+            return int(value)
+    raise ValueError
 
 
-def _older(a, b) -> bool:
-    """Whether a is older than b. A row without a value counts as older than one that has it."""
-    if a is None or b is None:
-        return a is None and b is not None
-    return _moment(a) < _moment(b)
+def _name(field) -> str:
+    """The column a field goes to. Parquet does not allow some signs, they become _."""
+    return re.sub(r"[ ,;{}()\n\t=\"`.\\\\]+", "_", str(field).strip())
 
 
 class TableFilesStep(StepType):
@@ -107,8 +120,8 @@ class TableFilesStep(StepType):
     description = ("Save rows into a table kept as files (Delta) in an S3 bucket (url s3://bucket/folder, with the names of the two "
                    "stored AWS keys) or in the client's own folder. A row whose key is already there replaces it, so sending rows "
                    "again never doubles them. Rows must be complete: a field left out is emptied. Set newest_by to a field like "
-                   "updated_at so that older values never replace newer ones. Set columns, like {total: number}, for a column whose "
-                   "first values do not show its kind (prices that happen to be whole).")
+                   "updated_at (an ISO time or a number) so that older values never replace newer ones. Set columns, like "
+                   "{total: number}, for a column whose first values do not show its kind (prices that happen to be whole).")
 
     def check(self, step, flow):
         columns = step.params.get("columns")
@@ -116,7 +129,7 @@ class TableFilesStep(StepType):
             return []
         if not isinstance(columns, dict):
             return ["columns must look like {total: number}"]
-        return [f"columns.{c}: the kind must be one of {', '.join(COLUMN_KINDS)}" for c, kind in columns.items() if kind not in COLUMN_KINDS]
+        return [f"columns.{c}: the kind must be one of {', '.join(KINDS)}" for c, kind in columns.items() if kind not in KINDS]
 
     def simulate(self, ctx, p):
         return {"simulated": True, "would_do": self.name, "table": p["table"], "rows": len(p["rows"])}
@@ -126,111 +139,128 @@ class TableFilesStep(StepType):
         return ctx.effect("save_rows", lambda _key: self._save(ctx, p), resend_safe=True)
 
     def _save(self, ctx, p) -> dict:
-        if not re.fullmatch(r"[a-z][a-z0-9_]{0,62}", p["table"]) or "__" in p["table"]:
-            raise PermanentError("the table's name may have small letters, digits and single _ only", not_applied=True)
-        rows, repeats = self._one_each(p)
+        if not re.fullmatch(r"[a-z][a-z0-9_]{0,62}", p["table"]):
+            raise PermanentError("the table's name may have small letters, digits and _ only", not_applied=True)
+        for c, kind in (p.get("columns") or {}).items():
+            if kind not in KINDS:
+                raise PermanentError(f"columns.{c}: no such kind as {kind}; use one of {', '.join(KINDS)}", not_applied=True)
+        rows, asked, repeats = self._rows(p)
         done = {"table": p["table"], "received": len(p["rows"]), "repeated": repeats}
         if not rows:
             return {**done, "saved": 0, "older_left_out": 0}
-        try:
-            columns = {c: {"data_type": COLUMN_KINDS[kind]} for c, kind in (p.get("columns") or {}).items()}
-        except KeyError as e:
-            raise PermanentError(f"columns: no such kind as {e}; use one of {', '.join(COLUMN_KINDS)}", not_applied=True) from None
-        dlt = _dlt()
-        place, folder, login = self._place(ctx, p, dlt)
-        # one at a time per place in this process; between processes Delta's own log refuses clashing writes
+        deltalake, pa = _delta()
+        url, options = self._place(ctx, p)
+        # one at a time per place in this process, to spare tries; between servers Delta's log decides
         with ctx.memory.setdefault(("storage.table", p["url"]), threading.Lock()):
-            with tempfile.TemporaryDirectory(prefix="devil-flow-") as work:  # nothing half done is left for the next run
+            for left in reversed(range(TRIES)):
                 try:
-                    pipe = dlt.pipeline("devil_flow", destination=place, dataset_name="tables", pipelines_dir=work)
-                    fresh = self._not_older(pipe, p, rows) if p.get("newest_by") else rows
-                    if fresh:
-                        with pipe.destination_client() as client:
-                            client.initialize_storage()
-                        self._make_table(f"{folder.rstrip('/')}/tables/{p['table']}", login)
-                        pipe.run(dlt.resource(
-                            fresh, name=p["table"], primary_key=p["key"], columns=columns or None, table_format="delta", max_table_nesting=0,
-                            write_disposition={"disposition": "merge", "strategy": "upsert"},
-                            schema_contract={"tables": "evolve", "columns": "evolve", "data_type": "freeze"}))
+                    saved = self._merge(deltalake, pa, f"{url.rstrip('/')}/{p['table']}", options, rows, asked, p)
+                    return {**done, "saved": saved, "older_left_out": len(rows) - saved}
                 except (DataError, PermanentError):
                     raise
-                except Exception as e:  # noqa: BLE001 - dlt wraps every failure in its own
+                except deltalake.exceptions.CommitFailedError as e:  # another server saved in between
+                    if not left:
+                        raise _sorted_out(e) from None
+                    time.sleep(random.uniform(0.05, 0.4))
+                except Exception as e:  # noqa: BLE001 - the library has many kinds, and plain OSError
                     raise _sorted_out(e) from None
-        return {**done, "saved": len(fresh), "older_left_out": len(rows) - len(fresh)}
 
     @staticmethod
-    def _one_each(p) -> tuple[list[dict], int]:
-        key, newest, kept = p["key"], p.get("newest_by"), {}
+    def _rows(p) -> tuple[list[dict], dict, int]:
+        """The rows with column names, one for each key; the kinds the flow asked for; and how many were repeats."""
+        key, newest = _name(p["key"]), _name(p["newest_by"]) if p.get("newest_by") else None
+        asked = {_name(c): kind for c, kind in (p.get("columns") or {}).items()}
+        fields: dict[str, str] = {}  # column in small letters -> the field it came from
+        rows = []
         for n, r in enumerate(p["rows"], 1):
-            if not isinstance(r, dict) or r.get(key) in (None, ""):
-                raise DataError(f"row {n} has no {key}, nothing was saved", not_applied=True)
-            k = str(r[key])
+            if not isinstance(r, dict) or r.get(p["key"]) in (None, ""):
+                raise _refuse(f"row {n} has no {p['key']}")
+            for f in r:
+                if not _name(f):
+                    raise _refuse(f"row {n} has a field without a name")
+                other = fields.setdefault(_name(f).lower(), f)
+                if other != f:
+                    raise _refuse(f"the fields '{other}' and '{f}' would become one column")
+            if isinstance(r[p["key"]], (bool, float, dict, list)):
+                raise _refuse(f"row {n}: {p['key']} must be text or a whole number")
+            rows.append({_name(f): v for f, v in r.items()})
+        if newest and rows:
+            there = [r[newest] for r in rows if r.get(newest) is not None]
+            if not any(newest in r for r in rows):
+                raise _refuse(f"no row has {p['newest_by']}, so older values could replace newer ones")
             try:
-                if k in kept and newest and _older(r.get(newest), kept[k].get(newest)):
-                    continue
-            except TypeError:
-                raise DataError(f"row {n}: {newest} cannot be compared with the other rows, nothing was saved", not_applied=True) from None
-            kept[k] = r
-        return list(kept.values()), len(p["rows"]) - len(kept)
+                if there and all(isinstance(v, str) for v in there):
+                    asked[newest] = "time"
+                    for r in rows:
+                        r[newest] = _time(r[newest]).isoformat() if r.get(newest) is not None else None
+                elif there and _kind(there) not in ("number", "whole number") or not all(math.isfinite(v) for v in there):
+                    raise ValueError
+            except (ValueError, OverflowError):
+                raise _refuse(f"{p['newest_by']} must be a time like 2026-12-24T10:00+05:30, or a number, in every row") from None
+        kept: dict = {}
+        for r in rows:
+            old = kept.get(r[key])
+            if old is not None and newest and old.get(newest) is not None and (r.get(newest) is None or r[newest] < old[newest]):
+                continue
+            kept[r[key]] = r
+        return list(kept.values()), asked, len(rows) - len(kept)
 
     @staticmethod
-    def _place(ctx, p, dlt):
+    def _place(ctx, p) -> tuple[str, dict | None]:
         url = p["url"]
         if not url.startswith("s3://"):
             if "://" in url:
                 raise PermanentError("the storage must be s3://bucket/folder or a folder of this client", not_applied=True)
-            folder = client_file(ctx.tenant, url, required=True)
-            return dlt.destinations.filesystem(folder), folder, None
-        from dlt.common.configuration.specs import AwsCredentials
-        if not (p.get("access_key_secret") and p.get("secret_key_secret") and p.get("region")):
+            return client_file(ctx.tenant, url, required=True), None
+        if not (p.get("access_key_secret") and p.get("secret_key_secret") and p.get("region")):  # never the server's own login
             raise PermanentError("an S3 bucket needs access_key_secret, secret_key_secret and region", not_applied=True)
-        login = AwsCredentials(
-            aws_access_key_id=ctx.secret(p["access_key_secret"]), aws_secret_access_key=ctx.secret(p["secret_key_secret"]),
-            region_name=p["region"], endpoint_url=p.get("endpoint_url"))
-        import s3fs
-        try:
-            s3fs.S3FileSystem(**login.to_s3fs_credentials(), skip_instance_cache=True).call_s3("head_bucket", Bucket=url[5:].split("/")[0])
-        except Exception as e:  # noqa: BLE001
-            raise _sorted_out(e) from None
-        return dlt.destinations.filesystem(url, credentials=login), url, login
+        options = {"AWS_ACCESS_KEY_ID": ctx.secret(p["access_key_secret"]), "AWS_SECRET_ACCESS_KEY": ctx.secret(p["secret_key_secret"]),
+                   "AWS_REGION": p["region"], "max_retries": "2", "retry_timeout": "20s", "connect_timeout": "5s", "timeout": "60s"}
+        if p.get("endpoint_url"):
+            options.update(AWS_ENDPOINT_URL=p["endpoint_url"], AWS_ALLOW_HTTP=str(p["endpoint_url"].startswith("http://")).lower())
+        return url, options
 
     @staticmethod
-    def _make_table(url: str, login) -> None:
-        """An empty table, if there is none. It has the two columns dlt puts in every table; dlt adds the others."""
-        import pyarrow as pa
-        from deltalake import DeltaTable
-        from deltalake.exceptions import CommitFailedError, DeltaError
-        from dlt.common.libs.deltalake import deltalake_storage_options
-
-        options = deltalake_storage_options(login) if login else None
-        if DeltaTable.is_deltatable(url, storage_options=options):
-            return
+    def _merge(deltalake, pa, url: str, options, rows: list[dict], asked: dict, p) -> int:
+        """Match the rows with the table as it is now and save. How many were new or replaced a stored one."""
+        types = {"text": pa.string(), "number": pa.float64(), "whole number": pa.int64(), "yes or no": pa.bool_(),
+                 "time": pa.timestamp("us", tz="UTC")}
         try:
-            DeltaTable.create(url, pa.schema([("_dlt_load_id", pa.string()), ("_dlt_id", pa.string())]), mode="error", storage_options=options)
-        except (CommitFailedError, DeltaError):
-            if not DeltaTable.is_deltatable(url, storage_options=options):  # not because someone else just made it
+            table = deltalake.DeltaTable(url, storage_options=options)
+        except deltalake.exceptions.TableNotFoundError:
+            table = None
+        stored = {f.name: f.type for f in pa.schema(table.schema().to_arrow())} if table else {}
+        spelled = {c.lower(): c for c in stored}
+        names = list(stored) + [c for c in dict.fromkeys(c for r in rows for c in r) if c not in stored]
+        columns, fields = [], []
+        for c in names:
+            if spelled.get(c.lower(), c) != c:
+                raise _refuse(f"the field '{c}' and the stored column '{spelled[c.lower()]}' would become one column")
+            values = [r.get(c) for r in rows]
+            try:
+                there = [v for v in values if v is not None]
+                kind = next((k for k, t in types.items() if t == stored.get(c)), None) or asked.get(c) or _kind(there)
+                if kind is None:  # empty everywhere: it becomes a column when it has a value
+                    continue
+                columns.append(pa.array([_as(kind, v, c in asked) for v in values], types[kind]))
+            except (ValueError, OverflowError, TypeError):
+                raise _refuse(f"column '{c}' got a value of another kind than its others, or a number that is too big (a column that "
+                              "can hold parts, like a price, should be set as a number in columns before the first save)") from None
+            fields.append(pa.field(c, types[kind]))
+        source = pa.Table.from_arrays(columns, schema=pa.schema(fields))
+        if table is None:
+            # made empty first: only one server can do that, and then every row is matched, also the first ones
+            try:
+                table = deltalake.DeltaTable.create(url, source.schema, mode="error", storage_options=options)
+            except deltalake.exceptions.DeltaError as e:
+                if "already exists" in str(e):
+                    raise deltalake.exceptions.CommitFailedError("another server made the table first") from None
                 raise
-
-    @staticmethod
-    def _not_older(pipe, p, rows) -> list[dict]:
-        """Without the rows that are older than what is stored."""
-        from dlt.common.libs.deltalake import get_delta_tables
-        from dlt.common.normalizers.naming.snake_case import NamingConvention
-
-        pipe.sync_destination()
-        if not pipe.schema_names or p["table"] not in pipe.default_schema.tables:
-            return rows
-        key, newest = (NamingConvention().normalize_identifier(p[k]) for k in ("key", "newest_by"))
-        table = get_delta_tables(pipe, p["table"])[p["table"]]
-        if newest not in {f.name for f in table.schema().fields}:
-            return rows
-        wanted = {str(r[p["key"]]) for r in rows}
-        stored = {}
-        for batch in table.to_pyarrow_dataset().to_batches(columns=[key, newest]):
-            for k, v in zip(batch.column(0).to_pylist(), batch.column(1).to_pylist()):
-                if str(k) in wanted:
-                    stored[str(k)] = v
-        try:
-            return [r for r in rows if not _older(r.get(p["newest_by"]), stored.get(str(r[p["key"]])))]
-        except (TypeError, ValueError):
-            raise DataError(f"{p['newest_by']} cannot be compared with the stored rows, nothing was saved", not_applied=True) from None
+            stored = {f.name: f.type for f in source.schema}
+        key, newest = _name(p["key"]), _name(p["newest_by"]) if p.get("newest_by") else None
+        newer = None
+        if newest in stored:
+            newer = f'target."{newest}" IS NULL OR source."{newest}" >= target."{newest}"'
+        did = (table.merge(source, predicate=f'target."{key}" = source."{key}"', source_alias="source", target_alias="target", merge_schema=True)
+               .when_matched_update_all(predicate=newer).when_not_matched_insert_all().execute())
+        return did["num_target_rows_inserted"] + did["num_target_rows_updated"]

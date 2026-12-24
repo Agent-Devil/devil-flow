@@ -335,8 +335,8 @@ For anything that changes another system, wrap the call: `ctx.effect("name", lam
 ## Tables kept as files
 
 The step `storage.table` ([devil_flow/steps/table_files.py](devil_flow/steps/table_files.py)) saves rows into a Delta table, which is
-Parquet files plus a log, in an S3 bucket or in the client's own folder. It uses [dlt](https://github.com/dlt-hub/dlt) and needs an extra
-install: `pip install "devil-flow[files]"` (about 400 MB). The Docker image and the live site do not have it, so there the step stops and says so.
+Parquet files plus a log, in an S3 bucket or in the client's own folder. It uses [deltalake](https://github.com/delta-io/delta-rs) and needs an extra
+install: `pip install "devil-flow[files]"` (about 320 MB). The Docker image and the live site do not have it, so there the step stops and says so.
 
 For the flow `data_sync_files`, store the client's two AWS keys as `aws_access_key` and `aws_secret_key`, make the bucket yourself, and set
 `"lake": {"url": "s3://bucket/folder", "region": "ap-south-1", "newest_by": "updated_at"}` in the client's config. `newest_by` is the
@@ -345,9 +345,11 @@ field with the time of the last change; leave it out when the shop has none.
 Know this before using it:
 - **Tried only against a pretend S3 on the test computer (moto), never real AWS.**
 - Rows must be complete. A field that is missing from a changed order is emptied.
-- A column keeps the kind of value it started with. Another kind goes to a person, and nothing of that batch is saved.
-- Old versions of the files stay in the bucket. Nothing cleans them up yet, so an hourly sync slowly takes more space.
-- With several servers saving the same table at the same moment, no row is lost or doubled, but `newest_by` may miss a change made in that moment.
+- A column keeps the kind of value it started with. Another kind, two field names that would become one column, or a whole number
+  above 64 bits goes to a person, and nothing of that batch is saved.
+- `newest_by` must be an ISO time (`2026-12-24T10:00+05:30`; without a zone it means UTC) or a number. Other dates go to a person.
+- Times are kept as text, except `newest_by` and columns set as `time`. Lists and objects are kept as JSON text.
+- **Old versions of the files are never cleaned up**, so an hourly sync makes the bucket grow.
 - The Architect does not offer this step until a company profile lists it.
 
 ## What is not done yet
