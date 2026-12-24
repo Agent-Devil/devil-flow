@@ -48,6 +48,8 @@ SUMMARY = {
     "reminded": lambda d: f"Reminded {d.get('who')}",
     "late": lambda d: f"The time is over and {d.get('who')} has not answered",
     "message_queued": lambda d: f"Message to {d.get('to')} by {d.get('channel')} ({d.get('kind')})",
+    "message_failed": lambda d: f"Message to {d.get('to')} by {d.get('channel')} ({d.get('kind')}) did not arrive: {d.get('error')}",
+    "message_again": lambda d: f"Message to {d.get('to')} by {d.get('channel')} ({d.get('kind')}) is sent again",
     "case_status": lambda d: f"Case is now {d.get('status')}",
     "case_completed": lambda d: "Case completed",
     "case_cancelled": lambda d: f"Case cancelled: {d.get('reason')}",

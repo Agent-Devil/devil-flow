@@ -16,6 +16,7 @@ journal    append-only events per case, each carrying the hash of the one before
 effects    side effects with idempotency keys (intent -> committed)
 approvals  approval requests and decisions
 outbox     messages waiting to be sent (WhatsApp, email, alerts)
+deliveries how often each message was tried and when it is tried again (delivery.py)
 breakers   circuit breaker state per connector
 corrections  a person's fixes per client, used on the next similar case and as release tests
 savings_baselines  how long work took by hand, per client and flow (append-only)
@@ -67,6 +68,7 @@ CLIENT_TABLES = {
     "effects": "SELECT, INSERT, UPDATE, DELETE",
     "approvals": "SELECT, INSERT, UPDATE",
     "outbox": "SELECT, INSERT, UPDATE",
+    "deliveries": "SELECT",  # only the sender (delivery.py), which works for all clients, changes them
     "breakers": "SELECT, INSERT, UPDATE",
     "secrets": "SELECT, INSERT, UPDATE, DELETE",
     "business_keys": "SELECT, INSERT",
@@ -379,6 +381,17 @@ CREATE TABLE IF NOT EXISTS outbox (
     sent_at    DOUBLE PRECISION,
     error      TEXT
 );
+CREATE TABLE IF NOT EXISTS deliveries (
+    tenant     TEXT NOT NULL,
+    msg_id     TEXT PRIMARY KEY,
+    tries      INTEGER NOT NULL DEFAULT 0,
+    next_at    DOUBLE PRECISION NOT NULL DEFAULT 0,
+    heard      INTEGER NOT NULL DEFAULT 0,
+    before     INTEGER NOT NULL DEFAULT 0,
+    their_id   TEXT
+);
+CREATE INDEX IF NOT EXISTS deliveries_their_id ON deliveries (their_id);
+CREATE INDEX IF NOT EXISTS outbox_pending ON outbox (created_at) WHERE status = 'pending';
 CREATE TABLE IF NOT EXISTS breakers (
     tenant       TEXT NOT NULL,
     connector    TEXT NOT NULL,

@@ -9,6 +9,8 @@ Channels
                24-hour customer-service window, an approved template name (approval_template).
   tally_bridge left in the outbox; the Tally bridge agent on the client's PC collects it over the API
 
+What happens when a message doesn't get through (tries, giving up, Meta's later reports) is in delivery.py.
+
 The WhatsApp payload shapes follow Meta's public Cloud API docs as I understand them; they have not been
 tested against a live WhatsApp Business account yet.
 """
@@ -16,6 +18,7 @@ from __future__ import annotations
 
 import hashlib
 import hmac
+import http.client
 import json
 import os
 import re
@@ -23,6 +26,7 @@ import urllib.error
 import urllib.request
 
 from .answers import quiet
+from .delivery import Deliveries, SendError, worth_another_try
 from .store import dumps, loads
 
 GRAPH = os.environ.get("DEVIL_FLOW_GRAPH_URL", "https://graph.facebook.com/v21.0")
@@ -80,15 +84,33 @@ class WhatsAppCloud:
             msg.update({"type": "text", "text": {"body": text[:4096]}})
         return msg
 
-    def send(self, to: str, body: dict) -> dict:
-        data = json.dumps(self.build(to, body)).encode()
-        req = urllib.request.Request(f"{self.base_url}/{self.phone_number_id}/messages", data=data, method="POST",
+    def send(self, to: str, body: dict, ref: str | None = None) -> dict:
+        """`ref` is our own name for this try. Meta repeats it in its reports about the message."""
+        msg = self.build(to, body)
+        if ref:
+            msg["biz_opaque_callback_data"] = ref
+        req = urllib.request.Request(f"{self.base_url}/{self.phone_number_id}/messages", data=json.dumps(msg).encode(), method="POST",
                                      headers={"Authorization": f"Bearer {self.token}", "Content-Type": "application/json"})
         try:
             with urllib.request.urlopen(req, timeout=30) as resp:
-                return json.loads(resp.read().decode())
+                raw = resp.read()
         except urllib.error.HTTPError as e:
-            raise RuntimeError(f"WhatsApp API {e.code}: {e.read().decode('utf-8', 'replace')[:300]}")
+            text = e.read().decode("utf-8", "replace")
+            raise SendError(f"WhatsApp API {e.code}: {text[:300]}", again=worth_another_try(e.code, _meta_code(text)))
+        except (OSError, http.client.HTTPException) as e:
+            raise SendError(f"could not reach WhatsApp: {e}", again=True)
+        try:
+            return json.loads(raw)
+        except ValueError:  # it was taken; what the answer says is only for the record
+            return {}
+
+
+def _meta_code(text: str) -> int | None:
+    try:
+        code = json.loads(text)["error"]["code"]
+    except (ValueError, KeyError, TypeError):
+        return None
+    return code if isinstance(code, int) else None
 
 
 def verify_meta_signature(app_secret: str, raw_body: bytes, header: str | None) -> bool:
@@ -159,33 +181,40 @@ class Dispatcher:
                              wa.get("api_base"))
 
     def deliver(self, limit: int = 100) -> dict:
+        """Send what is due. "failed" counts tries that didn't work, also those that are made again later."""
         sent = failed = 0
-        for m in self.engine.outbox("pending")[:limit]:
-            ch = m["channel"]
-            if ch == "tally_bridge":
+        post = Deliveries(self.engine)
+        for m in post.due(limit):
+            turn = post.take(m)
+            if turn is None:
                 continue
             try:
-                if m["case_id"] and self.engine.store.one("SELECT 1 AS x FROM private_cases WHERE case_id = ?", (m["case_id"],)):
-                    m["body"] = quiet(m["body"])
-                if ch == "console":
-                    self.printer(self.render_console(m))
-                elif ch == "file":
-                    path = os.environ.get("DEVIL_FLOW_OUTBOX_FILE", "outbox.jsonl")
-                    with open(path, "a", encoding="utf-8") as fh:
-                        fh.write(dumps({"tenant": m["tenant"], "msg_id": m["msg_id"], "to": m["recipient"], **m["body"]}) + "\n")
-                elif ch == "whatsapp":
-                    self._whatsapp(m["tenant"], m["case_id"], m["body"].get("via")).send(m["recipient"], m["body"])
-                else:
-                    raise RuntimeError(f"unknown channel {ch}")
-                status, err = "sent", None
-                sent += 1
-            except Exception as e:  # noqa: BLE001
-                status, err = "failed", str(e)[:500]
+                their_id = self._send(m, turn.ref)
+            except Exception as e:  # noqa: BLE001 - one bad message must not hold up the others
+                post.failed(m, turn, str(e)[:500], again=isinstance(e, SendError) and e.again)
                 failed += 1
-            with self.engine.store.tx():
-                self.engine.store.run("UPDATE outbox SET status = ?, sent_at = ?, error = ? WHERE msg_id = ?",
-                                      (status, self.engine.clock.now(), err, m["msg_id"]))
+            else:
+                post.sent(m, turn, their_id)
+                sent += 1
         return {"sent": sent, "failed": failed}
+
+    def _send(self, m: dict, ref: str) -> str | None:
+        """Returns the channel's own id of the message, if it has one."""
+        ch = m["channel"]
+        if m["case_id"] and self.engine.store.one("SELECT 1 AS x FROM private_cases WHERE case_id = ?", (m["case_id"],)):
+            m["body"] = quiet(m["body"])
+        if ch == "console":
+            self.printer(self.render_console(m))
+        elif ch == "file":
+            path = os.environ.get("DEVIL_FLOW_OUTBOX_FILE", "outbox.jsonl")
+            with open(path, "a", encoding="utf-8") as fh:
+                fh.write(dumps({"tenant": m["tenant"], "msg_id": m["msg_id"], "to": m["recipient"], **m["body"]}) + "\n")
+        elif ch == "whatsapp":
+            answer = self._whatsapp(m["tenant"], m["case_id"], m["body"].get("via")).send(m["recipient"], m["body"], ref)
+            return next((x.get("id") for x in (answer or {}).get("messages") or []), None)
+        else:
+            raise RuntimeError(f"unknown channel {ch}")
+        return None
 
     @staticmethod
     def render_console(m: dict) -> str:

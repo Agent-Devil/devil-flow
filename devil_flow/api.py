@@ -89,7 +89,7 @@ Public routes, each with its own check:
   GET  /approve?id=&d=&sig=                a confirm page for a link sent to an approver (signature checked)
   POST /approve                            the confirm page's form
   GET  /webhooks/whatsapp                  Meta's subscription check (hub.verify_token)
-  POST /webhooks/whatsapp                  button replies and booking chats (X-Hub-Signature-256 checked with the app secret)
+  POST /webhooks/whatsapp                  button replies, booking chats and reports of messages that did not arrive (X-Hub-Signature-256 checked with the app secret)
   GET|POST /interview/{token}              the interview page behind a private link (signature in the token)
   GET  /bridge/jobs                        Tally bridge: jobs for its tenant (Bearer = tenant secret bridge_token)
   POST /bridge/jobs/{msg_id}               Tally bridge: report what Tally said
@@ -107,6 +107,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from . import audit, company_screen, connect_screen, design_screen, home_screen, insights, intake, personal, qr, screen, social
 from .channels import handle_whatsapp_replies, verify_meta_signature
+from .delivery import Deliveries
 from .access import Session, Users
 from .discovery import booking, call_page
 from .discovery.sarvam import default_voice
@@ -499,7 +500,7 @@ class Api:
                         if not secret or not verify_meta_signature(secret, raw, self.headers.get("X-Hub-Signature-256")):
                             return self._send(401, {"error": "bad signature"})
                         hook = self._json(raw)
-                        return self._send(200, {"results": handle_whatsapp_replies(eng, hook), "bookings": booking.handle_whatsapp(eng, hook)})
+                        return self._send(200, {"results": handle_whatsapp_replies(eng, hook), "not_delivered": Deliveries(eng).reports(hook), "bookings": booking.handle_whatsapp(eng, hook)})
                     if path.startswith("/interview/"):
                         model = api.interviewer or call_page.default_model()
                         code, ctype, page = call_page.handle(eng, method, path.removeprefix("/interview/"), raw,

@@ -194,7 +194,7 @@ def test_cannot_queue_work_for_another_clients_bridge(engine):
 
 def test_whatsapp_uses_the_message_owners_token(engine, monkeypatch):
     used = []
-    monkeypatch.setattr("devil_flow.channels.WhatsAppCloud.send", lambda self, to, body: used.append(self.token))
+    monkeypatch.setattr("devil_flow.channels.WhatsAppCloud.send", lambda self, to, body, ref=None: used.append(self.token))
     engine.publish(one_step("core.set", {}, "n"))
     for t in (A, B):
         engine.secrets.put(t, "whatsapp_token", f"wa-{t}")
