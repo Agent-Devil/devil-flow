@@ -5,6 +5,8 @@
 | own   | who asked for it, who was asked to decide, who was given a step      | the request, its state and their own part   |
 | None  | everyone else at the client                                          | only whether it waits or is settled (card)  |
 
+Someone who only did a step keeps seeing that step. An answer given after they were done with it is not shown to them.
+
 A private flow ("private": true) cannot be opened to anyone. Only the owner has `full`, and someone who does a step
 sees that step but not the request. A case keeps the setting it started with.
 
@@ -31,6 +33,16 @@ def _involved(parts: tuple = ()) -> str:
 def plain(trigger: dict) -> dict:
     """What started the case, without nested data."""
     return {k: v for k, v in trigger.items() if isinstance(v, (str, int, float))}
+
+
+def person(user_id: str | None) -> dict | None:
+    """A person as the screens get them. Name and job title stay empty until people can fill them in."""
+    return {"id": user_id, "name": None, "title": None} if user_id else None
+
+
+def asked_at(row: dict) -> float:
+    """When this approval request went out."""
+    return row["deadline"] - row["request"].get("timeout_s", 0)
 
 
 class Sight:
@@ -79,6 +91,13 @@ class Sight:
         level = level or self.level(case_id)
         return level == "full" or (level == "own" and (not self.private(case_id) or bool(self.parts(case_id) - {"does"})))
 
+    def _only_did_a_step(self, case_id: str, level: str) -> float | None:
+        """When this person last got a step of the case, if that is their only part in it."""
+        if level == "full":
+            return None
+        rows = self.store.all("SELECT part, since FROM case_people WHERE case_id = ? AND user_id = ?", (case_id, self.user.user_id))
+        return max(r["since"] for r in rows) if rows and all(r["part"] == "does" for r in rows) else None
+
     # ------------------------------------------------------------------ lists
 
     def _where(self, status, flow_id, parts) -> tuple[str, list]:
@@ -111,6 +130,7 @@ class Sight:
         rows = self.engine.approvals(case_id, status)
         levels = self.levels(r["case_id"] for r in rows)
         readable: dict[str, bool] = {}
+        until: dict[str, float | None] = {}
         out = []
         for r in rows:
             cid, level = r["case_id"], levels.get(r["case_id"])
@@ -119,6 +139,9 @@ class Sight:
             asked_me = r["approver"] == self.user.user_id
             if cid not in readable:
                 readable[cid] = self.may_read_request(cid, level)
+                until[cid] = self._only_did_a_step(cid, level)
+            if until[cid] is not None and not (r["decided_at"] and r["decided_at"] <= until[cid]):
+                continue
             r["request"] = {k: v for k, v in r["request"].items() if k in ("message", "facts", "quorum", "maker")}
             if not (level == "full" or asked_me):
                 r["request"].pop("facts", None)
@@ -139,10 +162,16 @@ class Sight:
         if level is None:
             return {"case_id": case_id, "sees": "none", "state": state}
         reads = self.may_read_request(case_id, level)
+        until = self._only_did_a_step(case_id, level)
+        answer = _answer(rounds) if reads else None
+        if answer and until is not None and answer["at"] > until:
+            answer = None
+        waiting = self._with(case_id, rounds)
         asker = self.store.one("SELECT user_id FROM case_people WHERE case_id = ? AND part = 'started'", (case_id,))
         card = {"case_id": case_id, "sees": level, "state": state, "private": self.private(case_id), "title": self.title(case_id, level),
-                "flow": case["flow_id"], "asked_by": asker["user_id"] if asker and reads else None, "asked_at": case["created_at"],
-                "updated_at": case["updated_at"], "with": self._with(case_id, rounds), "answer": _answer(rounds) if reads else None}
+                "flow": case["flow_id"], "asked_by": person(asker["user_id"]) if asker and reads else None, "asked_at": case["created_at"],
+                "updated_at": case["updated_at"], "with": [person(who) for who in waiting],
+                "since": min(waiting.values()) if waiting else None, "answer": answer}
         parts = self.parts(case_id)
         mine = next((r for r in rounds if r["approver"] == self.user.user_id), None)
         if rounds and (level == "full" or mine):
@@ -153,13 +182,16 @@ class Sight:
 
     def title(self, case_id: str, level: str | None = None) -> str:
         """The request in words: what the approver was asked, else the last task given to a person, else the flow's name."""
+        level = level or self.level(case_id)
         reads = self.may_read_request(case_id, level)
-        if reads:
+        own_step = self._only_did_a_step(case_id, level) is not None
+        if reads and not own_step:
             rounds = self._last_round(case_id)
             if rounds and rounds[0]["request"].get("message"):
                 return rounds[0]["request"]["message"]
         for e in reversed(self.engine.journal(case_id)):
-            if e["kind"] == "step_waiting" and e["data"].get("title") and (reads or e["data"].get("assignee") == self.user.user_id):
+            if e["kind"] == "step_waiting" and e["data"].get("title") and (
+                    reads and not own_step or e["data"].get("assignee") == self.user.user_id):
                 return e["data"]["title"]
         return self.engine.case(case_id)["flow_id"].replace("_", " ") if reads else PRIVATE_TITLE
 
@@ -171,12 +203,15 @@ class Sight:
         last = max(rows, key=lambda r: (r["deadline"], r["round"]))
         return [r for r in rows if (r["step_id"], r["round"]) == (last["step_id"], last["round"])]
 
-    def _with(self, case_id: str, rounds: list[dict]) -> list[str]:
-        waiting = [r["approver"] for r in rounds if r["status"] == "pending"]
-        for t in self.engine.tasks(case_id):
-            who = self.engine.assignee(case_id, t["step_id"]) if t["status"] == "waiting" else None
-            waiting += [who] if who else []
-        return list(dict.fromkeys(waiting))
+    def _with(self, case_id: str, rounds: list[dict]) -> dict[str, float]:
+        """The people it waits for now, and since when."""
+        waiting = {r["approver"]: asked_at(r) for r in rounds if r["status"] == "pending"}
+        open_steps = {t["step_id"] for t in self.engine.tasks(case_id) if t["status"] == "waiting"}
+        given = {e["step_id"]: e for e in self.engine.journal(case_id) if e["kind"] == "step_waiting" and e["step_id"] in open_steps} if open_steps else {}
+        for e in given.values():
+            if e["data"].get("assignee"):
+                waiting.setdefault(e["data"]["assignee"], e["ts"])
+        return waiting
 
 
 def _answer(rounds: list[dict]) -> dict | None:
@@ -186,7 +221,7 @@ def _answer(rounds: list[dict]) -> dict | None:
     if not given:
         return None
     r = next((r for r in given if r["status"] == "rejected"), None) or max(given, key=lambda r: r["decided_at"])
-    return {"by": r["approver"], "yes": r["status"] == "approved", "note": r["note"], "at": r["decided_at"]}
+    return {"by": person(r["approver"]), "yes": r["status"] == "approved", "note": r["note"], "at": r["decided_at"]}
 
 
 def _state(status: str, rounds: list[dict]) -> str:

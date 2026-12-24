@@ -32,6 +32,11 @@ def team(engine):
     return users, {who: users.login(users.add(A, who, role)) for who, role in people.items()}
 
 
+def ids(people) -> list[str]:
+    assert all(set(p) == {"id", "name", "title"} for p in people)
+    return [p["id"] for p in people]
+
+
 def ask(engine, s, name, id_="1"):
     cid, _ = s.start_case(name, {"id": id_, "who": "Imran", "reason": SECRET})
     engine.run_until_idle()
@@ -90,11 +95,14 @@ def test_the_asker_follows_a_request_from_waiting_to_answered(team, engine):
     _, s = team
     cid = ask(engine, s["imran"], "leave")
     c = s["imran"].card(cid)
-    assert (c["state"], c["with"], c["answer"], c["title"], c["asked_by"]) == ("waiting", ["ravi"], None, "Leave for Imran?", "imran")
+    assert (c["state"], ids(c["with"]), c["answer"], c["title"], c["asked_by"]["id"]) == ("waiting", ["ravi"], None, "Leave for Imran?", "imran")
+    assert c["since"] == engine.clock.now()
+    engine.clock.advance(7200)
     assert c["facts"]["reason"] == SECRET  # their own words
     yes(engine, s["ravi"], cid)
     c = s["imran"].card(cid)
-    assert (c["state"], c["with"], c["answer"]["by"], c["answer"]["yes"], c["answer"]["note"]) == ("waiting", ["hr"], "ravi", True, "get well soon")
+    assert c["since"] == engine.clock.now()  # with hr now, no longer with ravi
+    assert (c["state"], ids(c["with"]), c["answer"]["by"]["id"], c["answer"]["yes"], c["answer"]["note"]) == ("waiting", ["hr"], "ravi", True, "get well soon")
     s["hr"].finish_task(cid, "note", {"done": True})
     engine.run_until_idle()
     (c,) = screen.data(s["imran"])["asked"]
@@ -122,6 +130,43 @@ def test_whoever_does_a_step_of_a_private_case_sees_the_step_and_not_the_request
     engine.run_until_idle()
     assert engine.case(cid)["status"] == "completed"
     assert "Imran" not in everything(s["hr"], cid)
+
+
+def test_someone_who_did_a_step_does_not_see_what_was_decided_later(engine):
+    engine.publish({"flow": "price", "case_key": "=trigger.id", "config": {"people": {"ravi": {"address": "r"}}}, "steps": {
+        "count": {"type": "human.task", "params": {"assignee": "raju", "title": "Count the stock"}},
+        "gate": {"type": "approval.gate", "params": {"message": "Give 15% off?", "maker": "=case.started_by",
+                                                     "policy": {"bands": [{"up_to": None, "approvers": ["ravi"]}]}}}},
+        "edges": [{"from": "count", "to": "gate"}]})
+    users = Users(engine)
+    s = {w: users.login(users.add(A, w, r)) for w, r in (("divya", "member"), ("raju", "member"), ("ravi", "manager"))}
+    cid, _ = s["divya"].start_case("price", {"id": "1", "customer": "Nizam"})
+    engine.run_until_idle()
+    engine.clock.advance(60)
+    s["raju"].finish_task(cid, "count", {"jars": 40})
+    engine.run_until_idle()
+    engine.clock.advance(60)
+    assert s["raju"].approvals() == []
+    yes(engine, s["ravi"], cid)
+    card = s["raju"].card(cid)
+    assert (card["sees"], card["title"], card["answer"]) == ("own", "Count the stock", None)
+    assert "15%" not in everything(s["raju"], cid) and "get well" not in everything(s["raju"], cid)
+    assert s["divya"].card(cid)["answer"]["yes"]
+
+
+def test_a_form_says_who_decides_unless_it_depends(engine):
+    from devil_flow.flow import parse_flow
+    from devil_flow.intake import who_decides
+
+    def gate(*bands, **more):
+        return {"type": "approval.gate", "params": {"message": "?", "policy": {"bands": list(bands)}, **more}}
+    all_, small = {"up_to": None, "approvers": ["ravi", "asha"]}, {"up_to": 100, "approvers": ["asha"]}
+    for steps, want in (({"g": gate(all_, maker="x")}, ["ravi"]), ({"g": gate(all_)}, ["ravi", "asha"]),
+                        ({"g": gate(small, all_)}, None), ({"g": gate(all_), "h": gate(all_)}, None), ({}, None),
+                        ({"g": gate({"up_to": None, "approvers": ["=config.boss"]})}, None),
+                        ({"g": gate({"up_to": None, "approvers": ["asha"]}, maker="x")}, None)):
+        got = who_decides(parse_flow({"flow": "f", "steps": steps}), "asha")
+        assert (ids(got) if got else got) == want, steps
 
 
 def test_an_opened_flow_shows_all_its_cases_until_it_is_closed(team, engine):
