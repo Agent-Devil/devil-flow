@@ -78,7 +78,7 @@ def test_a_leave_request_goes_to_the_lead_and_the_answer_comes_back(site):
     assert not waiting("marketing_head")
     assert answer("ravi", a, True, "Enjoy it")[0] == 200
     [mine] = [c for c in see("asha")["asked"] if c["flow"] == "leave_request"]
-    assert mine["state"] == "approved" and mine["answer"]["by"] == "ravi" and mine["answer"]["note"] == "Enjoy it"
+    assert mine["state"] == "approved" and mine["answer"]["by"]["id"] == "ravi" and mine["answer"]["note"] == "Enjoy it"
 
 
 def test_colleagues_and_other_clients_see_nothing_of_a_leave_request(site):
