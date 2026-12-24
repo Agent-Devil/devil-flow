@@ -50,7 +50,7 @@ class Questions:
         if not self.sight.may_read_request(case_id):
             raise KeyError(f"no case {case_id}")
         row = isinstance(to, str) and self.store.one("SELECT role FROM users WHERE tenant = ? AND user_id = ?", (self.user.tenant, to))
-        if not row or to == self.user.user_id or not Sight(self.engine, User(self.user.tenant, to, row["role"])).may_read_request(case_id):
+        if not row or row["role"] == "viewer" or to == self.user.user_id or not Sight(self.engine, User(self.user.tenant, to, row["role"])).may_read_request(case_id):
             raise ValueError(f"'{to}' can't be asked about this, because they don't see it")
 
     def ask(self, case_id: str, to: str, words: str) -> str:
@@ -160,15 +160,40 @@ class Questions:
                 "later": q["later"], "late": LATE <= age < CLOSES and (q["later"] or 0) < self.engine.clock.now(), "old": OLD <= age < CLOSES}
 
     def open(self) -> dict:
-        """What this person owes an answer to, and what they wait for. The oldest first."""
+        """What this person owes an answer to, and what they wait for, the oldest first. `answered`: their own questions
+        that ended and that they haven't marked as read, the newest first."""
         out = {}
         for name, column in (("for_me", "answerer"), ("mine", "asker")):
             rows = self.store.all(f"SELECT * FROM questions WHERE tenant = ? AND {column} = ? AND state = 'open' AND asked_at > ? "
                                   "ORDER BY asked_at, question_id LIMIT 100",
                                   (self.user.tenant, self.user.user_id, self.engine.clock.now() - CLOSES))
-            levels = self.sight.levels(q["case_id"] for q in rows)
-            out[name] = [{**self._card(q), "title": self.sight.title(q["case_id"], levels[q["case_id"]])} for q in rows if q["case_id"] in levels]
+            out[name] = self._titled(rows)
+        out["answered"] = self._titled(self.store.all(
+            "SELECT * FROM questions q WHERE tenant = ? AND asker = ? AND (state IN ('elsewhere', 'not_me') OR state = 'answered' AND answer IS NOT NULL) "
+            "AND words <> '' AND NOT EXISTS (SELECT 1 FROM questions_read r WHERE r.tenant = q.tenant AND r.question_id = q.question_id) "
+            "ORDER BY ended_at DESC, question_id LIMIT 100", (self.user.tenant, self.user.user_id)))
         return out
+
+    def _titled(self, rows: list[dict]) -> list[dict]:
+        levels = self.sight.levels(q["case_id"] for q in rows)
+        return [{**self._card(q), "title": self.sight.title(q["case_id"], levels[q["case_id"]])} for q in rows if q["case_id"] in levels]
+
+    def seen(self, ids: list[str]) -> int:
+        """The asker has read how these ended. Other people's and open ones are passed over."""
+        n = 0
+        for i in dict.fromkeys(ids):
+            n += self.store.run("INSERT INTO questions_read (tenant, question_id) SELECT tenant, question_id FROM questions "
+                                "WHERE tenant = ? AND question_id = ? AND asker = ? AND state <> 'open' ON CONFLICT DO NOTHING", (self.user.tenant, i, self.user.user_id))
+        return n
+
+    def may_be_asked(self, case_id: str) -> list[dict]:
+        """Who sees this request and so can be asked about it."""
+        from .access import User
+        if not self.sight.may_read_request(case_id):
+            raise KeyError(f"no case {case_id}")
+        rows = self.store.all("SELECT user_id, role FROM users WHERE tenant = ? AND user_id <> ? ORDER BY user_id", (self.user.tenant, self.user.user_id))
+        return [person(r["user_id"]) for r in rows
+                if r["role"] != "viewer" and Sight(self.engine, User(self.user.tenant, r["user_id"], r["role"])).may_read_request(case_id)]
 
     def about(self, case_id: str) -> list[dict]:
         """The questions about one case: this person's own, or all for whoever sees the whole case."""

@@ -35,7 +35,7 @@ def test_asked_and_answered(engine, team):
     assert (q["words"], q["title"], q["asker"]["id"], q["late"]) == (WORDS, "Buy chairs?", "ravi", False)
     assert [q["id"] for q in team["ravi"].questions.open()["mine"]] == [qid]
     team["imran"].questions.answer(qid, "Four")
-    assert team["ravi"].questions.open() == team["imran"].questions.open() == {"for_me": [], "mine": []}
+    assert team["imran"].questions.open() == {"for_me": [], "mine": [], "answered": []}
     for who, n in (("ravi", 1), ("imran", 1), ("boss", 1), ("hr", 0)):
         assert [(q["answer"], q["state"]) for q in team[who].questions.about(cid)] == [("Four", "answered")] * n
     with pytest.raises(ValueError, match="closed"):
@@ -133,7 +133,7 @@ def test_over_http_and_not_across_clients(engine, team):
         code, d = call(base, "POST", f"/cases/{cid}/questions", {"to": "imran", "words": WORDS}, ravi)
         assert code == 201
         at = f"/questions/{d['id']}/"
-        assert call(base, "GET", "/questions", headers=other)[1] == {"for_me": [], "mine": []}
+        assert call(base, "GET", "/questions", headers=other)[1] == {"for_me": [], "mine": [], "answered": []}
         assert call(base, "POST", at + "answer", {"words": "x"}, other)[0] == 403
         assert call(base, "GET", f"/cases/{cid}/questions", headers=other)[0] == 400
         assert call(base, "POST", at + "again", {}, ravi)[0] == 200
@@ -181,4 +181,38 @@ def test_a_question_does_not_wait_for_someone_who_left(engine, team):
     own = team["imran"].questions.ask(cid, "ravi", WORDS)
     Users(engine).remove(A, "imran")
     assert {q["id"]: q["state"] for q in team["ravi"].questions.about(cid)} == {qid: "not_me", own: "withdrawn"}
-    assert team["ravi"].questions.open() == {"for_me": [], "mine": []}
+    assert not team["ravi"].questions.open()["for_me"] and not team["ravi"].questions.open()["mine"]
+
+
+def test_the_asker_finds_the_answers_until_they_have_read_them(engine, team):
+    cid = start(engine, team)
+    ravi, imran = team["ravi"], team["imran"]
+    ids = [ravi.questions.ask(cid, "imran", f"Question {n}?") for n in range(4)]
+    imran.questions.answer(ids[0], "Three chairs")
+    engine.clock.advance(1)
+    imran.questions.answer(ids[1], elsewhere=True)
+    engine.clock.advance(1)
+    imran.questions.not_me(ids[2])
+    rows = ravi.questions.open()["answered"]
+    assert [(q["id"], q["state"], q["answer"]) for q in rows] == [(ids[2], "not_me", None), (ids[1], "elsewhere", None), (ids[0], "answered", "Three chairs")]
+    assert rows[0]["title"] and imran.questions.open()["answered"] == []
+    assert imran.questions.seen(ids) == 0
+    assert ravi.questions.seen([ids[0], ids[0], ids[3], "que_x"]) == 1 and ravi.questions.seen(ids[:1]) == 0
+    assert [q["id"] for q in ravi.questions.open()["answered"]] == [ids[2], ids[1]] and len(ravi.questions.open()["mine"]) == 1
+
+
+def test_who_can_be_asked(engine, team):
+    cid = start(engine, team)
+    people = [p["id"] for p in team["ravi"].questions.may_be_asked(cid)]
+    assert "ravi" not in people and "vik" not in people and "imran" in people and "boss" in people
+    for who in team:
+        if who == "ravi":
+            continue
+        if who in people:
+            team["ravi"].questions.ask(cid, who, "Well?")
+        else:
+            with pytest.raises(ValueError):
+                team["ravi"].questions.ask(cid, who, "Well?")
+    outside = next(w for w in ("raju", "asha", "meena") if w in team and w not in people)
+    with pytest.raises(KeyError):
+        team[outside].questions.may_be_asked(cid)
