@@ -1210,12 +1210,14 @@ class Engine:
         self._succeed(task, flow, output, edges, actor=actor, check_lease=False)
 
     def tick(self) -> list[dict]:
-        """Start the cases that timers owe (schedule.py) and the jobs that come back (repeats.py), remind people (duties.py), pass on what waits for someone who
+        """Start the cases that timers owe (schedule.py) and the jobs that come back (repeats.py), remind people (duties.py), tell
+        them what waits this morning (morning.py), pass on what waits for someone who
         is away (away.py), erase what is past its time (originals.py, personal.py), then handle approvals past their deadline: ask once more
         if the gate says so, else hand to a person. Returns what happened to the approvals."""
         from .away import Away
         from .originals import forget_old
         from .personal import forget_old as forget_personal
+        from .morning import send_due as send_mornings
         from .repeats import start_due as start_repeats
         from .schedule import Timers
 
@@ -1241,6 +1243,7 @@ class Engine:
             except Exception as e:  # noqa: BLE001 - whatever is wrong with this case, the others must still be handled
                 print(f"overdue approval in {case_id}, step {step_id}: {type(e).__name__}: {e}", flush=True)
                 one._keeps_failing(case_id, step_id, "asking again for a yes that nobody has given", e)
+        send_mornings(self)  # last, so that it counts what is left after all this
         return happened
 
     def _keeps_failing(self, case_id: str, step_id: str, what: str, error: Exception) -> None:

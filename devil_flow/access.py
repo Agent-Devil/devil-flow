@@ -46,6 +46,8 @@ from .looks import forget_person as forget_look
 from .listening import Listener
 from .lessons import forget_person as forget_lessons
 from .lock import Locks, money_lock
+from .morning import Morning
+from .morning import forget_person as forget_morning
 from .originals import Originals, keep, kept_days, would_erase
 from .questions import Questions
 from .rooms import Rooms, Servers
@@ -124,6 +126,7 @@ class Users:
             forget_lessons(self.store, tenant, user_id)
             forget_topics(self.store, tenant, user_id)
             forget_look(self.store, tenant, user_id)
+            forget_morning(self.store, tenant, user_id)
             for state, column in (("not_me", "answerer"), ("withdrawn", "asker")):  # the asker picks someone else, instead of waiting
                 self.store.run(f"UPDATE questions SET state = ?, ended_at = ? WHERE tenant = ? AND {column} = ? AND state = 'open'",
                                (state, self.engine.clock.now(), tenant, user_id))
@@ -519,6 +522,12 @@ class Session:
         """Names only. No session can read a stored value back."""
         self._need("secrets")
         return self._engine.secrets.names(self.user.tenant)
+
+    @property
+    def morning(self) -> Morning:
+        """The line about their own work that arrives by itself (morning.py)."""
+        self._need("finish_task")
+        return Morning(self._engine, self.user)
 
     @property
     def day_sheet(self) -> DaySheet:

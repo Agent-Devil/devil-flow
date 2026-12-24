@@ -22,6 +22,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from .contacts import contact, ops
+from .morning import STALE
 from .store import loads
 
 TRIES = 10  # about four hours in all
@@ -100,7 +101,7 @@ class Deliveries:
             if self._row(m["msg_id"])["status"] != "pending":  # it was sent after we made our list
                 return None
             n = self.store.one("SELECT tries FROM deliveries WHERE msg_id = ?", (m["msg_id"],))["tries"]
-            if n > 1 and self._over(m):
+            if (n > 1 or self._body(m).get("kind") == "morning") and self._over(m):
                 self._close(m["msg_id"], "dropped", "no longer needed")
                 return None
         return Turn(n, now + HOLD, f"{m['msg_id']}.{n}")
@@ -249,7 +250,7 @@ class Deliveries:
         if body.get("kind") == "human_task":
             row = self.store.one("SELECT status FROM tasks WHERE case_id = ? AND step_id = ?", (body.get("case_id"), body.get("step")))
             return row is not None and (row["status"] in ("done", "skipped", "cancelled") or self._handed_on(m, body))
-        return False
+        return body.get("kind") == "morning" and self.engine.clock.now() - m["created_at"] > STALE
 
     def _handed_on(self, m: dict, body: dict) -> bool:
         """The newest "waiting" entry in the record names who has the task now."""
