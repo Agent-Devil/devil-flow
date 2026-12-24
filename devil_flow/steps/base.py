@@ -34,6 +34,11 @@ class StepType:
         """The system that a run with these params calls. While it is away only the steps that need it wait."""
         return self.connector
 
+    def settles(self, params: dict) -> bool:
+        """After a call without a clear answer, can the step go on without a person: by asking what happened, or by simply
+        calling again? `params` are as written in the flow, so they can hold expressions; when in doubt, False."""
+        return self.side_effect not in ("write", "money") or type(self).reconcile is not StepType.reconcile
+
     def simulate(self, ctx, p: dict) -> dict:
         """Dry runs call this instead of run() for write and money steps."""
         return {"simulated": True, "would_do": self.name, "params": p}
@@ -102,6 +107,9 @@ class FunctionStep(StepType):
 
     def run(self, ctx, p):
         return self.fn(ctx, p)
+
+    def settles(self, params):
+        return self.side_effect not in ("write", "money") or bool(self._reconcile)
 
     def reconcile(self, ctx, idem_key, effect):
         return self._reconcile(ctx, idem_key, effect) if self._reconcile else None

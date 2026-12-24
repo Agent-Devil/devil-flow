@@ -1,4 +1,5 @@
 """Another system is away for a while: who waits, who doesn't, who hears of it, and what happens when it is back."""
+import io
 import socket
 import urllib.error
 
@@ -18,7 +19,7 @@ def flow(name, host, **step):
 def net(store, registry, clock, monkeypatch):
     """crm.in and shop.in. `net.down` maps a host to what a call to it raises; `net.calls` are the hosts called."""
     class Net:
-        down, calls = {}, []
+        down, calls, answer = {}, [], None  # `answer` makes an error for every call
         eng = Engine(store, registry, clock, worker_id="w", seed=1)
 
         def start(self, name, n=1, tag="", **kw):
@@ -39,6 +40,8 @@ def net(store, registry, clock, monkeypatch):
         net.calls.append(host)
         if host in net.down:
             raise net.down[host]
+        if net.answer:
+            raise net.answer()
         return 200, {}, b"{}"
     monkeypatch.setattr(outgoing, "fetch", call)
     net.eng.publish(flow("crm", "crm.in"))
@@ -96,6 +99,57 @@ def test_a_write_that_may_have_arrived_is_not_sent_again(net):
     ids = net.start("crm", 2)
     net.go_on(5)
     assert net.status(ids) == ["needs_human"] * 2 and net.calls == ["crm.in"] * 2
+
+
+def busy():
+    return urllib.error.HTTPError("https://crm.in/x", 503, "", {}, io.BytesIO(b"busy"))  # it may have done it all the same
+
+
+SAFE = {"params": {"url": "https://crm.in/x", "json": {}, "safe_to_resend": True}}
+
+
+def test_an_unclear_write_goes_to_a_person_at_once_and_never_tries_again(net):
+    net.answer = busy
+    ids = net.start("crm", 1)
+    net.eng.run_until_idle()
+    assert net.status(ids) == ["needs_human"] and net.calls == ["crm.in"]
+    (said,) = [e["data"]["error"] for e in net.eng.journal(ids[0]) if e["kind"] == "step_failed"]
+    assert "HTTP 503" in said and "check https://crm.in" in said
+    net.eng.resolve(ids[0], "s", "clear_effect", "me", note="it is not there")
+    net.answer = None
+    net.go_on(1)
+    assert net.status(ids) == ["completed"]
+
+
+def test_such_writes_try_less_and_less_often(net):
+    net.answer = busy
+    ids = net.start("crm", 40)
+    net.go_on(90)
+    assert net.status(ids).count("needs_human") == len(net.calls) <= 5 + 5  # after 4, 8, 16, 30 and 30 minutes, not every two
+    net.answer = None
+    net.go_on(31)
+    assert net.status(ids).count("completed") == 40 - net.status(ids).count("needs_human")
+    assert net.status(ids).count("needs_human") <= 11
+
+
+def test_a_step_that_can_be_repeated_tries_first(net):
+    net.eng.publish(flow("safe", "crm.in", **SAFE))
+    net.answer = busy
+    ids = net.start("crm", 20)
+    net.eng.run_until_idle()
+    safe = net.start("safe", 2)  # they come last, and still go first
+    net.go_on(60)
+    assert net.status(ids).count("needs_human") == 5 and net.status(safe) == ["running"] * 2
+    assert len(net.calls) > 20  # every two minutes, as before
+    net.answer = None
+    net.go_on(12)
+    assert net.status(ids).count("completed") == 15 and net.status(safe) == ["completed"] * 2
+
+
+@pytest.mark.parametrize("params, settles", [({}, False), ({"safe_to_resend": True}, True), ({"safe_to_resend": "=trigger.x"}, False),
+                                             ({"check_done": {"url": "u"}}, True)])
+def test_which_writes_settle_themselves(registry, params, settles):
+    assert registry.get("http.post").settles(params) is settles and registry.get("http.get").settles({})
 
 
 def test_after_four_hours_a_person_is_asked(net):
@@ -192,6 +246,19 @@ def test_a_step_that_turns_out_to_call_another_system_is_no_trial(net, registry)
     assert net.status(shop) == ["completed"] and net.status(ids).count("completed") >= 1
 
 
+def test_workers_that_fail_at_the_same_moment_all_count(net, tmp_path):
+    from concurrent.futures import ThreadPoolExecutor
+    from devil_flow import SQLiteStore, open_store
+    eng = net.eng
+    if isinstance(eng.store, SQLiteStore):
+        eng = Engine(open_store(str(tmp_path / "f.db")), eng.registry, eng.clock, breaker_threshold=99)
+    own = eng.for_tenant("default")
+    with ThreadPoolExecutor(6) as pool:
+        for i in range(10):
+            list(pool.map(lambda _: own._breaker_failure(f"https://{i}.in", {}), range(6)))  # raises what a worker raised
+    assert [b["failures"] for b in eng.breakers()] == ([6] * 10 if eng.breaker_threshold == 99 else [5] * 10)
+
+
 def test_many_workers_do_not_wait_for_each_other(net, tmp_path):
     from concurrent.futures import ThreadPoolExecutor
     from devil_flow import SQLiteStore, open_store
@@ -199,8 +266,9 @@ def test_many_workers_do_not_wait_for_each_other(net, tmp_path):
     if isinstance(eng.store, SQLiteStore):
         eng = Engine(open_store(str(tmp_path / "m.db")), eng.registry, eng.clock, worker_id="w", seed=1)
         eng.publish(flow("crm", "crm.in"))
+    eng.publish(flow("safe", "crm.in", **SAFE))
     net.eng = eng
-    ids = net.start("crm", 120)
+    ids = net.start("crm", 80) + net.start("safe", 40)
     crm = "https://crm.in"
     eng.store.run("UPDATE tasks SET connector = ?", (crm,))
     workers = [Engine(eng.store, eng.registry, eng.clock, worker_id=f"w{i}", seed=1) for i in range(6)]
@@ -212,9 +280,11 @@ def test_many_workers_do_not_wait_for_each_other(net, tmp_path):
             return w.for_tenant("default")._breaker_success(crm)
         return w.claim()
     with ThreadPoolExecutor(6) as pool:
-        for _ in range(12):
+        for k in range(12):
             eng.store.run("DELETE FROM breakers")
             eng.store.run("INSERT INTO breakers (tenant, connector, failures, window_start, open_until) VALUES ('default', ?, 5, ?, ?)", (crm, now, now + 50))
             eng.store.run("UPDATE tasks SET status = 'ready', available_at = 0")
+            if k % 2:  # the pause is over, so somebody may try
+                eng.store.run("UPDATE breakers SET open_until = ?", (now - 1,))
             list(pool.map(one, range(12)))  # raises what a worker raised, a deadlock too
     assert len(ids) == 120

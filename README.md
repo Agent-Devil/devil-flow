@@ -207,8 +207,9 @@ programs still says 30; `config.instagram.most_hashtags` sets another number.
 
 **Lists that come in pages.** Shops and CRMs give a long list one page at a time (Shopify 50 orders, WooCommerce 10).
 `http.get` with `"pages": {"list": "orders"}` reads them all, by the answer's `Link` header or by a field (`next`, `as`).
-It goes on only on the same server, takes at most 500 pages and 20 MB, and stops for a person rather than pass on part of
-a list as if it were all of it.
+When the other system asks for a short wait between two pages, it waits and goes on from there. It goes on only on the
+same server, takes at most 500 pages and 20 MB, and stops for a person rather than pass on part of a list as if it were
+all of it.
 
 ### 5. Recording the result and moving on
 In one transaction: the step is marked done, its result goes into the journal, and each outgoing edge's

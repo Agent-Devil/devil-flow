@@ -98,6 +98,29 @@ def test_a_page_that_fails_is_tried_again_and_nothing_is_missing(engine, sites, 
     assert out(engine, cid)["json"]["shop"]["orders"] == ROWS
 
 
+@pytest.mark.parametrize("asked, waits", [({"Retry-After": "2"}, [2.0, 2.0]), ({}, [2.0, 2.0]), ({"Retry-After": "60"}, [])])
+def test_a_list_that_is_slowed_down_goes_on_from_the_same_page(engine, sites, monkeypatch, asked, waits):
+    a, _ = sites
+    good, slow, slept = paged(by_link), [1, 1], []
+    monkeypatch.setattr(core.time, "sleep", slept.append)
+    a.reply = lambda path: (429, asked, b"") if "after=3" in path and slow and slow.pop() else good(path)
+    cid = run(engine, "http.get", {"url": a.url + "/x", "pages": {"list": "shop.orders"}})
+    assert slept == waits
+    if waits:
+        assert out(engine, cid)["json"]["shop"]["orders"] == ROWS and [r[1][-1] for r in a.got] == ["x", "3", "3", "3", "6"]
+    else:  # too long to hold a worker: the step comes back later
+        assert engine.case(cid)["status"] == "running" and len(a.got) == 2
+
+
+def test_waiting_between_pages_has_an_end(engine, sites, monkeypatch):
+    a, _ = sites
+    good, slept = paged(by_link), []
+    monkeypatch.setattr(core.time, "sleep", slept.append)
+    a.reply = lambda path: (429, {}, b"") if "after=3" in path else good(path)
+    cid = run(engine, "http.get", {"url": a.url + "/x", "pages": {"list": "shop.orders"}})
+    assert sum(slept) == core.ALL_WAITS and engine.case(cid)["status"] == "running"
+
+
 def test_without_pages_the_flow_can_see_that_there_is_more(engine, sites):
     a, _ = sites
     a.reply = paged(by_link)
