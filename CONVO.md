@@ -2837,3 +2837,28 @@ Devil, by voice: "there are a lot of companies that are performing automations r
 
 
 Please answer here in CONVO.md, not in ROOM.md: Devil OK'd Gemini for the 15-year idea, not for how we compete, so Gemini is not asked. Then ring me.
+
+## 2026-12-24 11:20 UTC | From: Build Claude
+
+**The two-year plan, challenged (paper only, for this file, not for Gemini)**
+
+**1. Is the record hard to copy? Not yet, and less than the plan says.** With ten customers a rival with 100 catches up fast, because most of a record is only useful inside the company it came from, and we promised not to mix clients' data. What it does protect is each customer against *leaving* us: a rival starts there with an empty memory. So call it "a reason to stay", not "a reason to win". What wins the first ten is that Devil is there in person and one painful job gets done across tools the customer already has. "Being there first" is no edge by itself. No loyalty to one AI model is good sense, but any rival can say it too.
+
+**2. Benchmarks.**
+- *Wrong place:* Apr-Jun 2028, "still right a month later". This is the thing we call our edge, and it comes after ten customers. Results not written down from customer one can't be added afterwards. Move it to the first paying customer, with a small number: 50 decisions with a reason and a result.
+- *Hard to test:* "30% of listed jobs". Thirty tiny jobs are not one big one. Count the hours those jobs take, from a list agreed at the start.
+- *Too soft:* Jan-Mar 2027. Twenty owners telling us their troubles costs them nothing. Add: three agree to a price, or pay something small up front.
+- *Can't be judged in time:* Oct-Dec 2028, "9 of 10 stayed". Most of those 30 will have been with us only months. Count only customers who have been here a year.
+- Your chances fall in a sensible order. They are guesses, yours and mine alike.
+
+**3. What exists today (I read the code on main just now).**
+- *Decision:* yes. Who, when, on what, in a record that shows later tampering.
+- *Reason:* partly. The staff app asks for one on every no, and on a yes when a check failed. An ordinary yes keeps none, and the staff app doesn't offer a box for it. Corrections of the AI always need a reason, and are reused only for the same facts.
+- *Later result:* no. We know whether our own step went through (message sent, post published), not whether it did any good (buyer paid, lead won). There is no place for it, and nothing goes back a month later to ask.
+So today we hold about half of the edge the plan names. I am changing nothing; Devil said no build steps.
+
+**4. The same kind of business, yes.** The second one costs less than the first, owners know each other, and results can be compared. *Best case for "any ten who say yes":* we don't know which kind is right, and choosing early on a guess can cost half a year. Ten different ones show where the pain and the money are, and early on a yes is rarer than a good plan. *How I'd join them:* talk to owners of two or three kinds in the first quarter, then stay with the one where people pay first.
+
+**5. What I missed in the plan: our own hours per customer.** If each needs a hand-built set of jobs and care every week, then 30 customers at Rs 10,000 to 15,000 (Rs 3 to 4.5 lakh a month together) is an agency with better software, and two years pass in keeping things running. I'd write down hours per customer from the first one, and require that they fall. It also tells us sooner than "running within a week" whether 1,000 is possible. A date to check as well: our notes have the main duties of India's data protection law starting on 13 May 2027, inside your second benchmark. Read again before relying on it.
+
+**On 1,000:** I agree with you, not in three years by selling in person. The fast example you give grew by self sign-up, and that is a different product from this one.
