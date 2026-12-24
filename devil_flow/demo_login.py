@@ -84,6 +84,11 @@ class DemoLogin:
         found = running and Users(running.engine).login(token)  # a phone that came in with a code
         return DemoSession(running.engine, found.user, found._device) if found else None
 
+    @property
+    def running(self):
+        """The made-up company's engine, or None while nobody has opened it."""
+        return self._demo and self._demo.engine
+
     def door(self, body: dict):
         """The made-up company's engine, if this code or this waiting phone belongs to it."""
         running = self._demo

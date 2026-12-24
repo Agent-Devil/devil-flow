@@ -167,8 +167,9 @@ class SecretStore:
         return [self.get(tenant, n) for n in self.names(tenant)]
 
     def rotate(self) -> int:
-        """Encrypt every client's secrets, and the originals of their requests, again with the current master key. All or nothing."""
+        """Encrypt every client's secrets, the originals of their requests, and people's personal side, again with the current master key. All or nothing."""
         from .originals import seal_again
+        from .personal import seal_again as seal_personal
         if self.store.tenant is not None:
             raise TenantBreach("changing the master key works across all clients")
         with self.store.tx():
@@ -177,7 +178,7 @@ class SecretStore:
                 value = self._open(r["tenant"], r["name"], r["ciphertext"])
                 self.store.run("UPDATE secrets SET ciphertext = ? WHERE tenant = ? AND name = ?",
                                (self._seal(r["tenant"], r["name"], value), r["tenant"], r["name"]))
-            return len(rows) + seal_again(self.store)
+            return len(rows) + seal_again(self.store) + seal_personal(self.store)
 
     def names(self, tenant: str) -> list[str]:
         self._own(tenant)

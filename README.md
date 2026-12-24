@@ -128,6 +128,7 @@ maps how the company works and ranks its problems by cost. It is tested with a s
 | [devil_flow/lessons.py](devil_flow/lessons.py) | What people are given to learn, and "I finished it" |
 | [devil_flow/days.py](devil_flow/days.py) | How many things were due and finished each day: a person's own, and a team's from four people on, unless they would give away one person's |
 | [devil_flow/stories.py](devil_flow/stories.py) | News from outside: headlines with a link, only from sources that allow it, off until `DEVIL_FLOW_NEWS` names one |
+| [devil_flow/personal.py](devil_flow/personal.py) | A person's own side, apart from the company: a list, and posts for friends. In the made-up company only, until `DEVIL_FLOW_PERSONAL=on` |
 | [devil_flow/away.py](devil_flow/away.py) | Who is away until when, who stands in, and what waits instead |
 | [devil_flow/day_sheet.py](devil_flow/day_sheet.py) | The Day Sheet: at most seven lines that need the owner or a lead today |
 | [devil_flow/signin.py](devil_flow/signin.py) | Codes, one token per device, joining face to face, names and job titles |
