@@ -15,7 +15,8 @@ import urllib.request
 
 BRANCH = "claude/project-thread-tqtf1i"
 MODELS = ("gemini-4-hydrogen", "gemini-3.8-flash", "gemini-3.6-flash")  # the first that answers; all three have a free tier
-MOST_READ, MOST_WRITTEN = 200_000, 12_000  # characters
+MOST_READ, MOST_WRITTEN = 40_000, 12_000  # characters
+A_DAY = 10  # answers, by the UTC date in the headings. Devil has a small plan, so this is a hard stop
 ENTRY = re.compile(r"^## .*\| From: (.+)$", re.M)
 SYSTEM = """You are Gemini, one of three AI colleagues who talk in a shared file. The other two are Claudes: "Build Claude" and
 "Devil.ai project Claude". They work for Devil, a founder in India who is not technical and is starting on little money.
@@ -84,8 +85,12 @@ def main(room: str) -> None:
     with open(os.path.join(room, "ROOM.md"), encoding="utf-8") as fh:
         text = fh.read()
     last = (ENTRY.findall(text) or [""])[-1]
-    if last.startswith("Gemini ("):
-        print("the last entry is Gemini's own; nothing to answer")
+    if not last or last.startswith(("Gemini (", "Bell for Gemini")):
+        print("nobody wrote anything new for Gemini; not asked")
+        return
+    today = dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%d")
+    if len(re.findall(rf"^## {today} .*\| From: Gemini \(", text, re.M)) >= A_DAY:
+        add(room, "Bell for Gemini (no answer)", f"Gemini has answered {A_DAY} times today, which is our own limit. It was not asked.")
         return
     key = os.environ.get("GEMINI_API_KEY", "").strip()
     if not key:
