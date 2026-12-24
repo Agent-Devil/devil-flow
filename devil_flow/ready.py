@@ -15,44 +15,59 @@ import os
 import re
 from urllib.parse import urlsplit
 
-from . import expr
+from . import expr, outgoing
 from .contacts import contact, ops
 from .flow import Flow
 from .store import loads
 
 MISSING, LOOK = "missing", "look"  # it will stop or tell nobody / it may be meant that way
+SENDS = ("whatsapp", "file")  # besides the console, which nobody reads (channels.py)
 _HERE = ("localhost", "127.0.0.1", "::1", "0.0.0.0")
 _PHONE = re.compile(r"\+?[\d\s()-]{11,20}")
 
 
 def _chain(node) -> list[str] | None:
-    """["shop", "orders_url"] for config.shop.orders_url, else None."""
+    """["shop", "orders_url"] for config.shop.orders_url, config["shop"]["orders_url"] and get(config.shop, "orders_url"),
+    else None."""
     names = []
-    while type(node) is expr.Attr:
-        names.append(node.name)
-        node = node.obj
-    return names[::-1] if names and type(node) is expr.Name and node.name == "config" else None
+    while type(node) is not expr.Name:
+        if type(node) is expr.Attr:
+            node, name = node.obj, node.name
+        elif type(node) is expr.Index and type(node.key) is expr.Lit:
+            node, name = node.obj, node.key.value
+        elif type(node) is expr.Call and node.fn == "get" and len(node.args) == 2 and type(node.args[1]) is expr.Lit:
+            node, name = node.args[0], node.args[1].value
+        else:
+            return None
+        names.append(name)
+    return names[::-1] if names and node.name == "config" else None
 
 
 def _dig(config, path: list[str]):
     for name in path:
-        config = config.get(name) if isinstance(config, dict) else None
+        if isinstance(config, list) and isinstance(name, int):
+            config = config[name] if -len(config) <= name < len(config) else None
+        else:
+            config = config.get(name) if isinstance(config, dict) else None
     return config
 
 
-def _settings(node, optional=False):
-    """(path, optional) for every setting an expression reads. In coalesce() there is something else to fall back on."""
+def _empty(node, config):
+    """Every setting an expression reads that nobody filled in. coalesce() falls back on what comes later, so it only
+    lacks something when nothing in it is sure to be there."""
     path = _chain(node)
     if path:
-        yield path, optional
+        if _dig(config, path) in (None, ""):
+            yield path
         return
-    if type(node) is expr.Call:
-        optional = optional or node.fn == "coalesce"
-    for part in ("obj", "key", "arg", "left", "right"):
-        if hasattr(node, part) and not isinstance(getattr(node, part), str):
-            yield from _settings(getattr(node, part), optional)
-    for part in [*getattr(node, "args", []), *getattr(node, "items", [])]:
-        yield from _settings(part, optional)
+    if type(node) is expr.Call and node.fn == "coalesce":
+        ways = [list(_empty(a, config)) for a in node.args]
+        if all(lacks or (type(a) is expr.Lit and a.value is None) for a, lacks in zip(node.args, ways)):
+            yield from [p for lacks in ways for p in lacks]
+        return
+    parts = [getattr(node, p) for p in ("obj", "key", "arg", "left", "right") if hasattr(node, p)] + getattr(node, "args", []) + getattr(node, "items", [])
+    for part in parts:
+        yield from _empty(part, config)
 
 
 def _words(node, config) -> set[str]:
@@ -94,12 +109,15 @@ def _may_be(value, config) -> set[str]:
         return _words(expr.parse(value[1:]), config)
     if "{{" not in value:
         return {value} if value else set()
-    sources = expr.expressions_in(value)
-    if all(_chain(expr.parse(s)) for s in sources):
-        return {expr.render(value, {"config": config})}
-    # an address with something of the case in it: its beginning is enough
-    start = re.match(r"\{\{(.*?)\}\}", value)
-    return _words(expr.parse(start[1].strip()), config) if start else set()
+    # a text with something of the case in it: what comes before that is enough for an address
+    start = ""
+    for part in re.split(r"(\{\{.*?\}\})", value):
+        if part.startswith("{{"):
+            if not _chain(expr.parse(part[2:-2].strip())):
+                break
+            part = expr.render(part, {"config": config})
+        start += part
+    return {start} if start else set()
 
 
 class Check:
@@ -137,9 +155,8 @@ class Check:
 
     def _read(self, value, where: str, level: str) -> None:
         for source in expr.expressions_in(value):
-            for path, optional in _settings(expr.parse(source)):
-                if _dig(self.config, path) in (None, "") and not optional:
-                    self.add(level, f"config.{'.'.join(path)} is not filled in", where)
+            for path in _empty(expr.parse(source), self.config):
+                self.add(level, f"config.{'.'.join(map(str, path))} is not filled in", where)
 
     def _settings_of(self, step) -> None:
         kind = self.engine.registry.get(step.type)
@@ -167,8 +184,15 @@ class Check:
 
     def _addresses_of(self, step) -> None:
         for url in sorted(_may_be(step.params.get("url"), self.config)):
+            if step.type == "storage.table":
+                continue  # a bucket or a folder
+            try:
+                outgoing.usable(url)
+            except outgoing.NotAllowed as e:
+                self.add(MISSING, f"the address {outgoing.shown(url)} can't be used: {e}", f"step {step.id}")
+                continue
             a = urlsplit(url)
-            if a.scheme in ("http", "https") and a.hostname in _HERE:
+            if a.hostname in _HERE:
                 self.add(LOOK, f"step {step.id} calls this machine itself ({a.scheme}://{a.netloc}), like in the practice world")
             elif a.scheme == "http":
                 self.add(LOOK, f"step {step.id} calls {a.hostname} without encryption (http)")
@@ -197,15 +221,19 @@ class Check:
         # an approval looks at the person's own channel first, the other two at the step's
         channel = (them.get("channel") or channel if step.type == "approval.gate" else channel or them.get("channel")) or "console"
         if channel == "whatsapp":
-            self.whatsapp.add(who)
-            address = them.get("address", who)
-            if not _PHONE.fullmatch(address) or not 11 <= len(re.sub(r"\D", "", address)) <= 15:
-                self.add(MISSING, f"{who} has no phone number with its country code for WhatsApp", f"{why} in step {step.id}")
+            self._by_whatsapp(who, them.get("address", who), f"{why} in step {step.id}")
         elif channel == "console":
             if who in self.users and step.type != "notify.message":
                 self.add(LOOK, f"{who} gets no message and only sees it in the app", f"{why} in step {step.id}")
             else:
                 self.add(MISSING, f"nothing reaches {who}, it only goes to the server's log", f"{why} in step {step.id}")
+        elif channel not in SENDS:
+            self.add(MISSING, f"there is no way to send by '{channel}', only by {' or '.join(SENDS)}", f"{who} {why} in step {step.id}")
+
+    def _by_whatsapp(self, who: str, address: str, where: str) -> None:
+        self.whatsapp.add(who)
+        if not _PHONE.fullmatch(address) or not 11 <= len(re.sub(r"\D", "", address)) <= 15:
+            self.add(MISSING, f"{who} has no phone number with its country code for WhatsApp", where)
 
     def _ops(self) -> None:
         to = ops(self.config)
@@ -214,7 +242,9 @@ class Check:
         elif to[0] == "console":
             self.add(MISSING, "config.channels.ops is not filled in: when a case stops, that only goes to the server's log")
         elif to[0] == "whatsapp":
-            self.whatsapp.add("ops")
+            self._by_whatsapp("ops", to[1], "hears when a case stops")
+        elif to[0] not in SENDS:
+            self.add(MISSING, f"there is no way to send by '{to[0]}', only by {' or '.join(SENDS)}", "config.channels.ops")
 
     def _whatsapp_set_up(self) -> None:
         self._key("whatsapp_token", "WhatsApp")

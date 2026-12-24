@@ -166,8 +166,8 @@ def call(method: str, url: str, headers: dict, data: bytes | None, timeout: floa
     return status, body
 
 
-def fetch(method: str, url: str, headers: dict, data: bytes | None, timeout: float):
-    """(status, headers, body). Raises HTTPError for 3xx, 4xx and 5xx, NotAllowed, TooBig, or OSError when it can't connect."""
+def usable(url: str) -> None:
+    """Raises NotAllowed for what can't be an address of the web, before anybody is called."""
     try:
         p = urlsplit(url)
         p.port  # noqa: B018 - reading it checks it
@@ -177,6 +177,17 @@ def fetch(method: str, url: str, headers: dict, data: bytes | None, timeout: flo
         raise NotAllowed("the address must start with http:// or https:// and name a host")
     if re.search(r"[\x00-\x20\x7f]", url):
         raise NotAllowed("it is not a valid address (it has a space or a line break in it; put values in query)")
+    try:
+        ip = ipaddress.ip_address(p.hostname)
+    except ValueError:
+        return  # a name
+    if ip.is_link_local or ip in CLOUD_KEYS:
+        raise NotAllowed(f"{ip} is the inside of the server's own network")
+
+
+def fetch(method: str, url: str, headers: dict, data: bytes | None, timeout: float):
+    """(status, headers, body). Raises HTTPError for 3xx, 4xx and 5xx, NotAllowed, TooBig, or OSError when it can't connect."""
+    usable(url)
     req = urllib.request.Request(url, data=data, headers=headers, method=method)
     with _opener().open(req, timeout=timeout) as resp:
         body, end = bytearray(), time.monotonic() + max(timeout, LONGEST_ANSWER)

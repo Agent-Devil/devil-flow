@@ -68,6 +68,43 @@ def test_a_number_without_its_country(acme):
     assert "brand_manager has no phone number" in missing(acme, {**FULL, "people": {**PEOPLE, "brand_manager": {"address": "9800000001", "channel": "whatsapp"}}})[0]
 
 
+def with_(config, path, value):
+    out = json.loads(json.dumps(config))
+    at = out
+    for p in path[:-1]:
+        at = at.setdefault(p, {})
+    at[path[-1]] = value
+    return out
+
+
+@pytest.mark.parametrize("path,value,says", [
+    (("contacts", "ops"), "xyz", "ops has no phone number"),
+    (("channels", "ops"), "email", "no way to send by 'email'"),
+    (("people", "marketing_head", "channel"), "telegram", "no way to send by 'telegram'"),
+    (("instagram", "api_base"), "graph.instagram.com/v24.0", "must start with http:// or https://"),
+    (("instagram", "api_base"), "https://graph.insta gram.com", "has a space"),
+    (("instagram", "api_base"), 5, "can't be used"),
+    (("instagram", "api_base"), "http://169.254.169.254/latest", "can't be used"),
+])
+def test_filled_in_but_no_use(acme, path, value, says):
+    found = missing(acme, with_(FULL, path, value))
+    assert found and all(says in f for f in found)
+
+
+@pytest.mark.parametrize("url,config,lacks", [
+    ("=coalesce(config.a, config.b)", {}, ["config.a", "config.b"]), ("=coalesce(config.a, null)", {}, ["config.a"]),
+    ("=coalesce(config.a, config.b)", {"b": "https://x.in"}, []), ("=coalesce(config.a, trigger.url)", {}, []),
+    ("=coalesce(config.a, 'https://x.in')", {}, []),
+    ("=config['shop']['url']", {"shop": {}}, ["config.shop.url"]), ("=get(config, 'shop')", {}, ["config.shop"]),
+    ("=get(get(config, 'shop'), 'url')", {"shop": {"url": "https://x.in"}}, []), ("=get(config, 'shop', 'https://x.in')", {}, []),
+    ("https://{{ config.host }}/{{ trigger.id }}", {}, ["config.host", "the address"]), ("https://{{ config.host }}/{{ trigger.id }}", {"host": "x.in"}, []),
+])
+def test_other_ways_to_read_a_setting(engine, url, config, lacks):
+    engine.publish({"flow": "f", "case_key": "=trigger.id", "steps": {"s": {"type": "http.get", "params": {"url": url}}}})
+    found = missing(engine.for_tenant("acme"), {"contacts": {"ops": "x"}, "channels": {"ops": "file"}, **config}, "f")
+    assert [f.split(" is not")[0].split(" https")[0] for f in found] == lacks
+
+
 def test_keys_that_are_not_there_or_not_real(acme):
     acme.secrets.put("acme", "whatsapp_token", "practice-whatsapp_token")
     acme.secrets.delete("acme", "instagram_token")
