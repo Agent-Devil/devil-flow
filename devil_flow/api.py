@@ -106,7 +106,7 @@ Public routes, each with its own check:
   GET  /bridge/jobs                        Tally bridge: jobs for its tenant (Bearer = tenant secret bridge_token)
   POST /bridge/jobs/{msg_id}               Tally bridge: report what Tally said
   POST /intake                             one entry from a client's website (Bearer = the door's key, intake.py)
-  GET  /health
+  GET  /health                             503 when the worker in this process is stuck, so that the host restarts it
 """
 from __future__ import annotations
 
@@ -436,8 +436,9 @@ def _person_route(s: Session, method: str, path: str, q: dict, body: dict) -> tu
 
 
 class Api:
-    def __init__(self, engine, token: str | None, insecure: bool = False, interviewer=None, voice=None, demo=None):
+    def __init__(self, engine, token: str | None, insecure: bool = False, interviewer=None, voice=None, demo=None, worker=None):
         self.engine = engine
+        self.worker = worker  # cli.Worker, when the work is done in this process too
         self.interviewer = interviewer  # the AI model for interviews; None: Claude if there is a key
         self.voice = voice  # the speech service for interviews; None: Sarvam if there is a key
         self.demo = demo  # demo_login.DemoLogin, or None: no made-up company on this server
@@ -502,7 +503,8 @@ class Api:
                         return self._intake()
                     raw = self._body() if method == "POST" else b""
                     if path == "/health":
-                        return self._send(200, {"ok": True})
+                        ok = api.worker is None or api.worker.alive()
+                        return self._send(200 if ok else 503, {"ok": ok})
                     if path == "/app" and method == "GET":
                         return screen.send_page(self)
                     if path == "/home" and method == "GET":
