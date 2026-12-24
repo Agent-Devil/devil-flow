@@ -59,6 +59,20 @@ LEADS = [
     {"lead_id": "LEAD-4", "name": "Someone", "message": "Please call me"},
 ]
 
+TEAMS = {"Leads": ("kavya", "ops", "marketing_head", "ravi"), "Marketing": ("marketing_head", "brand_manager", "asha", "kavya")}
+TALK = [  # room, who, words, the request it points to
+    ("Notices", "kavya", "The shop is closed on 26 January. Please move deliveries to the 27th.", None),
+    ("Shop floor", "ops", "The van comes at 4 today, not at 3.", None),
+    ("Shop floor", "ravi", "Thanks. Then I'll tell the cafe their order arrives by 6.", None),
+    ("Marketing", "asha", "Two posts are ready. Can you look before lunch?", "POST-1"),
+    ("Marketing", "brand_manager", "Looking now. The weekend offer needs an end date, I think.", "POST-2"),
+]
+LESSONS = [  # who adds it, what, for which team
+    ("ops", {"title": "Packing glass jars", "kind": "practice", "words": "Pack three jars. Then shake the box. If you hear glass, add paper and try again."}, "Everyone"),
+    ("ravi", {"title": "The first call to a new customer", "kind": "practice", "words": "Ask what they need, for when, and how many. Say it back to them. Only then talk about the price."}, "Leads"),
+    ("marketing_head", {"title": "Photos in daylight", "kind": "video", "link": "https://videos.example.com/daylight"}, "Marketing"),
+]
+
 
 class SkippingClock(Clock):
     """Real time, plus whatever waiting the demo has skipped."""
@@ -209,6 +223,26 @@ class Demo:
         for who, flows in OPEN_TO.items():
             for flow in flows:
                 users.open_flow(TENANT, flow, who, by="demo")
+
+    def fill_rooms(self) -> None:
+        """A server with three rooms, a few messages and three things to learn, so that no tab is empty."""
+        from .access import Session, User
+        as_ = {who: Session(self.engine, User(TENANT, who, role)) for who, role in PEOPLE.items()}
+        owner = as_["kavya"].servers
+        server = owner.add_server("Kaveri Foods")
+        everyone = {"id": server["everyone"], "may_write": True}
+        roles = {}
+        for name, people in TEAMS.items():
+            roles[name] = owner.add_role(server["id"], name)["id"]
+            for who in people:
+                owner.set_person(roles[name], who, True)
+        rooms = {"Notices": owner.add_room(server["id"], "Notices", [{**everyone, "may_write": False}, {"id": roles["Leads"], "may_write": True}])["id"],
+                 "Shop floor": owner.add_room(server["id"], "Shop floor", [everyone])["id"],
+                 "Marketing": owner.add_room(server["id"], "Marketing", [{"id": roles["Marketing"], "may_write": True}])["id"]}
+        for i, (room, who, words, case) in enumerate(TALK):
+            as_[who].rooms.send(rooms[room], words, f"made-up-{i}", self.cases.get(case))
+        for who, lesson, to in LESSONS:
+            as_[who].lessons.give(as_[who].lessons.add(**lesson)["id"], role=roles.get(to, server["everyone"]))
 
     def start_worker(self) -> None:
         """Carry on in the background with whatever people answer on the screen."""

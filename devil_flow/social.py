@@ -1,0 +1,78 @@
+"""The routes behind the social app's tabs: rooms and chat (rooms.py), learning (lessons.py) and the days (days.py).
+
+They need the same sign-in as every other page. Who may do what is decided in those files, not here.
+"""
+from __future__ import annotations
+
+import re
+
+
+def _number(q: dict, name: str) -> int | None:
+    if name not in q:
+        return None
+    if not re.fullmatch(r"[0-9]{1,10}", q[name]):
+        raise ValueError(f"{name} must be a whole number")
+    return int(q[name])
+
+
+def person_route(s, method: str, path: str, q: dict, body: dict) -> tuple | None:
+    """None when the path is not one of these."""
+    m = re.fullmatch(r"/(rooms|messages|servers|chat-roles|learning|days)(?:/([a-z]+_[0-9a-f]+))?(?:/([a-z]+))?", path)
+    if not m:
+        return None
+    what, id_, act = m.groups()
+    route = (method, what, bool(id_), act)
+    if method == "GET":
+        if route == ("GET", "rooms", False, None):
+            return 200, {"servers": s.rooms.list()}
+        if route == ("GET", "rooms", True, "messages"):
+            return 200, s.rooms.messages(id_, _number(q, "after"), _number(q, "before"))
+        if route == ("GET", "rooms", True, "people"):
+            return 200, {"people": s.rooms.people(id_)}
+        if route == ("GET", "servers", False, None):
+            return 200, {"servers": s.servers.show()}
+        if route == ("GET", "learning", False, None):
+            return 200, s.lessons.list()
+        if route == ("GET", "learning", True, "file"):
+            return 200, *s.lessons.file(id_)
+        if route == ("GET", "learning", True, "people"):
+            return 200, s.lessons.people(id_)
+        if route == ("GET", "days", False, None):
+            return 200, s.days.show()
+        return None
+    if what == "servers" and not id_ and not act:
+        return 201, s.servers.add_server(body.get("name"))
+    if what == "servers" and id_ and act == "roles":
+        return 201, s.servers.add_role(id_, body.get("name"))
+    if what == "servers" and id_ and act == "rooms":
+        return 201, s.servers.add_room(id_, body.get("name"), body.get("roles"))
+    if what == "learning" and not id_ and not act:
+        return 201, s.lessons.add(body.get("title"), body.get("kind"), body.get("link"), body.get("words"), body.get("file"))
+    if what == "rooms" and id_ and act == "messages":
+        return 201, s.rooms.send(id_, body.get("words"), body.get("send_id"), body.get("case_id"))
+    if not id_:
+        return None
+    kind = {"servers": "server", "chat-roles": "role", "rooms": "room"}.get(what)
+    if kind and act == "name":
+        s.servers.rename(kind, id_, body.get("name"))
+    elif kind and act == "remove":
+        s.servers.remove(kind, id_)
+    elif (what, act) == ("chat-roles", "people"):
+        s.servers.set_person(id_, body.get("user_id"), body.get("in"))
+    elif (what, act) == ("rooms", "roles"):
+        s.servers.set_roles(id_, body.get("roles"))
+    elif (what, act) == ("rooms", "read"):
+        s.rooms.read(id_, body.get("n"))
+    elif (what, act) == ("messages", "edit"):
+        s.rooms.edit(id_, body.get("words"))
+    elif (what, act) == ("messages", "delete"):
+        s.rooms.delete(id_)
+    elif (what, act) == ("learning", "give"):
+        s.lessons.give(id_, body.get("role"), body.get("user_id"), body.get("given", True))
+    elif (what, act) == ("learning", "done"):
+        s.lessons.done(id_, body.get("done"))
+    elif (what, act) == ("learning", "remove"):
+        s.lessons.remove(id_)
+    else:
+        return None
+    return 200, {"ok": True}

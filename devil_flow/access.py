@@ -33,12 +33,17 @@ from dataclasses import dataclass
 from .answers import News
 from .away import Away
 from .day_sheet import DaySheet
+from .days import Days
 from .duties import Duties
 from .errors import AccessDenied
 from .leaving import Leaving
+from .lessons import Lessons
+from .lessons import forget_person as forget_lessons
 from .lock import Locks, money_lock
 from .originals import Originals, keep, kept_days, would_erase
 from .questions import Questions
+from .rooms import Rooms, Servers
+from .rooms import forget_person as forget_rooms
 from .security import client_file, sign
 from .sight import ASKER, Sight, person, plain
 from .signin import STAFF, SignIn, hashed, words
@@ -103,6 +108,8 @@ class Users:
             self.store.run("DELETE FROM vouched WHERE tenant = ? AND user_id = ?", (tenant, user_id))
             self.store.run("DELETE FROM away WHERE tenant = ? AND user_id = ?", (tenant, user_id))
             self.store.run("UPDATE away SET stand_in = NULL WHERE tenant = ? AND stand_in = ?", (tenant, user_id))
+            forget_rooms(self.store, tenant, user_id)
+            forget_lessons(self.store, tenant, user_id)
             for state, column in (("not_me", "answerer"), ("withdrawn", "asker")):  # the asker picks someone else, instead of waiting
                 self.store.run(f"UPDATE questions SET state = ?, ended_at = ? WHERE tenant = ? AND {column} = ? AND state = 'open'",
                                (state, self.engine.clock.now(), tenant, user_id))
@@ -459,6 +466,29 @@ class Session:
     def day_sheet(self) -> DaySheet:
         """What needs the owner or a lead today (day_sheet.py)."""
         return DaySheet(self._all, self.user, self._sight)
+
+    # the social app: rooms, learning, days
+    @property
+    def rooms(self) -> Rooms:
+        """The rooms this person reads and writes in (rooms.py)."""
+        self._need("look")
+        return Rooms(self._engine, self.user, self._sight)
+
+    @property
+    def servers(self) -> Servers:
+        """Setting up servers, rooms and roles, for the owner (rooms.py)."""
+        self._need("people")
+        return Servers(self._all, self.user)
+
+    @property
+    def lessons(self) -> Lessons:
+        self._need("look")
+        return Lessons(self._engine, self.user)
+
+    @property
+    def days(self) -> Days:
+        self._need("look")
+        return Days(self._engine, self.user)
 
     # signing in
     def me(self) -> dict:

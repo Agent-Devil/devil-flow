@@ -43,6 +43,17 @@ These need a person's token:
   POST /keeping                            {days}  how long they are kept after the work is over; /keeping/preview
                                            {days} -> {requests} where something would be erased within the hour
   GET  /colleagues                         who can be given a task, by name
+  GET  /rooms                              the rooms this person reads, by server, with the last message and how many are new (rooms.py)
+  GET  /rooms/{id}/messages, .../people    ?after= what changed since that number, ?before= older ones; who reads this room
+  POST /rooms/{id}/messages, .../read      {words, send_id, case_id?} -> {id, n}; {n} read up to there
+  POST /messages/{id}/edit|delete          {words} | the words are erased
+  GET|POST /servers                        the owner sets up: {name}; POST /servers/{id}/roles {name}, .../rooms {name, roles},
+                                           /chat-roles/{id}/people {user_id, in}, /rooms/{id}/roles {roles: [{id, may_write}]},
+                                           and .../name {name}, .../remove for a server, a role or a room
+  GET|POST /learning                       {title, kind: video|pdf|practice, link | words | file: {name, content}} (lessons.py)
+  GET  /learning/{id}/file, .../people     the PDF; who finished it, for whoever added it and the owner
+  POST /learning/{id}/give|done|remove     {role | user_id, given} | {done}
+  GET  /days                               due and finished per day for five weeks: this person's, and their teams' (days.py)
   POST /sign-in/codes                      {user_id?, page?} -> {code, expires_at, link, qr}  one device, ten minutes
   GET  /devices  POST /sign-out            {device?}  this person's own devices
   POST /join-code  POST /join-code/stop    {page?}  the code for the wall
@@ -81,7 +92,7 @@ import re
 import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-from . import audit, company_screen, connect_screen, design_screen, home_screen, insights, intake, qr, screen
+from . import audit, company_screen, connect_screen, design_screen, home_screen, insights, intake, qr, screen, social
 from .channels import handle_whatsapp_replies, verify_meta_signature
 from .access import Session, Users
 from .discovery import booking, call_page
@@ -187,7 +198,7 @@ def _person_route(s: Session, method: str, path: str, q: dict, body: dict) -> tu
         raise ValueError("the body must be a JSON object")
     if body.get("tenant") not in (None, s.user.tenant):
         raise AccessDenied("this token is for another client")
-    ours = insights.person_route(s, method, path, q, body)
+    ours = insights.person_route(s, method, path, q, body) or social.person_route(s, method, path, q, body)
     if ours:
         return ours
     route = (method, path)

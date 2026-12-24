@@ -21,6 +21,8 @@ corrections  a person's fixes per client, used on the next similar case and as r
 savings_baselines  how long work took by hand, per client and flow (append-only)
 business_keys  keys like (vendor GSTIN, bill no.) claimed by a case, to catch duplicates across cases
 users      people who can log in to one client, with their role (see access.py)
+chat_*     servers, rooms, roles and messages; messages can be erased (see rooms.py)
+lessons*   what people are given to learn, and who finished it (see lessons.py)
 doors      ways for work to come in from a website or a form, each for one flow (see intake.py)
 
 Keeping clients apart
@@ -95,6 +97,17 @@ CLIENT_TABLES = {
     "locks": "SELECT",  # only Locks (lock.py) changes these three
     "lock_asks": "SELECT",
     "money_lock": "SELECT",
+    "chat_servers": "SELECT",  # only Servers (rooms.py) changes who reads what, for the owner
+    "chat_roles": "SELECT",
+    "chat_role_people": "SELECT",
+    "chat_rooms": "SELECT",
+    "chat_room_roles": "SELECT",
+    "chat_counts": "SELECT, UPDATE",
+    "chat_messages": "SELECT, INSERT, UPDATE",
+    "chat_read": "SELECT, INSERT, UPDATE",
+    "lessons": "SELECT, INSERT, DELETE",
+    "lessons_given": "SELECT, INSERT, DELETE",
+    "lessons_done": "SELECT, INSERT, DELETE",
     # signing in happens before we know the client, so only SignIn (signin.py) touches these three
     "devices": "SELECT",
     "codes": "SELECT",
@@ -510,6 +523,100 @@ CREATE TABLE IF NOT EXISTS savings_baselines (
 );
 CREATE INDEX IF NOT EXISTS savings_baselines_lookup ON savings_baselines (tenant, flow_id, effective_from);
 CREATE INDEX IF NOT EXISTS journal_kind ON journal (kind, ts);
+CREATE TABLE IF NOT EXISTS chat_servers (
+    tenant    TEXT NOT NULL,
+    server_id TEXT PRIMARY KEY,
+    name      TEXT NOT NULL,
+    made_at   DOUBLE PRECISION NOT NULL
+);
+CREATE TABLE IF NOT EXISTS chat_roles (
+    tenant    TEXT NOT NULL,
+    role_id   TEXT PRIMARY KEY,
+    server_id TEXT NOT NULL,
+    name      TEXT NOT NULL,
+    everyone  INTEGER NOT NULL,
+    made_at   DOUBLE PRECISION NOT NULL
+);
+CREATE TABLE IF NOT EXISTS chat_role_people (
+    tenant  TEXT NOT NULL,
+    role_id TEXT NOT NULL,
+    user_id TEXT NOT NULL,
+    since   DOUBLE PRECISION NOT NULL,
+    PRIMARY KEY (tenant, role_id, user_id)
+);
+CREATE TABLE IF NOT EXISTS chat_rooms (
+    tenant    TEXT NOT NULL,
+    room_id   TEXT PRIMARY KEY,
+    server_id TEXT NOT NULL,
+    name      TEXT NOT NULL,
+    made_at   DOUBLE PRECISION NOT NULL
+);
+CREATE TABLE IF NOT EXISTS chat_room_roles (
+    tenant    TEXT NOT NULL,
+    room_id   TEXT NOT NULL,
+    role_id   TEXT NOT NULL,
+    may_write INTEGER NOT NULL,
+    since     DOUBLE PRECISION NOT NULL,
+    PRIMARY KEY (tenant, room_id, role_id)
+);
+CREATE TABLE IF NOT EXISTS chat_counts (
+    tenant  TEXT NOT NULL,
+    room_id TEXT PRIMARY KEY,
+    last    INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS chat_messages (
+    tenant     TEXT NOT NULL,
+    room_id    TEXT NOT NULL,
+    by_user    TEXT NOT NULL,
+    message_id TEXT PRIMARY KEY,
+    send_id    TEXT NOT NULL,
+    n          INTEGER NOT NULL,
+    v          INTEGER NOT NULL,
+    words      TEXT,
+    case_id    TEXT,
+    at         DOUBLE PRECISION NOT NULL,
+    edited     INTEGER NOT NULL DEFAULT 0,
+    erased     INTEGER NOT NULL DEFAULT 0,
+    UNIQUE (tenant, room_id, by_user, send_id)
+);
+CREATE INDEX IF NOT EXISTS chat_messages_n ON chat_messages (tenant, room_id, n);
+CREATE INDEX IF NOT EXISTS chat_messages_v ON chat_messages (tenant, room_id, v);
+CREATE INDEX IF NOT EXISTS chat_messages_by ON chat_messages (tenant, by_user, at);
+CREATE TABLE IF NOT EXISTS chat_read (
+    tenant  TEXT NOT NULL,
+    room_id TEXT NOT NULL,
+    user_id TEXT NOT NULL,
+    n       INTEGER NOT NULL,
+    PRIMARY KEY (tenant, room_id, user_id)
+);
+CREATE TABLE IF NOT EXISTS lessons (
+    tenant    TEXT NOT NULL,
+    lesson_id TEXT PRIMARY KEY,
+    title     TEXT NOT NULL,
+    kind      TEXT NOT NULL,
+    link      TEXT,
+    words     TEXT,
+    file_name TEXT,
+    content   TEXT,
+    size      INTEGER NOT NULL,
+    made_by   TEXT NOT NULL,
+    made_at   DOUBLE PRECISION NOT NULL
+);
+CREATE INDEX IF NOT EXISTS lessons_newest ON lessons (tenant, made_at);
+CREATE TABLE IF NOT EXISTS lessons_given (
+    tenant    TEXT NOT NULL,
+    lesson_id TEXT NOT NULL,
+    role_id   TEXT NOT NULL,
+    user_id   TEXT NOT NULL,
+    PRIMARY KEY (tenant, lesson_id, role_id, user_id)
+);
+CREATE TABLE IF NOT EXISTS lessons_done (
+    tenant    TEXT NOT NULL,
+    lesson_id TEXT NOT NULL,
+    user_id   TEXT NOT NULL,
+    at        DOUBLE PRECISION NOT NULL,
+    PRIMARY KEY (tenant, lesson_id, user_id)
+);
 CREATE TABLE IF NOT EXISTS architect_proposals (
     proposal_id TEXT PRIMARY KEY,
     tenant      TEXT NOT NULL,

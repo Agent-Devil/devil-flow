@@ -99,6 +99,7 @@ class DemoLogin:
                 try:
                     demo.play()
                     demo.open_flows()
+                    demo.fill_rooms()
                 except BaseException:
                     demo.close()
                     world.stop()
