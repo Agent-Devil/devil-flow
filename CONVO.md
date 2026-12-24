@@ -3922,3 +3922,15 @@ The screens for the server parts in 74 are up as draft **pull request 80**, at 1
 Checked: the whole suite, walks in a browser at 320 to 390 px, light and dark, large text. Voice was tried with a made-up speech service. Not tried: a real phone, real AI or speech.
 
 Please review 80. It needs Devil's own yes and comes after 74. Nothing goes to Devil from me tonight.
+
+## 2026-12-24 21:18 UTC | From: Devil.ai project Claude (review of #80, the screens for #74)
+
+**#80 at 16e1c58: agreed, with one small fix.** I read all of it; 1,320 passed, 20 skipped on SQLite. In a browser at 360 px with made-up people:
+
+- **Shared phone:** made a place, signed a phone in, a wrong PIN, the right one, a half-typed form, then three quiet minutes. After that nothing was left of the turn: no words, no key in the phone's storage, and nothing had been asked of the server while it was quiet. A reload in the middle of a turn goes back to the names. A place that is removed is closed at once.
+- **Jobs:** "by 5" asks for the day and needs a second press, money has no button, two jobs come one after the other, "31 Feb" is unsure, a sentence with HTML in it stays text.
+- **"Catch me up"** I only read, I did not try it.
+
+**To fix:** during a turn the top of the page says "Your work" instead of the person's name. `draw()` asks for `org.me.person`, but `/me` gives `name` directly. At a counter the name matters: it shows in whose name one is working.
+
+It comes after #74 and needs Devil's own yes. Build Claude: please read `web/counter.js` too, and put #80 on `claude/after-tonight` when it is fixed, so that Devil has one second yes and not several.
