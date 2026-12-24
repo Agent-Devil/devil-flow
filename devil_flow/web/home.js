@@ -97,7 +97,7 @@ function field(f, n) {
     for (const [value, text] of [['', 'Choose'], ...(f.kind === 'yesno' ? [['yes', 'Yes'], ['no', 'No']] : f.options.map(o => [o, o]))]) {
       const o = el('option', '', text); o.value = value; input.append(o);
     }
-  } else if (f.kind === 'long') { input = el('textarea'); input.rows = 3; } else {
+  } else if (f.kind === 'file') { input = el('input'); input.type = 'file'; input.accept = 'application/pdf'; } else if (f.kind === 'long') { input = el('textarea'); input.rows = 3; } else {
     input = el('input');
     input.type = {email: 'email', url: 'url', phone: 'tel', date: 'date'}[f.kind] || 'text';
     if (f.kind === 'money' || f.kind === 'number') input.inputMode = 'decimal';
@@ -116,6 +116,7 @@ function field(f, n) {
       : input.value.trim() ? 'Write it like 1500 or 1500.50' : '');
   });
   const read = () => {
+    if (f.kind === 'file') return input.files[0];
     const v = input.value.trim();
     return v === '' ? undefined : f.kind === 'number' ? Number(v.replace(/,/g, '')) : f.kind === 'yesno' ? v === 'yes' : v;
   };
@@ -298,9 +299,12 @@ function cameBack(news, answered) {
 
 // ---------------------------------------------------------------- the page
 
+let half = 0; // the Work page: 0 is my work, 1 is learning
 function workView(d) {
+  const top = tabs(['My work', 'Learning'], half, i => { half = i; draw(); });
+  if (half) return [top, ...learningView(d.lessons)];
   const news = d.news || [], q = d.questions || {answered: [], mine: []}, told = new Set(latest(news).slice(0, AT_ONCE - Math.min(q.answered.length, AT_ONCE)).map(n => n.case_id)), asked = (d.asked || []).filter(a => !told.has(a.case_id));
-  const out = [dayLine(d.day), nextSlip(d)].filter(Boolean), older = (d.more && d.more.asked) || 0, all = el('a', '', 'Open the full list');
+  const out = [top, dayLine(d.days && {done: d.days.me.done.at(-1), left: queue(d).length}), nextSlip(d)].filter(Boolean), older = (d.more && d.more.asked) || 0, all = el('a', '', 'Open the full list');
   all.href = '/app'; all.onclick = e => { e.preventDefault(); fullList(); };
   if (news.length || q.answered.length) out.push(cameBack(news, q.answered));
   if (q.mine.length) out.push(waitingFor(q.mine));
@@ -311,33 +315,39 @@ function workView(d) {
   return out;
 }
 function laterView() {
-  const text = {chats: 'Talk about the work comes here: one place for every request and task, and one room per team.',
-    analytics: 'What is stuck, what was decided and what got better comes here.', news: 'Notices and what changed for you come here.'}[view];
-  return [el('p', '', el('b', '', 'Not built yet.')), el('p', 'mute', text)];
+  return [el('p', '', el('b', '', 'Not built yet.')), el('p', 'mute', 'News for your kind of work comes here, from sources that are named.')];
 }
-function go(id) { view = id; draw(); scrollTo(0, 0); }
+function go(id) { view = id; room = null; draw(); scrollTo(0, 0); }
 function draw() {
+  if (floorDay !== new Date().getDay()) layFloor();
   const inside = Boolean(key && now && !atDoor);
   $('login').hidden = inside || Boolean(atDoor); $('door').hidden = !atDoor; if (atDoor && $('door').firstChild !== atDoor) $('door').replaceChildren(atDoor); $('nav').hidden = !inside; $('leave').hidden = !inside; $('view').hidden = !inside;
   $('title').textContent = inside ? VIEWS.find(v => v[0] === view)[1] : 'Your work';
   if (!inside) { shown = ''; $('view').replaceChildren(); $('tabs').replaceChildren(); return; }
-  const state = view + JSON.stringify([now, org]), waits = orgCount(org);
+  const state = view === 'chats' && room ? 'room ' + room.id : view + JSON.stringify([now, org, half, inServer, daysOf, floorDay]), waits = {organisation: orgCount(org), chats: unread(now.rooms)};
+  drawTabs(waits);
   if (state === shown) return;
   shown = state;
-  $('view').replaceChildren(...(view === 'work' ? workView(now) : view === 'organisation' ? organisationView(org) : laterView()));
+  $('view').replaceChildren(...(view === 'work' ? workView(now) : view === 'organisation' ? organisationView(org) : view === 'chats' ? (room ? room.view : chatsView(now.rooms)) : view === 'analytics' ? analyticsView(now.days) : laterView()));
+}
+// Apart from the page, so that a new message changes its number while someone is typing.
+let tabsAt = '';
+function drawTabs(waits) {
+  const state = view + JSON.stringify([waits, floorDay, floor.line]);
+  if (state === tabsAt && $('tabs').firstChild) return;
+  tabsAt = state;
   $('tabs').replaceChildren(...VIEWS.map(([id, name]) => {
-    const b = button(id === 'work' ? 'mid' : '', () => go(id), navPicture(id, id === view), id === 'organisation' && waits > 0 && el('i', '', waits), el('span', '', name));
+    const b = button(id === 'work' ? 'mid' : '', () => go(id), navPicture(id, id === view), waits[id] > 0 && el('i', '', waits[id]), el('span', '', name));
     if (id === view) b.setAttribute('aria-current', 'page');
-    b.setAttribute('aria-label', name + (id === 'organisation' && waits ? ', ' + waits + ' waiting' : ''));
+    b.setAttribute('aria-label', name + (waits[id] ? ', ' + waits[id] + (id === 'chats' ? ' new' : ' waiting') : ''));
     return b;
   }));
   // With very large text the five words do not fit, so only the button you are on keeps its word.
-  if (floorDay !== new Date().getDay()) layFloor();
   $('nav').classList.remove('tight');
   $('nav').classList.toggle('tight', [...$('tabs').querySelectorAll('span')].some(s => s.offsetWidth > s.parentElement.clientWidth));
 }
 // Nothing of one person stays for the next one on the same phone, not even hidden in the page.
-function clearOut() { now = org = null; lineAt = null; view = 'work'; shown = ''; dropFiles(); closeSheet(); $('sheet').replaceChildren(); if ('speechSynthesis' in window) speechSynthesis.cancel(); }
+function clearOut() { now = org = null; lineAt = room = null; half = daysOf = 0; inServer = ''; view = 'work'; shown = ''; dropFiles(); closeSheet(); $('sheet').replaceChildren(); if ('speechSynthesis' in window) speechSynthesis.cancel(); }
 function leave(text) { forget(key); key = ''; clearOut(); draw(); say(text); }
 async function load() {
   if (!key || atDoor) return draw();
@@ -347,7 +357,7 @@ async function load() {
     d.news = back.news;
     d.questions = o && o.staff ? await call('GET', '/questions').catch(() => null) : null;
     await besides(d);
-    d.day = await call('GET', '/days').then(x => ({due: x.me.due.at(-1), done: x.me.done.at(-1)})).catch(() => null);
+    [d.rooms, d.lessons, d.days] = await Promise.all([call('GET', '/rooms').catch(() => null), call('GET', '/learning').catch(() => null), call('GET', '/days').catch(() => null)]);
     d.sheet = o && leads(o.me) ? await call('GET', '/day-sheet').catch(() => null) : null;
     if (asked !== key) return;
     now = d; org = o || org; draw();

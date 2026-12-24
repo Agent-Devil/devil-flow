@@ -172,3 +172,19 @@ console.log(JSON.stringify(seen));
 """
     out = subprocess.run(["node", "-e", code], capture_output=True, text=True, timeout=30)
     assert json.loads(out.stdout) == [[None, "new", None], [None, "new", None], ["shared", None, None], [None, None, None]], out.stderr
+
+
+@pytest.mark.skipif(not shutil.which("node"), reason="needs node")
+def test_the_muggu_is_one_line_round_every_dot():
+    """What the design promises: whatever the company or the day, one line passes every dot and meets itself."""
+    code = (home_screen.WEB / "muggu.js").read_text(encoding="utf-8") + """
+const bad = [];
+for (const shape of ['plus', 'star', 'lamp', 'four']) for (let i = 0; i < 12; i++) {
+  const m = Muggu.make(shape, 'seed' + i), quarters = m.loops.flat().length, first = m.loops[0][0][0], last = m.loops[0].at(-1)[3];
+  if (quarters !== m.cells.length * 4 || Math.hypot(first[0] - last[0], first[1] - last[1]) > .5) bad.push(shape + i);
+  if (shape !== 'four' && m.loops.length !== 1) bad.push(shape + i + ' has ' + m.loops.length);
+}
+console.log(JSON.stringify(bad));
+"""
+    out = subprocess.run(["node", "-e", code], capture_output=True, text=True, timeout=60)
+    assert json.loads(out.stdout or "null") == [], out.stderr

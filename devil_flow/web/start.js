@@ -7,5 +7,6 @@ $('leave').onclick = () => askFor({title: 'Sign out here?', about: el('p', '', '
 addEventListener('hashchange', atStart);
 $('sheet').onclick = e => { if (e.target === $('sheet') && !$('sheet').querySelector('input,textarea,select')) closeSheet(); };
 setInterval(() => { if (!document.hidden && key && !$('sheet').open) load(); }, 15000);
+setInterval(() => { if (!document.hidden && key && room && !$('sheet').open) listen(false); }, 4000);
 document.addEventListener('visibilitychange', () => { if (!document.hidden && key && !$('sheet').open) load(); });
 if (!atStart()) load();

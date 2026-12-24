@@ -15,7 +15,7 @@ const darkPhone = matchMedia('(prefers-color-scheme:dark)'), calmPhone = matchMe
 let floor = null, floorDay = -1;
 function layFloor() {
   const day = new Date().getDay(), dark = darkPhone.matches, [hi, lo, line, spices] = FLOORS[day][dark ? 'd' : 'l'], rgb = [1, 3, 5].map(i => parseInt(line.slice(i, i + 2), 16)).join(' ');
-  floor = {hi, lo, line, spices, gold: dark ? spices[0] : '#f4b52a'}; floorDay = day;
+  floor = {hi, page: lo, line, spices, gold: dark ? spices[0] : '#f4b52a'}; floorDay = day;
   const set = (k, v) => document.documentElement.style.setProperty('--' + k, v);
   set('hi', hi); set('page', lo); set('ink', dark ? line : Muggu.mix(line, -.35)); set('gold', floor.gold); set('on-gold', dark ? lo : Muggu.mix(line, -.45)); set('link', spices[0]);
   set('mute', 'color-mix(in srgb,' + line + (dark ? ' 80%,' + hi : ' 88%,' + lo) + ')'); set('rule', 'rgb(' + rgb + '/.24)'); set('wash', 'rgb(' + rgb + '/.09)');
@@ -85,18 +85,23 @@ function fly() {
 
 // ---------------------------------------------------------------- the day's line
 
-// Each thing this person finishes today is one stretch of the line. When nothing is left, the line meets itself.
+// What this person finished today is powder on the floor; what still waits for them is the rest of the line. When nothing
+// waits, the line meets itself.
 let lineAt = null; // what the line showed last, so that only the new part is poured
 function dayLine(day) {
-  if (!day || !(day.due > 0)) return null;
-  const done = Math.min(day.done, day.due), share = done / day.due, left = day.due - done, size = Math.min(360, Math.max(230, innerHeight * .4)), who = (org && org.me && org.me.id) || '';
+  if (!day || !(day.done + day.left > 0)) return null;
+  const {done, left} = day, share = done / (done + left), size = Math.min(360, Math.max(230, innerHeight * .4));
   const from = calmPhone.matches ? share : lineAt && lineAt.day === floorDay && lineAt.share <= share ? lineAt.share : 0;
-  const c = drawn(size, {shape: 'lamp', seed: 'day' + floorDay + who}, from), number = el('b', '', String(done));
+  const c = drawn(size, {shape: 'lamp', seed: 'day' + floorDay + ((org && org.me.id) || '')}, from);
   c.floor.trace(); lineAt = {day: floorDay, share};
-  const box = el('section', 'day' + (left ? '' : ' closed'), c, left ? el('p', '', number, el('span', '', 'of ' + day.due + ' done today'), el('span', 'mute', left + ' to go')) : el('p', '', el('strong', '', 'The line is closed'), el('span', 'mute', day.due === 1 ? 'Your one thing for today is done.' : 'All ' + day.due + ' things for today are done.')));
+  const box = el('section', 'day' + (left ? '' : ' closed'), c, left ? el('p', '', el('b', '', String(done)), el('span', '', 'done today'), el('span', 'mute', left + ' waiting for you'))
+    : el('p', '', el('strong', '', 'The line is closed'), el('span', 'mute', done === 1 ? 'You finished the one thing for today.' : 'You finished all ' + done + ' things for today.')));
   if (left) box.style.minHeight = size * .96 + 'px';
-  if (from < share) requestAnimationFrame(() => { const cols = Muggu.shades(floor.line); c.floor.run(share, 500 + 1300 * (share - from), (x, y) => { const r = c.getBoundingClientRect(); if (r.bottom > 0) puff(r.left + x, r.top + y, cols, 4, 1.1); })
-    .then(() => { const r = c.getBoundingClientRect(); if (!left && from > 0) puff(r.left + r.width / 2, r.top + r.height / 2, floor.spices.concat(floor.line), 600, 7); }); });
+  if (from < share) requestAnimationFrame(() => {
+    const cols = Muggu.shades(floor.line), at = () => c.getBoundingClientRect();
+    c.floor.run(share, 500 + 1300 * (share - from), (x, y) => { const r = at(); if (r.bottom > 0) puff(r.left + x, r.top + y, cols, 4, 1.1); })
+      .then(() => { const r = at(); if (!left && from > 0) puff(r.left + r.width / 2, r.top + r.height / 2, floor.spices.concat(floor.line), 600, 7); });
+  });
   return box;
 }
 
