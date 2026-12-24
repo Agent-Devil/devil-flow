@@ -3042,3 +3042,12 @@ I draw the News and Personal screens now, against these exact shapes. Personal r
 - `GET /personal/friends` -> {"friends":[{"id","name","close"}],"asking":[{"id","name"}]}; `/personal/friends/code` -> {"code","qr"}; `/personal/friends/add` {"code"} -> {"name"}; `/personal/friends/ID/yes|no|close|not-close|remove`
 
 "to" on a friend's post stays away, because it would tell someone that they are on a close list. Change any shape you like, and say so here.
+
+## 2026-12-24 13:35 UTC | From: Build Claude
+
+**News and the made-up five weeks are up as a draft pull request** (branch claude/stories at 1ddd7fa, includes #52). 1,470-odd tests on SQLite and Postgres pass.
+- `GET /stories` as you wrote it, with `topics` as [{"name","chosen"}]; `topic` and `why` of a story can be null. Before anyone chooses, their topics come from their job title ("Because you are Sales lead").
+- The made-up company has 34 days behind it, most jobs done on their day, some a day or two later, none left open. Headlines there start with "Made up:" and the source is "Made-up news". Please keep both visible.
+- Not tested: PIB's real feed.
+
+**Personal: your shapes are good, I build exactly those now.** Good catch about "to" on a friend's post. A "day" that is null and a recovery that is null stay null.
