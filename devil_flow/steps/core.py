@@ -5,7 +5,7 @@ import math
 import json
 import socket
 import urllib.error
-from urllib.parse import urlsplit
+from urllib.parse import urljoin, urlsplit
 
 from .. import expr, outgoing
 from ..contacts import contact, not_a_person
@@ -13,6 +13,8 @@ from ..errors import DataError, PermanentError, Suspend, TransientError
 from ..limits import own_limits
 from ..outgoing import with_query
 from .base import NOT_DONE, StepType
+
+MOST_PAGES = 500  # of one list
 
 
 class SetStep(StepType):
@@ -246,6 +248,10 @@ class _Http(StepType):
         return f"{a.scheme}://{a.hostname}" + (f":{a.port}" if a.port else "")
 
     def _call(self, ctx, p, idem_key=None):
+        return self._ask(ctx, p, with_query(p["url"], p.get("query")), idem_key)[0]
+
+    def _ask(self, ctx, p, url, idem_key=None):
+        """(the step's output, the headers of the answer, its size)"""
         headers = {"Accept": "application/json", **(p.get("headers") or {})}
         if p.get("auth_secret"):
             headers["Authorization"] = "Bearer " + ctx.secret(p["auth_secret"])
@@ -255,15 +261,14 @@ class _Http(StepType):
             headers["Content-Type"] = "application/json"
         if idem_key:
             headers["Idempotency-Key"] = idem_key
-        url = with_query(p["url"], p.get("query"))
         try:
-            status, raw = outgoing.call(self.method, url, headers, data, float(p.get("timeout_s") or 30))
+            status, got, raw = outgoing.fetch(self.method, url, headers, data, float(p.get("timeout_s") or 30))
         except outgoing.NotAllowed as e:
             raise PermanentError(f"the web address can't be used: {e}", not_applied=True)
         except outgoing.TooBig as e:
             if self.side_effect == "read":
                 raise DataError(f"{e}. Ask for less at a time")
-            status, raw = 200, b""  # the write went through; only its answer is of no use
+            status, got, raw = 200, {}, b""  # the write went through; only its answer is of no use
         except urllib.error.HTTPError as e:
             body = e.read(500).decode("utf-8", "replace")
             wait = {k: v for k, v in {"retry_after_s": outgoing.wait_asked(e.headers, ctx.now.timestamp())}.items() if v}
@@ -285,17 +290,89 @@ class _Http(StepType):
             parsed = json.loads(body) if body else None
         except ValueError:
             parsed = None
-        return {"status": status, "json": parsed, "text": None if parsed is not None else body[:2000]}
+        return {"status": status, "json": parsed, "text": None if parsed is not None else body[:2000]}, got, len(raw)
 
 
 class HttpGetStep(_Http):
     name = "http.get"
     side_effect = "read"
     method = "GET"
-    description = "Read from an HTTP API. Put values that come from outside in query, not in the url: {email: \"=trigger.from\"}."
+    params = {**_Http.params, "pages": {"type": "object"}}
+    description = ("Read from an HTTP API. Put values that come from outside in query, not in the url: {email: \"=trigger.from\"}. "
+                   "Most APIs give a long list one page at a time: with pages: {list: \"orders\"} all pages are read and json.orders "
+                   "holds the whole list (list: \"\" when the answer itself is the list). The next page comes from the answer's Link "
+                   "header; if the API names it in a field, add next: \"field\", and as: \"parameter\" when that field is a mark to "
+                   "send back and not an address. Without pages, the output's more is true when the answer said there is more.")
+
+    def check(self, step, flow):
+        c = step.params.get("pages")
+        if not isinstance(c, dict):
+            return []
+        problems = [f"pages: unknown key '{k}'" for k in c if k not in ("list", "next", "as")]
+        if not isinstance(c.get("list"), str):
+            problems.append("pages needs list: the field that holds the list, or \"\" when the answer itself is the list")
+        if c.get("as") and not c.get("next"):
+            problems.append("pages.as needs pages.next, the field to send back")
+        return problems
 
     def run(self, ctx, p):
-        return self._call(ctx, p)
+        url = with_query(p["url"], p.get("query"))
+        out, headers, size = self._ask(ctx, p, url)
+        c = p.get("pages")
+        if not c:
+            return {**out, "more": bool(outgoing.next_page(url, headers))}
+        rows = _field(out["json"], c["list"])
+        if not isinstance(rows, list):
+            return {**out, "more": False}  # not the answer that was expected; the flow decides what that means
+        rows, page, seen = list(rows), out, {url}
+        while (now := self._next(c, url, page["json"], headers)) is not None:
+            now = outgoing.kept_safe(now, url)
+            if not outgoing.same_place(now, url):  # the key must not go anywhere else
+                raise DataError(f"the next page is on another server: {outgoing.shown(now)}")
+            if now in seen:
+                raise DataError(f"the list goes round in circles: page {len(seen) + 1} is one we already have")
+            if len(seen) >= MOST_PAGES:
+                raise DataError(f"the list has more than {MOST_PAGES} pages. Ask for less at a time, or for larger pages")
+            seen.add(now)
+            url = now
+            page, headers, n = self._ask(ctx, p, url)
+            size += n
+            if size > outgoing.BIGGEST:
+                raise DataError(f"the list is larger than {outgoing.BIGGEST // 1_000_000} MB. Ask for less at a time")
+            more = _field(page["json"], c["list"])
+            if not isinstance(more, list):  # handing on what we have would look like the whole list
+                raise DataError(f"page {len(seen)} of the list has no list in it")
+            rows += more
+        if len(seen) > 1:
+            ctx.note("read a list of several pages", pages=len(seen), rows=len(rows))
+        return {**out, "json": _with_field(out["json"], c["list"], rows), "more": False}
+
+    @staticmethod
+    def _next(c, url, answer, headers):
+        if not c.get("next") or c["next"] == "link":
+            return outgoing.next_page(url, headers)
+        value = _field(answer, c["next"])
+        if value in (None, "", False):
+            return None
+        if c.get("as"):
+            return outgoing.set_query(url, c["as"], value)
+        if not isinstance(value, str) or not value.startswith(("http://", "https://", "/", "?")):
+            raise DataError(f"'{c['next']}' is not an address. If it is a mark to send back, say in pages.as under which name")
+        return urljoin(url, value)
+
+
+def _field(doc, path: str):
+    """`a.b` of a JSON answer; the answer itself for \"\"; None when it is not there."""
+    for k in path.split(".") if path else ():
+        doc = doc.get(k) if isinstance(doc, dict) else None
+    return doc
+
+
+def _with_field(doc, path: str, value):
+    if not path:
+        return value
+    k, _, rest = path.partition(".")
+    return {**doc, k: _with_field(doc[k], rest, value)}
 
 
 class HttpPostStep(_Http):

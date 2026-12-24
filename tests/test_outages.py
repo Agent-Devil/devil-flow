@@ -39,8 +39,8 @@ def net(store, registry, clock, monkeypatch):
         net.calls.append(host)
         if host in net.down:
             raise net.down[host]
-        return 200, b"{}"
-    monkeypatch.setattr(outgoing, "call", call)
+        return 200, {}, b"{}"
+    monkeypatch.setattr(outgoing, "fetch", call)
     net.eng.publish(flow("crm", "crm.in"))
     net.eng.publish(flow("shop", "shop.in"))
     return net

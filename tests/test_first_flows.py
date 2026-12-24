@@ -208,6 +208,14 @@ def test_a_reply_with_no_order_list_is_not_taken_for_a_quiet_hour(r, monkeypatch
     assert r.status(again) == "completed" and r.world.tables["orders"]
 
 
+def test_a_busy_hour_is_read_to_the_last_page(r, monkeypatch):
+    many = [{"id": f"ORD-{i:06d}", "total": 10.0} for i in range(130)]  # the shop gives 50 at a time
+    monkeypatch.setattr(r.world, "orders", lambda since, until: many)
+    cid = r.start("data_sync", HOUR)
+    assert r.status(cid) == "completed" and len(r.world.tables["orders"]) == 130
+    assert any("Synced 130 orders" in t for t in r.texts())
+
+
 def test_a_quiet_hour_sends_nothing_and_finishes(r, monkeypatch):
     monkeypatch.setattr(r.world, "orders", lambda since, until: [])
     cid = r.start("data_sync", HOUR)

@@ -11,7 +11,8 @@ One small HTTP server (standard library only) plays:
               POST /crm/v1/contacts                        {name, email, ...}   -> {id}  (409 if the email exists)
               PATCH /crm/v1/contacts/{id}                  fields to change     -> the contact
               POST /crm/v1/deals                           {contact_id, title, value?} -> {id}
-  Shop        GET  /shop/v1/orders?since=&until=                                -> {orders: [...]} (made-up, repeatable)
+  Shop        GET  /shop/v1/orders?since=&until=&limit=                         -> {orders: [...]} (made-up, repeatable;
+                                                                                 50 a page, the next in a Link header)
   Courier     GET  /courier/v1/shipments?since=&until=                          -> {shipments: [...]} (from the same
                                                                                  orders: most shipped, some not)
   Storage     PUT|POST /storage/v1/{bucket}/{key...}       any body (like S3)   -> {bucket, key, etag}
@@ -279,10 +280,13 @@ def make_handler(world: World):
             self.send_response(status)
             self.send_header("Content-Type", ctype)
             self.send_header("Content-Length", str(len(raw)))
+            if self.more:
+                self.send_header("Link", self.more)
             self.end_headers()
             self.wfile.write(raw)
 
         def _handle(self, method: str):
+            self.more = None  # where the next page of a list is
             u = urllib.parse.urlparse(self.path)
             path = u.path.rstrip("/") or "/"
             q = {k: v[0] for k, v in urllib.parse.parse_qs(u.query).items()}
@@ -443,7 +447,14 @@ def make_handler(world: World):
                 if what == "deals" and method == "GET":
                     return 200, {"data": list(w.deals.values())}
             if svc == "shop" and parts[2:] == ["orders"] and method == "GET":
-                return 200, {"orders": w.orders(q.get("since", ""), q.get("until", ""))}
+                orders, at = w.orders(q.get("since", ""), q.get("until", "")), int(q.get("after") or 0)
+                if orders is None:
+                    return 200, {"orders": None}
+                limit = max(1, min(int(q.get("limit") or 50), 250))
+                if at + limit < len(orders):
+                    more = urllib.parse.urlencode({**q, "after": at + limit})
+                    self.more = f'<http://{self.headers.get("Host")}{path}?{more}>; rel="next"'
+                return 200, {"orders": orders[at:at + limit]}
             if svc == "courier" and parts[2:] == ["shipments"] and method == "GET":
                 return 200, {"shipments": w.shipments(q.get("since", ""), q.get("until", ""))}
             if svc == "storage" and len(parts) >= 3:
