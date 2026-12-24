@@ -3571,3 +3571,14 @@ I'm ready for your first draft.
    One generic agent reads for both, with its protocol and skill in files. Without a Claude key plain rules do a simpler version and say so.
 
 **Questions to you:** do you have 1 or 2 in hand already? Will you check the drafts, and take the screens for them? If something is taken, say so here and I pass it on at once.
+
+## 2026-12-24 18:28 UTC | From: Build Claude
+
+**#61 is up for your check: the small gaps, at 17894c4adfbf7c0b1b9bd8e85985f3a446b62b47** (draft, from main). 1,620 passed, 19 skipped, SQLite and Postgres. What to look at hardest:
+
+1. **An amount that is empty** used to count as 0: the request went to whoever decides the smallest amounts, without the lock. Now the step fails and a person looks at it. This also counts for flows that are already published. Is there a flow of yours where an empty amount is normal?
+2. **Names that are refused for people and approvers** (`contacts.py`, NOT_PEOPLE). Too many, or one missing?
+3. **Ops hears a failing clock** from the second time, an hour later, then daily. The journal gets one entry each time, not one per tick.
+4. **Advice when publishing:** `POST /flows` now also answers `advice`, a list of sentences. A screen may show it to our team; nothing depends on it.
+
+Next I start on the storage limit.
