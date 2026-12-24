@@ -233,3 +233,9 @@ def test_an_answer_that_breaks_off_or_drips(sites, monkeypatch):
     monkeypatch.setattr(outgoing.time, "monotonic", lambda: next(ticks, 999))
     with pytest.raises(TimeoutError):
         outgoing.call("GET", a.url, {}, None, 5)
+
+
+@pytest.mark.parametrize("url", ["http://" + "a" * 70 + ".in/a.jpg", "https://a..in/x", "https://" + "फ" * 80 + ".in/"])
+def test_a_host_that_nobody_can_look_up_is_refused_with_a_sentence(url):
+    with pytest.raises(outgoing.NotAllowed, match="name of the site"):
+        outgoing.usable(url)

@@ -180,6 +180,10 @@ def usable(url: str) -> None:
     try:
         ip = ipaddress.ip_address(p.hostname)
     except ValueError:
+        try:
+            p.hostname.encode("idna")
+        except UnicodeError:
+            raise NotAllowed("it is not a valid address (the name of the site can't be written like that)") from None
         return  # a name
     if ip.is_link_local or ip in CLOUD_KEYS:
         raise NotAllowed(f"{ip} is the inside of the server's own network")
@@ -193,10 +197,7 @@ def written(url: str) -> str:
     p = urlsplit(url)
     host = p.hostname
     if not host.isascii():
-        try:
-            host = host.encode("idna").decode()
-        except UnicodeError:
-            raise NotAllowed("it is not a valid address (the name of the site can't be written like that)") from None
+        host = host.encode("idna").decode()
     at = p.netloc.rpartition("@")[0]
     place = (f"{quote(at, safe=':%')}@" if at else "") + (f"[{host}]" if ":" in host else host) + (f":{p.port}" if p.port else "")
     path, query, mark = (quote(part, safe="!$&'()*+,;=:@/?%~[]|") for part in (p.path, p.query, p.fragment))
