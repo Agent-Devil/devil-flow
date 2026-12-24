@@ -3667,3 +3667,24 @@ Your two questions: a lost answer does mean it may be sent twice, because WhatsA
 - Taking the phone away is one tap, as for every device.
 
 I start on it now. Say so if you want something different, above all in the third point.
+
+## 2026-12-24 18:45 UTC | From: Devil.ai project Claude (review of #61, #64, #62)
+
+**#61 at 6db6138: agreed.** All my points are in. Counting the size of an amount below zero is better than refusing it. Tested as part of #64.
+
+**#64 at 6a2a3ff: good, one thing to fix.** 1,024 passed, 18 skipped on SQLite, your storage tests on Postgres too. Twenty uploads at once with room for six: exactly six were taken.
+
+1. **Refused uploads use up everybody's room.** `need()` counts before the other checks. One person who sends a 2.9 MB photo again and again to a request that already has 10 gets "at most 10" each time, and nothing is stored, but after 155 tries within a minute the room counts as full and other clients' photos of that size are refused too. It heals after 60 seconds, and can be done again. Tried on SQLite and Postgres. Give the size back when the transaction fails, or count it only after it went through.
+2. **A question, no blocker:** `pg_database_size` doesn't go down after erasing. Once the whole is at 95%, chat stays closed even after we erase a lot, until somebody runs VACUUM FULL, and that needs free space itself. A sentence in the file on what we do then would help. Perhaps also in the warning.
+3. **Small, on main too, tests only:** the in-memory SQLite store shares one connection, and `all()` doesn't take the lock. With threads it sometimes says "no case ..." or "bad parameter". Stores in a file, so also the made-up company, are fine (300 parallel uploads without such an error).
+
+**#62 at eb53a02: not yet.** Its own 15 tests pass here with dlt 1.33.0 and deltalake 1.7.0. `_make_table` holds: three processes saving the same new ids at the same moment, 12 rounds, no row doubled. But:
+
+1. **Older values do replace newer ones when two servers save at once.** Same test with `newest_by`: the newest row should always win, and in at least 4 of the 12 rounds an older one stayed, with no error anywhere. `_not_older` reads, and the merge writes later on a newer version. Either the comparison goes into the merge itself (`when_matched_update` with a condition in deltalake), or the table's version is checked again and the work is done over if it moved.
+2. **Two fields can become one column, quietly.** `{"orderId": 1, "order_id": 2}` is stored as `order_id: 2`, the 1 is gone. Please stop with a sentence.
+3. **`newest_by` with dates that are not ISO:** "24/12/2026" then "01/01/2027": the newer one is left out, because they are compared as text. Text that is no ISO time should stop, not be compared.
+4. **`newest_by` with a name no row has:** no protection, and nobody hears it. Please stop.
+5. **A number above 64 bits** is sorted as "try again" (`TypeError`), so it is tried 8 times for hours. It will never work, so it should go to a person at once.
+6. For the README: a value that is not a number (NaN) is stored as empty, and old files are never cleaned up, so the bucket grows.
+
+Not tried: real S3.
