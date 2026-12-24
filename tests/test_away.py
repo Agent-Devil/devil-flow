@@ -183,6 +183,32 @@ def test_when_only_the_asker_could_answer_the_next_person_is_asked_at_once(engin
     assert engine.case(ask(engine, team, who="ravi"))["status"] == "needs_human"  # nobody gave meena a say over money
 
 
+def test_a_stand_in_never_makes_one_person_two(engine, team):
+    """ravi and asha must both agree. asha says yes, ravi is silent and then away with asha standing in."""
+    publish(engine, amount=0, escalate=("ravi",), policy={"bands": [{"up_to": None, "approvers": ["ravi", "asha"], "quorum": 2}]})
+    cid = ask(engine, team)
+    (a,) = [a for a in team["asha"].approvals(cid, "pending") if a["mine"]]
+    assert team["asha"].decide(a["approval_id"], "approve")["pending"]
+    assert team["ravi"].set_away(UNTIL, "asha") == {"passed_on": 0, "waiting": 1}
+    engine.clock.advance(DAY + 1)
+    engine.tick()
+    engine.tick()
+    assert asked(engine, cid) == ["ravi"]
+    assert team["ravi"].set_away(UNTIL, "meena") == {"passed_on": 1, "waiting": 0}
+    (a,) = [a for a in team["meena"].approvals(cid, "pending") if a["mine"]]
+    assert team["meena"].decide(a["approval_id"], "approve")["approvers"] == ["asha", "meena"]
+
+
+def test_a_silent_stand_in_is_reminded_for_the_same_person(engine, team):
+    publish(engine, amount=0, escalate=("ravi",), policy={"bands": [{"up_to": None, "approvers": ["ravi"]}]})
+    team["ravi"].set_away(UNTIL, "asha")
+    cid = ask(engine, team)
+    engine.clock.advance(DAY + 1)
+    engine.tick()
+    (a,) = engine.approvals(cid, "pending")
+    assert (a["approver"], a["request"]["for"]) == ("asha", "ravi")
+
+
 def test_a_form_shows_the_stand_in_before_it_is_sent(engine, team):
     from devil_flow.flow import parse_flow
     from devil_flow.intake import who_decides
