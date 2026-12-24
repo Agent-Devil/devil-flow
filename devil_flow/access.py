@@ -36,6 +36,7 @@ from .day_sheet import DaySheet
 from .days import Days
 from .duties import Duties
 from .contacts import not_a_person
+from .find import Find
 from .flow import advice, parse_flow
 from .errors import AccessDenied
 from .leaving import Leaving
@@ -536,6 +537,14 @@ class Session:
         """Setting up servers, rooms and roles, for the owner (rooms.py)."""
         self._need("people")
         return Servers(self._all, self.user)
+
+    def now(self) -> float:
+        return self._engine.clock.now()
+
+    def find(self, words) -> dict:
+        """Where something was said, among what this person reads anyway (find.py)."""
+        self._need("look")
+        return Find(self).look(words)
 
     @property
     def lessons(self) -> Lessons:
