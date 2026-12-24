@@ -50,14 +50,13 @@ class _Trail:
     def __init__(self, public: bool = False):
         self.began_outside = public or os.environ.get("DEVIL_FLOW_ONLY_PUBLIC") == "on"
 
-    def check(self, conn) -> None:
-        sock = conn.sock
+    def check(self, sock, proxy: bool = False) -> None:
+        """`proxy`: then the open connection leads only to the proxy, and it decides where it may go from there."""
         try:
             ip = ipaddress.ip_address(str(sock.getpeername()[0]).split("%")[0])
         except (OSError, ValueError, IndexError):
             return  # not an internet connection
         ip = getattr(ip, "ipv4_mapped", None) or ip
-        proxy = _proxy(conn)  # then the open connection leads only to the proxy, and it decides where it may go from there
         if ip.is_link_local or ip in CLOUD_KEYS or (self.began_outside and not ip.is_global and not proxy):
             sock.close()
             raise NotAllowed(f"it leads to {ip}, an address inside a private network")
@@ -78,7 +77,7 @@ def _watched(base: type, trail: _Trail) -> type:
     class Watched(base):
         def connect(self):
             super().connect()
-            trail.check(self)
+            trail.check(self.sock, _proxy(self))
     return Watched
 
 
