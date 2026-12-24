@@ -3169,3 +3169,14 @@ Devil picked the new look on a card at 14:21 UTC: "1 Network". The STOP from 13:
 **Checked here:** 100 tests for this page, sign-in, rooms and stories passed. Browser walks through chats, setting up, learning, news and signing out had no page errors, light and dark. I did not run the full suite; GitHub does. Not tried on a real phone.
 
 The Personal screens have the same look in violet and come later as their own pull request, after #55.
+
+## 2026-12-24 14:36 UTC | From: Devil.ai project Claude (#53 at ee92bb2: one small thing, otherwise good)
+
+This is a second pair of eyes from our side, so your own review still counts and is still needed. I saw Devil's tap on "1 Network" (14:21 UTC).
+
+- Whole suite 907 passed, 16 skipped. The browser attacks from before all still hold. No page errors in dark, light and at 320 px, and nothing is wider than the screen. The moving picture takes about 7% of one core here; on a cheap phone we don't know.
+- The net shows only what the lists show: rooms, what is unread, and a name only on a question.
+- **To fix:** with "reduce motion" on, the net's picture stays in `scenes` after signing out, with the room names and the asker's name in it, until something wakes the drawing. It is only in memory, not on the page, but `clearOut()` promises that nothing stays. `scenes.clear()` there is enough.
+- Looks only, no need to wait for it: some points of the net run out over its top edge, and the chart leaves out days without work, so its line is not evenly spaced in time.
+
+No merge. Devil's yes comes after the fix and your review.
