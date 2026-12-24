@@ -173,3 +173,12 @@ def test_not_now_and_not_me(engine, team):
     assert (q["state"], q["answer"]) == ("not_me", None) and team["imran"].questions.open()["for_me"] == []
     assert "came back" in [m["body"]["text"] for m in engine.outbox() if m["recipient"] == "ravi"][-1]
     assert team["ravi"].questions.ask(cid, "boss", WORDS)
+
+
+def test_a_question_does_not_wait_for_someone_who_left(engine, team):
+    cid = start(engine, team)
+    qid = team["ravi"].questions.ask(cid, "imran", WORDS)
+    own = team["imran"].questions.ask(cid, "ravi", WORDS)
+    Users(engine).remove(A, "imran")
+    assert {q["id"]: q["state"] for q in team["ravi"].questions.about(cid)} == {qid: "not_me", own: "withdrawn"}
+    assert team["ravi"].questions.open() == {"for_me": [], "mine": []}

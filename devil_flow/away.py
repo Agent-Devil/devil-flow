@@ -77,7 +77,7 @@ class Away:
         away = self.now()
         rule = given or away.get(who)
         other = rule and rule["stand_in"]
-        if not other or other in not_by or other in asked or other in away:
+        if not other or other in not_by or other in asked or other in away or self.engine.lost_the_right(self.engine.tenant, other):
             return None
         return other if amount <= (rule["max_amount"] or 0) or may_decide(other, amount, own_limits) else None
 
@@ -95,8 +95,9 @@ class Away:
         gone = {g["user_id"] for g in self._gone()}
         if (req.get("for") and r["approver"] not in gone) or self.store.one("SELECT 1 AS x FROM private_cases WHERE case_id = ?", (r["case_id"],)):
             return None
-        asked = {x["approver"] for x in self.store.all("SELECT approver FROM approvals WHERE case_id = ? AND step_id = ? AND round = ?",
-                                                       (r["case_id"], r["step_id"], r["round"]))} | set(req.get("agreed") or [])
+        rows = self.store.all("SELECT approver, request FROM approvals WHERE case_id = ? AND step_id = ? AND round = ?",
+                              (r["case_id"], r["step_id"], r["round"]))
+        asked = {x["approver"] for x in rows} | {loads(x["request"]).get("for") for x in rows} | set(req.get("agreed") or []) | set(req.get("seats") or [])
         return self.stands_in(r["approver"], (req.get("facts") or {}).get("amount") or 0, req.get("own_limits") or {},
                               req.get("not_by") or [], asked, given)
 

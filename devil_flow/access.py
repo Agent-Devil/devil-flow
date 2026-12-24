@@ -99,6 +99,9 @@ class Users:
             self.store.run("DELETE FROM flow_openings WHERE tenant = ? AND user_id = ?", (tenant, user_id))
             self.store.run("DELETE FROM away WHERE tenant = ? AND user_id = ?", (tenant, user_id))
             self.store.run("UPDATE away SET stand_in = NULL WHERE tenant = ? AND stand_in = ?", (tenant, user_id))
+            for state, column in (("not_me", "answerer"), ("withdrawn", "asker")):  # the asker picks someone else, instead of waiting
+                self.store.run(f"UPDATE questions SET state = ?, ended_at = ? WHERE tenant = ? AND {column} = ? AND state = 'open'",
+                               (state, self.engine.clock.now(), tenant, user_id))
             gone = self.store.run("DELETE FROM users WHERE tenant = ? AND user_id = ?", (tenant, user_id)) > 0
             if gone:
                 self.store.run("INSERT INTO former_users (tenant, user_id, removed_at) VALUES (?, ?, ?) ON CONFLICT DO NOTHING",

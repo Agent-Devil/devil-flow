@@ -238,3 +238,58 @@ def test_over_http(engine, team):
         assert call(base, "POST", "/away/end", {}, ravi) == (200, {"ended": True})
     finally:
         srv.shutdown()
+
+
+def say(engine, who, cid, decision="approve"):
+    """Answer with the buttons in a message, which ask for no login."""
+    from devil_flow.security import sign
+    (a,) = [a for a in engine.approvals(cid, "pending") if a["approver"] == who]
+    return engine.decide(a["approval_id"], who, decision, sign(a["approval_id"], decision))
+
+
+def test_whoever_lost_the_right_is_not_asked_and_old_buttons_stop_working(engine, team):
+    from devil_flow import ApprovalError
+    zero(engine)
+    team["ravi"].set_away(UNTIL, "asha")
+    cid = ask(engine, team)
+    Users(engine).add(A, "asha", "viewer")
+    with pytest.raises(ApprovalError, match="any more"):
+        say(engine, "asha", cid)
+    assert asked(engine, ask(engine, team)) == ["ravi"]
+    Users(engine).remove(A, "ravi")
+    with pytest.raises(ApprovalError, match="any more"):
+        say(engine, "ravi", ask(engine, team))
+
+
+def test_a_stand_ins_yes_and_that_of_the_person_are_one(engine, team):
+    """ravi and meena must both agree. asha says yes for ravi, meena is silent, ravi comes back."""
+    team["boss"].set_away(UNTIL, "asha", user_id="ravi", limit=50000)
+    publish(engine, amount=40000, escalate=("ravi",), policy={"bands": [{"up_to": None, "approvers": ["ravi", "meena"], "quorum": 2}]})
+    cid = ask(engine, team)
+    assert asked(engine, cid) == ["asha", "meena"] and say(engine, "asha", cid)["pending"]
+    team["ravi"].end_away()
+    assert team["meena"].set_away(UNTIL, "ravi") == {"passed_on": 0, "waiting": 1}  # not the other way round either
+    team["meena"].end_away()
+    engine.clock.advance(DAY + 1)
+    engine.tick()
+    assert asked(engine, cid) == ["meena"]
+    assert team["meena"].set_away("2026-01-08", "ravi") == {"passed_on": 0, "waiting": 1}
+    assert say(engine, "meena", cid)["approvers"] == ["asha", "meena"]
+
+
+def test_a_reminder_does_not_ask_for_one_seat_twice(engine, team):
+    """asha stands in for ravi and is silent, meena too. ravi is back, so he is asked himself, and asha is not."""
+    team["boss"].set_away(UNTIL, "asha", user_id="ravi", limit=50000)
+    publish(engine, amount=40000, escalate=("ravi",), policy={"bands": [{"up_to": None, "approvers": ["ravi", "meena"], "quorum": 2}]})
+    cid = ask(engine, team)
+    team["ravi"].end_away()
+    engine.clock.advance(DAY + 1)
+    engine.tick()
+    assert asked(engine, cid) == ["meena", "ravi"]
+    # nobody new: whoever stood in is reminded, still for the same person
+    team["boss"].set_away("2026-01-20", "asha", user_id="ravi", limit=50000)
+    publish(engine, amount=40000, escalate=("meena",), policy={"bands": [{"up_to": None, "approvers": ["ravi", "meena"], "quorum": 2}]})
+    cid = ask(engine, team)
+    engine.clock.advance(DAY + 1)
+    engine.tick()
+    assert {(a["approver"], a["request"].get("for")) for a in engine.approvals(cid, "pending")} == {("asha", "ravi"), ("meena", None)}
