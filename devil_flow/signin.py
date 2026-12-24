@@ -24,6 +24,7 @@ Whatever happens to people here is written down (`people_log`), for the owner.
 """
 from __future__ import annotations
 
+import datetime as dt
 import hashlib
 import re
 import secrets
@@ -31,6 +32,7 @@ import unicodedata
 
 from .contacts import contact
 from .errors import AccessDenied
+from .savings import IST
 from .store import loads
 
 ALPHABET = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ"  # without 0, O, 1 and I, which people mix up
@@ -91,6 +93,18 @@ class SignIn:
     def logged(self, tenant: str) -> list[dict]:
         return self.store.all("SELECT at, by_user AS by, what, user_id AS who, detail FROM people_log WHERE tenant = ? "
                               "ORDER BY at DESC, entry_id LIMIT 200", (tenant,))
+
+    def _today(self) -> str:
+        return dt.datetime.fromtimestamp(self._now(), IST).date().isoformat()
+
+    def sheet_opened(self, tenant: str, user_id: str) -> None:
+        """The first look of the day at the day sheet (day_sheet.py)."""
+        self.store.run("INSERT INTO sheets (tenant, user_id, day, opened_at) VALUES (?, ?, ?, ?) ON CONFLICT DO NOTHING",
+                       (tenant, user_id, self._today(), self._now()))
+
+    def sheet_before(self, tenant: str, user_id: str) -> float | None:
+        """When they looked on the last day before today."""
+        return self.store.one("SELECT MAX(opened_at) AS at FROM sheets WHERE tenant = ? AND user_id = ? AND day < ?", (tenant, user_id, self._today()))["at"]
 
     # ------------------------------------------------------------------ codes
 

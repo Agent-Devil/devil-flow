@@ -29,6 +29,7 @@ These need a person's token:
   POST /people/{id}/known                  the owner knows this person, whom a manager let in
   POST /people/{id}/remove                 {to?}  out at once; `to` takes over. Later: /people/{id}/take-over {to}
   GET  /people/log, /people/left-behind    what happened to people; what still waits for someone who left
+  GET  /day-sheet  POST /day-sheet/opened  what needs the owner or a lead today (day_sheet.py)
   GET  /colleagues                         who can be given a task, by name
   POST /sign-in/codes                      {user_id?, page?} -> {code, expires_at, link, qr}  one device, ten minutes
   GET  /devices  POST /sign-out            {device?}  this person's own devices
@@ -235,6 +236,11 @@ def _person_route(s: Session, method: str, path: str, q: dict, body: dict) -> tu
         return 200, s.set_away(body.get("until"), body.get("stand_in"), body.get("from"), body.get("user_id"), body.get("limit"))
     if route == ("POST", "/away/end"):
         return 200, {"ended": s.end_away(body.get("user_id"))}
+    if route == ("GET", "/day-sheet"):
+        return 200, s.day_sheet.show()
+    if route == ("POST", "/day-sheet/opened"):
+        s.day_sheet.opened()
+        return 200, {"ok": True}
     if route == ("GET", "/news"):
         return 200, {"news": s.news(q.get("unseen") == "1")}
     if route == ("POST", "/news/seen"):
