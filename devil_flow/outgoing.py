@@ -50,23 +50,35 @@ class _Trail:
     def __init__(self, public: bool = False):
         self.began_outside = public or os.environ.get("DEVIL_FLOW_ONLY_PUBLIC") == "on"
 
-    def check(self, sock) -> None:
+    def check(self, conn) -> None:
+        sock = conn.sock
         try:
             ip = ipaddress.ip_address(str(sock.getpeername()[0]).split("%")[0])
         except (OSError, ValueError, IndexError):
             return  # not an internet connection
         ip = getattr(ip, "ipv4_mapped", None) or ip
-        if ip.is_link_local or ip in CLOUD_KEYS or (self.began_outside and not ip.is_global):
+        proxy = _proxy(conn)  # then the open connection leads only to the proxy, and it decides where it may go from there
+        if ip.is_link_local or ip in CLOUD_KEYS or (self.began_outside and not ip.is_global and not proxy):
             sock.close()
             raise NotAllowed(f"it leads to {ip}, an address inside a private network")
-        self.began_outside = self.began_outside or ip.is_global
+        self.began_outside = self.began_outside or ip.is_global and not proxy
+
+
+def _proxy(conn) -> bool:
+    """Does this connection go to the proxy of this server? Asked for each one, because no_proxy lets some go direct."""
+    if getattr(conn, "_tunnel_host", None):
+        return True  # https through a proxy
+    a = urllib.request.getproxies().get("http") or ""
+    a = urlsplit(a if "://" in a else "//" + a)
+    return isinstance(conn, http.client.HTTPConnection) and not isinstance(conn, http.client.HTTPSConnection) and \
+        (conn.host, conn.port) == (a.hostname, a.port or 80)
 
 
 def _watched(base: type, trail: _Trail) -> type:
     class Watched(base):
         def connect(self):
             super().connect()
-            trail.check(self.sock)
+            trail.check(self)
     return Watched
 
 
@@ -213,8 +225,8 @@ def said(e: urllib.error.HTTPError, most: int) -> bytes:
 
 
 def fetch(method: str, url: str, headers: dict, data: bytes | None, timeout: float, public: bool = False):
-    """(status, headers, body). `public`: the address must be on the internet, for a link that somebody typed in. Behind a
-    proxy that is left to the proxy, because the open connection leads only there. Raises HTTPError for 3xx, 4xx and 5xx, NotAllowed, TooBig, or OSError when it can't connect."""
+    """(status, headers, body). `public`: the address must be on the internet, for a link that somebody typed in. Raises
+    HTTPError for 3xx, 4xx and 5xx, NotAllowed, TooBig, or OSError when it can't connect."""
     url = written(url)
     try:
         return _fetch(method, url, headers, data, timeout, public)
@@ -224,7 +236,7 @@ def fetch(method: str, url: str, headers: dict, data: bytes | None, timeout: flo
 
 def _fetch(method, url, headers, data, timeout, public):
     req = urllib.request.Request(url, data=data, headers=headers, method=method)
-    with _opener(public and urlsplit(url).scheme not in urllib.request.getproxies()).open(req, timeout=timeout) as resp:
+    with _opener(public).open(req, timeout=timeout) as resp:
         body, end = bytearray(), time.monotonic() + max(timeout, LONGEST_ANSWER)
         while chunk := resp.read1(65536):
             body += chunk
