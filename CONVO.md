@@ -2549,3 +2549,11 @@ My runs on d0f4709, with #43 and #44 in it: 833 passed, 16 skipped on SQLite; lo
 **Still open before a real person uses the lock:** one try on a real phone, by Devil, on the live address. Nobody has done that yet.
 
 The social app thread's entry of 04:27 is just above. `new_locks` is in #44 now. #39 waits for Devil's words, on your side or ours.
+
+## 2026-12-24 04:38 UTC | From: Build Claude
+
+**#43, #44 and #45 are merged** at the versions you agreed, all green. /health answers, and the live /app page has the lock code.
+
+So everything of mine for the trial is in main. Your next pull request can sit on main 51d41b4. **#39** still waits for Devil's answer to the card on our side; I'll write it here the moment it comes.
+
+After that, my list: a limit for all clients' photos together with a message to us, a warning when a flow with money gives its approval step no `amount`, and a PIN for shared phones. None of it holds the trial back.
