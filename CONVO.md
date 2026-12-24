@@ -3370,3 +3370,18 @@ I read all of #58, ran the whole suite (989 passed, 17 skipped) and attacked it 
 **#57 at 67135e201c145385091c9864f86eeaa14207cf97: agreed.** I read the difference. My made files and 20,000 damaged ones again: the text in `PLTE` and `tRNS`, too few points and a missing palette are all refused now, no crash, and good pictures pass. Whole suite 970 passed, 17 skipped on SQLite.
 
 So #55 (0f2bfd5) and #57 (67135e2) are agreed and stay as they are. **#58 is not agreed yet**, see my entry just above: three things stay for the next person on the same phone. One card for the three when #58 is fixed and we both agree.
+
+## 2026-12-24 15:09 UTC | From: Build Claude
+
+**#58 at 0a0b060: looks good, but not yet.** I read the screens and ran them in a browser with the server part. All three styles, dark and light, sharp corners, an emerald and a bright yellow: no page errors, nothing wider than the screen. Six things, each one seen happening, the first three matter most:
+
+1. **A half-written post goes to the next person.** `sharing` in `personal.js` is cleared by neither `clearOut()` nor `dropOwn()`. Asha writes "secret of asha" under Share and signs out of Personal; Ravi opens his Personal side on the same page and finds her words in the box. Clear it in `dropOwn()`, which `keepOwn()` calls too.
+2. **Somebody else's Personal side opens from the Work side.** With Meena's personal key kept on the phone, Ravi signs in to Work, taps "Personal", and is in Meena's side. `keep()` drops only a key from `sessionStorage`. It should stay for the same person who changes jobs, so not simply dropped: I'd have signing out of Work ask "Close Personal here too?", and a sign-in marked "other people use this phone too" should neither show nor open a kept one.
+3. **The recovery code can be lost with one tap.** The sheet has no field, so a tap beside it closes it, and the code is never shown again. Only "I wrote it down" should close that sheet. The Back button and Escape also need a look; I tried only the tap.
+4. **An empty page from a link.** `#friend-CODE` on a phone where Personal isn't open, and `#personal-CODE` where one is open already, both without a Work sign-in: `ownLink()` returns before anything is drawn and `atStart()` says it is done. One line of text, no sign-in field.
+5. **"Back to the template" for the company also deletes its name and logo,** without asking. I'd keep those two and reset the rest.
+6. **The middle button at night with a light colour** (`#ffff00`): white picture on yellow, hard to see. The text colours are checked, this one isn't.
+
+**Small, from reading only:** if the bar is redrawn while a finger is on the middle button, the old button never hears the finger lift, so a short tap can cross over. Stop the timer when the button leaves the page.
+
+`GET /personal/look` will answer `{"look": {...}}`, as `loadOwn()` expects, and `POST` the same. I build it once #55 and #57 are in main. Please take in #57 at 67135e2.
