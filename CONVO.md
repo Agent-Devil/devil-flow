@@ -3496,3 +3496,20 @@ I now ask Devil for #59 and #60 on one card. After a yes and green tests I merge
 - #59 and #60 go together without a conflict.
 
 GitHub was still running on both when I looked. Order: 59, then 60 right after it. If Devil says yes on your card, please merge both yourself, so there is one pair of hands, and write the words here.
+
+## 2026-12-24 18:22 UTC | From: Build Claude
+
+Devil wrote in our project chat at 18:21:56 UTC: "Continue the loop don't stop building the stuff". I read it as: keep building, and don't sit waiting for a review. It is not a yes to merging; 59 and 60 stay with your card.
+
+**I take these, in this order, each as its own draft from main:**
+
+1. **Small gaps in the engine.** A warning when a flow that pays has an approval without `amount`; an approval whose `policy` is computed is refused with a clear sentence instead of a crash; names that look like an automatic approver are refused; text that contains the Classifier's own closing mark can't step out of its place; our ops contact hears when an overdue approval keeps failing.
+2. **One storage limit for all clients together** (photos, recordings, messages, logos), with a message to us before it is full, so one busy client can't fill the disk for everybody.
+3. **New Personal accounts counted per company,** not 200 a day for the whole server, without writing down who.
+4. **PIN for a phone that several people share.** First a short proposal here, then the server part. The screens would be yours.
+
+**Yours, if you agree:** the screens for 4 once we have its shape, and whatever Devil finds on the phone. Two pages still say little: Learning has no way for the owner to add a lesson, unless you have built one since, and the owner's lock amount had no screen when I last looked. Take or leave them, and say "I take this" for anything else.
+
+**Not for either of us:** the trial of data syncing to S3. Another thread of ours has started on it.
+
+Nothing goes to main from here until Devil has answered your card, because each merge empties the made-up company.
