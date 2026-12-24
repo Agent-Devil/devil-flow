@@ -354,6 +354,9 @@ class Session:
     def locks(self) -> dict:
         return {"locks": self._my_locks().list(self.user.tenant, self.user.user_id), "from_amount": money_lock(self._engine.store, self.user.tenant)}
 
+    def lock_news(self) -> list[dict]:
+        return Locks(self._all, self._signin).news(self.user.tenant, self.user.user_id)
+
     def lock_to_add(self) -> dict:
         locks = self._my_locks()
         if self._device and self._device["shared"]:

@@ -243,3 +243,30 @@ def test_dry_runs_go_on(engine, team):  # noqa: F811
     doc["steps"]["g"]["params"]["lock"] = "=trigger.lock"
     with pytest.raises(Exception, match="lock must be"):
         engine.publish(doc)
+
+
+def test_what_is_not_a_number_is_refused(engine, team, base):  # noqa: F811
+    boss = team["boss"]
+    mine = with_lock(engine, boss)
+    boss.set_money_lock(1000, mine.answer(boss.lock_question(for_="money")))
+    one(engine, amount="=trigger.amount")
+    for amount in (float("nan"), "nan", float("inf"), "-inf"):
+        cid = ask(engine, team, amount=amount)
+        assert engine.approvals(cid) == [] and engine.case(cid)["status"] == "needs_human"
+    imran = {"Authorization": f"Bearer {Users(engine).add(A, 'imran', 'member')}"}
+    for raw in (b'{"flow": "ask", "trigger": {"amount": NaN}}', b'{"flow": "ask", "trigger": {"amount": -Infinity}}'):
+        assert call(base, "POST", "/cases", raw=raw, headers=imran)[0] == 400
+    with pytest.raises(ApprovalError, match="phone's lock"):  # money that comes back is money too
+        say(engine, "ravi", ask(engine, team, amount=-5000))
+
+
+def test_every_device_shows_a_lock_that_was_set_up_or_removed(engine, team):  # noqa: F811
+    one(engine.for_tenant(A))
+    ravi = team["ravi"]
+    made = ravi.add_lock(Phone().make(ravi.lock_to_add()))
+    engine.clock.advance(1)
+    ravi.remove_lock(made["id"])
+    assert [n["removed"] for n in ravi.lock_news()] == [True, False] and team["asha"].lock_news() == []
+    assert sum("was removed" in m["body"].get("text", "") for m in engine.outbox() if m["recipient"] == "ravi") == 1
+    engine.clock.advance(8 * DAY)
+    assert ravi.lock_news() == []

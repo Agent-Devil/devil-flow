@@ -208,7 +208,7 @@ function card(item) { const c = el('article', null, 'card'); c.append(el('h3', d
 let locks = [];  // this person's phone locks
 function setUpLock(c) {
   const soon = locks[0], row = el('div', null, 'row'), b = el('button', "Set up this phone's lock", 'go');
-  c.append(el('p', soon ? "A yes to this needs your phone's lock. Yours counts from " + when(soon.counts_from) + '.' : "A yes to this needs your phone's lock: your fingerprint, face or PIN. A new lock counts after a day, so that nobody can make one in your name unseen.", 'soft'));
+  c.append(el('p', soon ? "A yes to this needs your phone's lock. Yours counts from " + when(soon.counts_from) + '. Until then somebody else has to say yes.' : "A yes to this needs your phone's lock: your fingerprint, face or PIN. A new lock counts after a day, so that nobody can make one in your name unseen. Until then somebody else has to say yes.", 'soft'));
   if (soon) return;
   if (!phoneLock.can()) { c.append(el('p', 'This browser can not use the lock. Try the browser of your phone.', 'soft')); return; }
   b.onclick = async () => {
