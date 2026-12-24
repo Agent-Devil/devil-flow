@@ -77,7 +77,7 @@ def _play(doc, company: Company, trigger, person_enters, report: Report, decisio
             current = eng.store.one("SELECT status FROM approvals WHERE approval_id = ?", (a["approval_id"],))
             if current["status"] == "pending":  # an earlier answer in this round may have settled it
                 eng.decide(a["approval_id"], a["approver"], decision, sign(a["approval_id"], decision),
-                           note="practice run")
+                           note="practice run", lock="practice run")
                 moved = True
         for t in eng.tasks(case_id):
             if t["status"] == "waiting" and types[t["step_id"]] == "human.task":

@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import base64
 import hashlib
+from pathlib import Path
 
 from . import asks, company_screen, design_screen, intake
 from .duties import Duties
@@ -30,7 +31,7 @@ MAX_CASES = 100  # cases looked at for each list, oldest first; `more` says how 
 
 def _approval_card(r: dict) -> dict:
     return {"message": r["request"].get("message") or "Approval", "facts": r["request"].get("facts") or {},
-            "line": r["request"].get("line"), "failed": r["request"].get("failed") or []}
+            "line": r["request"].get("line"), "failed": r["request"].get("failed") or [], "lock": r["request"].get("lock") is True}
 
 
 def _stuck(session, case: dict, level: str) -> list[dict]:
@@ -131,6 +132,7 @@ def data(session) -> dict:
     asked += [sight.card(c["case_id"]) for c in sight.cases(("completed", "cancelled"), limit=RECENT, parts=ASKER)]
     working = sight.count("running")
     return {"me": {"tenant": session.user.tenant, "user_id": session.user.user_id, "can_approve": session.can("approve")},
+            "locks": session.locks()["locks"] if session.can("approve") else [],
             "forms": intake.forms(session), "mine": mine, "others": others, "stuck": stuck, "done": done, "working": working,
             "asked": asked, "more": more,
             "company": company_screen.data(session), "designs": design_screen.data(session)}
@@ -166,6 +168,7 @@ summary{cursor:pointer;min-height:32px}
 
 SCRIPT = """
 'use strict';
+""" + (Path(__file__).parent / "web" / "lock.js").read_text(encoding="utf-8") + """
 const $ = id => document.getElementById(id);
 let key = sessionStorage.getItem('key') || '', busy = false, last = '';
 function el(tag, text, cls) { const e = document.createElement(tag); if (text != null) e.textContent = text; if (cls) e.className = cls; return e; }
@@ -202,6 +205,19 @@ function facts(f) {
 }
 function card(item) { const c = el('article', null, 'card'); c.append(el('h3', dates(item.message || item.title))); return c; }
 
+let locks = [];  // this person's phone locks
+function setUpLock(c) {
+  const soon = locks[0], row = el('div', null, 'row'), b = el('button', "Set up this phone's lock", 'go');
+  c.append(el('p', soon ? "A yes to this needs your phone's lock. Yours counts from " + when(soon.counts_from) + '.' : "A yes to this needs your phone's lock: your fingerprint, face or PIN. A new lock counts after a day, so that nobody can make one in your name unseen.", 'soft'));
+  if (soon) return;
+  if (!phoneLock.can()) { c.append(el('p', 'This browser can not use the lock. Try the browser of your phone.', 'soft')); return; }
+  b.onclick = async () => {
+    b.disabled = true; busy = true;
+    try { await call('POST', '/locks', await phoneLock.make(await call('POST', '/locks/new', {}))); busy = false; await load(true); say('Set up. It counts from tomorrow.'); }
+    catch (err) { busy = false; b.disabled = false; say(err.status ? err.message : 'The lock was not set up. Please try again.', true); }
+  };
+  row.append(b); c.append(row);
+}
 function mineCard(a) {
   const c = card(a);
   if (a.line) c.append(el('p', dates(a.line)));
@@ -211,7 +227,10 @@ function mineCard(a) {
   if (a.needed > 1) c.append(el('p', a.needed + ' approvals needed.' + (a.waiting_for.length ? ' Also asked: ' + names(a.waiting_for) + '.' : ''), 'soft'));
   c.append(el('p', 'Answer by ' + when(a.deadline), 'soft'));
   const row = el('div', null, 'row'), yes = el('button', 'Approve', 'go'), no = el('button', 'Reject', 'no');
-  row.append(yes, no); c.append(row);
+  const ready = !a.lock || locks.some(k => k.counts);
+  row.append(...(ready ? [yes, no] : [no]));
+  if (!ready) setUpLock(c);
+  c.append(row);
   const ask = decision => {
     busy = true; row.hidden = true;
     const form = el('form'), id = 'note-' + a.approval_id, label = el('label', decision === 'reject' ? 'Why are you rejecting it?' : a.failed.length ? 'A check failed. Why is it all right?' : 'Note (optional)');
@@ -226,8 +245,13 @@ function mineCard(a) {
       e.preventDefault();
       if (note.required && !note.value.trim()) { say('Write a reason first.', true); return; }
       send.disabled = back.disabled = true;
+      let lock;
+      if (a.lock && decision === 'approve') {
+        try { lock = await phoneLock.answer(await call('POST', '/locks/question', {approval_id: a.approval_id})); }
+        catch (err) { send.disabled = back.disabled = false; say(err.status ? err.message : "Nothing was sent, because your phone's lock did not open.", true); return; }
+      }
       try {
-        const r = await call('POST', '/approvals/' + a.approval_id + '/decide', {decision, note: note.value.trim() || null});
+        const r = await call('POST', '/approvals/' + a.approval_id + '/decide', {decision, note: note.value.trim() || null, lock});
         busy = false; await load(true);
         say(decision === 'reject' ? 'Rejected.' : r.pending ? 'Your approval is saved. One more person still has to approve.' : 'Approved.');
         $('status').focus();
@@ -459,6 +483,7 @@ async function load(force) {
   if (text === last && !force) return;
   last = text;
   $('who').textContent = names([d.me.user_id]) + ' at ' + d.me.tenant;
+  locks = d.locks;
   newForms(d.forms);
   fill('mine', d.mine, mineCard, d.me.can_approve ? 'Nothing to approve.' : 'Your role can look but not approve.');
   fill('others', d.others, othersCard, 'Nothing is waiting for anyone else.');
