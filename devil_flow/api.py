@@ -58,6 +58,7 @@ These need a person's token:
   GET  /devices  POST /sign-out            {device?}  this person's own devices
   POST /join-code  POST /join-code/stop    {page?}  the code for the wall
   GET  /joining                            who asks to join; POST /joining/{id}/let-in {number, role?, title?} | refuse
+  GET  /stories                            ?topic=  news from outside, their topics first; POST /stories/topics {topics} (stories.py)
 
 The screen for a client's people (screen.py):
   GET  /app                                the page, no data in it

@@ -48,6 +48,8 @@ from .security import client_file, sign
 from .sight import ASKER, Sight, person, plain
 from .signin import STAFF, SignIn, hashed, words
 from .store import check_tenant
+from .stories import Stories
+from .stories import forget_person as forget_topics
 
 _LOOK = {"look"}
 _DO = _LOOK | {"start", "finish_task"}
@@ -110,6 +112,7 @@ class Users:
             self.store.run("UPDATE away SET stand_in = NULL WHERE tenant = ? AND stand_in = ?", (tenant, user_id))
             forget_rooms(self.store, tenant, user_id)
             forget_lessons(self.store, tenant, user_id)
+            forget_topics(self.store, tenant, user_id)
             for state, column in (("not_me", "answerer"), ("withdrawn", "asker")):  # the asker picks someone else, instead of waiting
                 self.store.run(f"UPDATE questions SET state = ?, ended_at = ? WHERE tenant = ? AND {column} = ? AND state = 'open'",
                                (state, self.engine.clock.now(), tenant, user_id))
@@ -489,6 +492,12 @@ class Session:
     def days(self) -> Days:
         self._need("look")
         return Days(self._engine, self.user)
+
+    @property
+    def stories(self) -> Stories:
+        """News from outside (stories.py)."""
+        self._need("look")
+        return Stories(self._all, self.user)
 
     # signing in
     def me(self) -> dict:
