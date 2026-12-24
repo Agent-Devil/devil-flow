@@ -774,8 +774,8 @@ class Engine:
         About a private request it says only that there is something to read (answers.quiet)."""
         if case_id:
             tenant = self.case(case_id)["tenant"]
-            if self.store.one("SELECT 1 AS x FROM private_cases WHERE case_id = ?", (case_id,)):
-                from .answers import quiet
+            if body.get("kind") != "human_task" and self.store.one("SELECT 1 AS x FROM private_cases WHERE case_id = ?", (case_id,)):
+                from .answers import quiet  # a task keeps its words for the app; the Dispatcher takes them out
                 body = quiet(body)
         else:
             tenant = check_tenant(tenant or self.tenant)

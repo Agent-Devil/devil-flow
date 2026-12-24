@@ -5,7 +5,7 @@ import pytest
 
 from devil_flow import Users
 from devil_flow.api import Api
-from devil_flow.channels import approval_payload, handle_whatsapp_replies
+from devil_flow.channels import Dispatcher, approval_payload, handle_whatsapp_replies
 from devil_flow.security import sign
 from test_api import call, serve
 
@@ -150,6 +150,19 @@ def test_nothing_about_a_private_request_leaves_the_building(engine, team, clock
         assert word not in text, word
     assert heard(team["imran"]) == ["passed_on", "yes", "held_up", "cancelled"]
     assert SECRET in team["imran"].news()[0]["note"]
+
+
+def test_a_private_task_goes_out_without_its_words_and_keeps_them_in_the_app(engine, team, tmp_path, monkeypatch):
+    from devil_flow import screen
+    monkeypatch.setenv("DEVIL_FLOW_OUTBOX_FILE", str(tmp_path / "out"))
+    steps = {"t": {"type": "human.task", "params": {"assignee": "hr", "title": "Book Imran's leave", "channel": "file",
+                                                    "instructions": "=trigger.reason", "data": {"why": "=trigger.reason"}}}}
+    start(engine, team, steps, private=True)
+    assert Dispatcher(engine, printer=lambda *_: None).deliver() == {"sent": 1, "failed": 0}
+    text = (tmp_path / "out").read_text()
+    assert "private request" in text and "Imran" not in text and SECRET not in text
+    (task,) = screen.data(team["hr"])["stuck"]
+    assert task["title"] == "Book Imran's leave" and task["why"] == SECRET
 
 
 def test_the_facts_do_not_go_out_by_whatsapp(engine, team):

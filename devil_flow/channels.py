@@ -22,6 +22,7 @@ import re
 import urllib.error
 import urllib.request
 
+from .answers import quiet
 from .store import dumps, loads
 
 GRAPH = os.environ.get("DEVIL_FLOW_GRAPH_URL", "https://graph.facebook.com/v21.0")
@@ -164,6 +165,8 @@ class Dispatcher:
             if ch == "tally_bridge":
                 continue
             try:
+                if m["case_id"] and self.engine.store.one("SELECT 1 AS x FROM private_cases WHERE case_id = ?", (m["case_id"],)):
+                    m["body"] = quiet(m["body"])
                 if ch == "console":
                     self.printer(self.render_console(m))
                 elif ch == "file":

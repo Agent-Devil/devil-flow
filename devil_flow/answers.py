@@ -21,6 +21,7 @@ from .sight import ASKER, PRIVATE_TITLE, person
 from .store import loads
 
 PRIVATE_REQUEST = "A private request is waiting for you. Open the app to read it."
+PRIVATE_TASK = "A task about a private request is waiting for you. Open the app to read it."
 PRIVATE_NEWS = "There is news about a private request. Open the app to read it."
 WORDS = {
     "yes": "{by} said yes: {title}", "no": "{by} said no: {title}",
@@ -31,9 +32,9 @@ WORDS = {
 
 def quiet(body: dict) -> dict:
     """What may be sent about a private request. The buttons go too: nobody should decide on something they can't read."""
-    if body.get("kind") not in ("approval_request", "notice", "alert"):
+    text = {"approval_request": PRIVATE_REQUEST, "human_task": PRIVATE_TASK, "notice": PRIVATE_NEWS, "alert": PRIVATE_NEWS}.get(body.get("kind"))
+    if text is None:
         return body
-    text = PRIVATE_REQUEST if body["kind"] == "approval_request" else PRIVATE_NEWS
     return {"kind": body["kind"], "text": text, **{k: body[k] for k in ("approval_id", "idem_key") if k in body}}
 
 
