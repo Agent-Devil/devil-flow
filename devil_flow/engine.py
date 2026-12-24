@@ -53,6 +53,7 @@ PAUSED = ("waiting", "needs_human", "blocked")
 DONE = ("done", "skipped", "cancelled")
 MAX_LAPSES = 3
 AWAY_FOR = 4 * 3600  # how long a step waits for a system that does not answer at all, before a person is asked
+LONGEST_PAUSE = 1800  # between two tries that each may need a person afterwards
 TELL_AFTER = 600  # our ops contact hears of such a system after this long, once
 OURS = "case_id = ? AND step_id = ? AND lease_owner = ? AND attempt = ? AND status = 'running'"  # with Engine._ours()
 
@@ -590,8 +591,11 @@ class Engine:
                 last_tick = time.time()
 
     def _case_flow(self, case_id: str) -> Flow:
-        c = self.store.one("SELECT flow_tenant, flow_id, version FROM cases WHERE case_id = ?", (case_id,))
+        c = self._flow_of(case_id)
         return self._stored_flow(c["flow_tenant"], c["flow_id"], c["version"])
+
+    def _flow_of(self, case_id: str) -> dict:
+        return self.store.one("SELECT flow_tenant, flow_id, version FROM cases WHERE case_id = ?", (case_id,))
 
     def _env(self, case: dict, state: CaseState) -> dict:
         first = self.store.one("SELECT actor FROM journal WHERE case_id = ? AND n = 1", (case["case_id"],))
@@ -728,7 +732,11 @@ class Engine:
             self._breaker_success(task["connector"])  # not what we hoped for, but it is there
         if err.kind == "transient":
             if task["connector"] and not err.details.get("answered"):
-                self._breaker_failure(task["connector"], task)
+                self._breaker_failure(task["connector"], {**task, "unsure": err.unsure})
+            if err.unsure:  # trying again can't tell us more, so nobody has to wait for that
+                self._finish(task, "needs_human", "step_failed", {**data, "kind": "data", "error": f"{err.message}. It may have been done "
+                             f"all the same, and we cannot tell: check {task['connector'] or 'the other system'} and resolve this step by hand"})
+                return
             attempts, base, cap = self._retry_policy(task, st)
             tries, rounds, away_since = self._tries(task)
             again = tries + 1 < attempts
@@ -740,6 +748,8 @@ class Engine:
                     rnd.seed(f"{self._seed}:{task['case_id']}:{task['step_id']}:{task['attempt']}")
                 delay = min(cap, base * (2 ** min(rounds, 30)))
                 delay = delay / 2 + rnd.random() * delay / 2  # "equal jitter": spread retries out
+                if task.get("trial"):
+                    delay = min(delay, self.breaker_open_s)  # it can be the next one that tries, too
                 if err.details.get("retry_after_s"):  # not before the other side wants us back, and not all at that very moment
                     delay = max(delay, float(err.details["retry_after_s"]) + rnd.random() * base)
                 self._finish(task, "ready", "step_retry_scheduled", {**data, "delay_s": round(delay, 3)},
@@ -764,6 +774,11 @@ class Engine:
         if not until:
             return False
         if until <= now:
+            first = None if self._settles({**task, **self._flow_of(task["case_id"])}) else self._who_tries_first(task, system, now)
+            if first:
+                self.store.run("UPDATE tasks SET status = 'ready', available_at = ?, lease_owner = NULL, connector = ? WHERE case_id = ? AND step_id = ?",
+                               (first, system, task["case_id"], task["step_id"]))
+                return True
             if self.store.run("UPDATE breakers SET open_until = ? WHERE tenant = ? AND connector = ? AND open_until = ?",
                               (now + self.breaker_open_s, task["tenant"], system, until)):
                 task["trial"] = system  # this step is the one that tries
@@ -773,6 +788,31 @@ class Engine:
         self.store.run("UPDATE tasks SET status = 'ready', available_at = ?, lease_owner = NULL, connector = ? WHERE case_id = ? AND step_id = ?",
                        (until, system, task["case_id"], task["step_id"]))
         return True
+
+    def _settles(self, task: dict) -> bool:
+        """`task` also names the flow and its version."""
+        step = self._stored_flow(task["flow_tenant"], task["flow_id"], task["version"]).steps[task["step_id"]]
+        st = self.registry.get(step.type)
+        return st is None or st.settles(step.params)
+
+    def _who_tries_first(self, task: dict, system: str, now: float) -> float | None:
+        """This step makes a change that can't be sent twice. If it tries and gets no clear answer, a person has to look.
+        So a step that can settle that by itself goes first, when one waits for the same system. Returns when this one can
+        come back, or None if there is no such step."""
+        kinds = self.store.all("SELECT c.flow_tenant, c.flow_id, c.version, t.step_id, MIN(t.available_at) AS at FROM tasks t "
+                               "JOIN cases c ON c.case_id = t.case_id WHERE t.tenant = ? AND t.connector = ? AND t.status = 'ready' "
+                               "GROUP BY c.flow_tenant, c.flow_id, c.version, t.step_id ORDER BY at", (task["tenant"], system))
+        k = next((k for k in kinds if self._settles(k)), None)
+        if k is None:
+            return None
+        if k["at"] > now + 5:
+            return k["at"] + 1  # the system asked it to wait until then
+        self.store.run("UPDATE tasks SET available_at = 0 WHERE (case_id, step_id) IN (SELECT t.case_id, t.step_id FROM tasks t "
+                       "JOIN cases c ON c.case_id = t.case_id WHERE t.tenant = ? AND t.connector = ? AND t.status = 'ready' AND t.step_id = ? "
+                       "AND c.flow_tenant = ? AND c.flow_id = ? AND c.version = ? ORDER BY t.available_at LIMIT 1"
+                       f"{self.store.passing_over().replace('UPDATE', 'UPDATE OF t')})",
+                       (task["tenant"], system, k["step_id"], k["flow_tenant"], k["flow_id"], k["version"]))
+        return now + 1  # another worker may have it already; then that is the one that tries
 
     def _put_off(self, tenant: str, system: str, until: float, which: str, value: float) -> None:
         """Another time for the steps that wait for this system. Those that another worker has in its hands are passed
@@ -828,10 +868,15 @@ class Engine:
                                (self.tenant, system, now))
                 return
             failures, start, open_until = row["failures"] + 1, row["window_start"], row["open_until"]
+            costly = task.get("trial") and task.get("unsure")  # it cost a person's time
+            if open_until and not costly:
+                failures -= 1  # so above the threshold this counts the costly tries
             if failures == 1 or now - (open_until or start) > self.breaker_window_s:
                 failures, start, open_until = 1, now, 0  # the earlier ones were another time
             if open_until or failures >= self.breaker_threshold:
                 open_until = now + self.breaker_open_s
+                if costly:
+                    open_until = now + min(self.breaker_open_s * 2 ** min(max(failures - self.breaker_threshold, 0), 20), LONGEST_PAUSE)
             self.store.run("UPDATE breakers SET failures = ?, window_start = ?, open_until = ? WHERE tenant = ? AND connector = ?",
                            (failures, start, open_until, self.tenant, system))
             if open_until and now - start >= TELL_AFTER:
@@ -901,6 +946,8 @@ class Engine:
         except StepError as e:
             if e.details.get("not_applied"):
                 self._abandon_effect(ctx, key, name, ctx.scrub(e.message))
+            elif not resend_safe and st and not st.settles(ctx.step.params):
+                e.unsure = True
             raise
         self._commit_effect(ctx, key, name, result or {}, reconciled=False)
         return result or {}
