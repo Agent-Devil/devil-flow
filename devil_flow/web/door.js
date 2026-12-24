@@ -32,7 +32,7 @@ const doorTrouble = err => backOut(err.status ? sentence(err.message) : 'No conn
 async function useCode(code) {
   try {
     const c = await knock('/codes/look', {code});
-    if (c.for === 'join') askToJoin(code, words(c.company)); else signInAs(code, c.name, words(c.company));
+    if (c.for === 'join') askToJoin(code, words(c.company)); else signInAs(code, words(c.name), words(c.company));
   } catch (err) { doorTrouble(err); }
 }
 // The name is shown before anything happens: a link that someone else sent could belong to another person.

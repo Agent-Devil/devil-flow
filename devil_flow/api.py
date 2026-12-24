@@ -491,7 +491,9 @@ class Api:
                             return self._send(200, bridge_report(eng, tenant, m.group(1), self._json(raw)))
                         return self._send(404, {"error": "not found"})
                     if method == "POST":
-                        opened = door_route(eng, path, self._json(raw) if path.startswith(("/join", "/sign-in", "/codes/")) else {})
+                        body = self._json(raw) if path.startswith(("/join", "/sign-in", "/codes/")) else {}
+                        made_up = api.demo.door(body) if api.demo and isinstance(body, dict) and not SignIn(eng).knows(body.get("code"), body.get("token")) else None
+                        opened = door_route(made_up or eng, path, body)
                         if opened is not None:
                             return self._send(200, opened)
                     # ---------------- admin routes

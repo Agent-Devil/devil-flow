@@ -6,6 +6,7 @@ from devil_flow.api import Api
 from devil_flow.demo_login import MIN_KEY, VARIABLE, DemoLogin
 
 from test_api import call, serve
+from test_lock import HOME, Phone
 
 KEY = "a-long-made-up-demo-key-0123456789+/="
 
@@ -47,7 +48,7 @@ def test_the_key_shows_the_made_up_company_and_leaves_the_real_one_alone(site):
 
 def test_a_name_after_the_key_shows_another_person(site):
     _, base, _, _ = site
-    for who in ("marketing_head", "ravi", "asha", "ops"):
+    for who in ("marketing_head", "ravi", "asha", "ops", "kavya"):
         code, d = call(base, "GET", "/app/data", headers=bearer(f"{KEY}-{who}"))
         assert code == 200 and d["me"]["user_id"] == who
     assert call(base, "GET", "/app/data", headers=bearer(f"{KEY}-ravi"))[1]["stuck"]
@@ -60,7 +61,7 @@ def test_anything_else_is_refused_and_starts_nothing(site, wrong):
     assert demo._demo is None
 
 
-def test_nobody_in_the_demo_can_add_people_set_keys_or_publish(site):
+def test_only_the_owner_in_the_demo_can_add_people_and_nobody_sets_keys_or_publishes(site):
     engine, base, _, _ = site
     before = tables(engine)
     for who in ("", "-marketing_head", "-ravi", "-asha", "-ops"):
@@ -68,7 +69,38 @@ def test_nobody_in_the_demo_can_add_people_set_keys_or_publish(site):
                            ("/secrets", {"name": "crm_token", "value": "x"}), ("/flows", {"flow": "x", "steps": {}})):
             assert call(base, "POST", path, body, bearer(KEY + who))[0] == 403, (who, path)
         assert call(base, "GET", "/people", headers=bearer(KEY + who))[0] == 403
+    for path, body in (("/secrets", {"name": "crm_token", "value": "x"}), ("/flows", {"flow": "x", "steps": {}})):
+        assert call(base, "POST", path, body, bearer(KEY + "-kavya"))[0] == 403
     assert tables(engine) == before
+
+
+def test_joining_and_signing_in_can_be_tried_in_the_demo_and_stay_there(site):
+    engine, base, real, demo = site
+    before = tables(engine) | {t: engine.store.one(f"SELECT COUNT(*) AS n FROM {t}")["n"] for t in ("codes", "devices", "joins")}
+    owner = bearer(KEY + "-kavya")
+    # the wall code: ask, show the number, be let in
+    code = call(base, "POST", "/join-code", {}, owner)[1]["code"]
+    assert call(base, "POST", "/codes/look", {"code": code})[1]["for"] == "join"
+    asked = call(base, "POST", "/join", {"code": code, "name": "Raju", "device": "a phone"})[1]
+    assert call(base, "POST", "/join/check", {"token": asked["token"]})[1]["state"] == "waiting"
+    (waiting,) = call(base, "GET", "/joining", headers=owner)[1]["joining"]
+    assert call(base, "POST", f"/joining/{waiting['id']}/let-in", {"number": asked["number"], "role": "member"}, owner)[0] < 300
+    assert call(base, "POST", "/join/check", {"token": asked["token"]})[1]["state"] == "in"
+    assert call(base, "GET", "/me", headers=bearer(asked["token"]))[1]["name"] == "Raju"
+    # a second phone for someone who is already here
+    code = call(base, "POST", "/sign-in/codes", {"user_id": "asha"}, owner)[1]["code"]
+    token = call(base, "POST", "/sign-in", {"code": code, "device": "a phone"})[1]["token"]
+    d = call(base, "GET", "/app/data", headers=bearer(token))[1]
+    assert d["me"]["user_id"] == "asha" and "REAL WORK" not in str(d)
+    assert call(base, "POST", "/secrets", {"name": "crm_token", "value": "x"}, bearer(token))[0] == 403
+    assert tables(engine) | {t: engine.store.one(f"SELECT COUNT(*) AS n FROM {t}")["n"] for t in ("codes", "devices", "joins")} == before
+    # a real code still opens the real company, also while the demo runs
+    code = call(base, "POST", "/sign-in/codes", {}, bearer(real))[1]["code"]
+    token = call(base, "POST", "/sign-in", {"code": code, "device": "a phone"})[1]["token"]
+    assert "REAL WORK" in str(call(base, "GET", "/app/data", headers=bearer(token))[1])
+    # when the demo stops, so do its phones
+    demo.close()
+    assert call(base, "GET", "/me", headers=bearer(asked["token"]))[0] == 401
 
 
 def test_the_real_cases_cannot_be_reached_with_the_demo_key(site):
@@ -95,3 +127,23 @@ def test_a_short_key_or_the_admin_token_turns_the_demo_off(monkeypatch, capsys):
     assert DemoLogin.from_env(KEY) is None
     assert capsys.readouterr().out.count("the demo is off") == 2
     assert DemoLogin.from_env("t0ken").key == KEY
+
+
+def test_a_new_lock_counts_after_a_minute_here_and_after_a_day_in_a_real_company(site, monkeypatch):
+    monkeypatch.setenv("DEVIL_FLOW_ORIGIN", HOME)
+    _, base, real, demo = site
+    made = {}
+    for who, key in (("made up", KEY + "-kavya"), ("real", real)):
+        options = call(base, "POST", "/locks/new", {}, bearer(key))[1]
+        code, made[who] = call(base, "POST", "/locks", Phone().make(options), bearer(key))
+        assert code == 201
+        (lock,) = call(base, "GET", "/locks", headers=bearer(key))[1]["locks"]
+        assert not lock["counts"] and round(lock["counts_from"] - lock["created_at"]) == (60 if who == "made up" else 86400)
+    assert call(base, "GET", "/locks", headers=bearer(real))[1]["waits"] == 86400
+
+
+def test_no_message_leaves_the_made_up_company(site):
+    _, base, _, demo = site
+    call(base, "POST", "/sign-in/codes", {}, bearer(KEY + "-kavya"))
+    messages = demo._demo.engine.store.all("SELECT channel, recipient FROM outbox")
+    assert messages and {m["channel"] for m in messages} == {"console"}

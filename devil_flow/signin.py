@@ -132,6 +132,11 @@ class SignIn:
             raise AccessDenied("this code doesn't work any more; ask for a new one")
         return row
 
+    def knows(self, code=None, token=None) -> bool:
+        """Was this code made here, or did a phone with this token ask to join here?"""
+        return (isinstance(code, str) and self.store.one("SELECT 1 AS x FROM codes WHERE code_hash = ?", (_read_code(code),)) is not None) \
+            or (isinstance(token, str) and self.store.one("SELECT 1 AS x FROM joins WHERE token_hash = ?", (hashed(token),)) is not None)
+
     def look(self, code) -> dict:
         """What a code is for, so that the phone can say whose name it will use before anyone taps."""
         c = self._find(code)

@@ -98,6 +98,8 @@ async function openLock(body) {
   try { return await phoneLock.answer(question); } catch (err) { throw stopped('Nothing was sent, because your phone\'s lock did not open.'); }
 }
 const hasLock = () => Boolean(org && org.locks.locks.some(k => k.counts));
+// Only the made-up company waits less than a day (demo_login.py).
+const lockWait = usual => org && org.locks.waits < 3600 ? 'after a minute, because this company is made up' : usual;
 async function makeLock() {
   if (!phoneLock.can()) return say('This browser can\'t use the lock. Try the browser of your phone.');
   try {
@@ -105,7 +107,7 @@ async function makeLock() {
     await call('POST', '/locks', {...made, proof});
     await load();
     hush(false);
-    say(proof ? 'This phone\'s lock is set up.' : 'Set up. It counts from tomorrow.');
+    say(proof ? 'This phone\'s lock is set up.' : 'Set up. It counts ' + lockWait('from tomorrow') + '.');
   } catch (err) { say(err.status ? sentence(err.message) : err.told || 'The lock was not set up. Please try again.'); }
 }
 // A lock made or removed in this person's name. Each device keeps for itself what was tapped away on it: whoever is
@@ -132,18 +134,18 @@ function lockNotice(k, o) {
 }
 function lockNeeded() {
   const soon = org && org.locks.locks[0];
-  return [el('p', '', soon ? 'A yes to this needs your phone\'s lock, and yours counts from ' + dayOf(soon.counts_from) + '. Until then somebody else has to say yes.'
-    : 'A yes to this needs your phone\'s lock: your fingerprint, face or PIN. A new lock counts after a day, so that nobody can make one in your name unseen.'),
+  return [el('p', '', soon ? 'A yes to this needs your phone\'s lock, and yours counts ' + lockWait('from ' + dayOf(soon.counts_from)) + '. Until then somebody else has to say yes.'
+    : 'A yes to this needs your phone\'s lock: your fingerprint, face or PIN. A new lock counts ' + lockWait('after a day') + (org && org.locks.waits < 3600 ? '.' : ', so that nobody can make one in your name unseen.')),
   !soon && button('link', makeLock, 'Set up this phone\'s lock')];
 }
 function lockPart(o) {
   const {locks, from_amount: from} = o.locks, boss = o.me.role === 'owner';
   return el('section', '', el('h2', '', 'Your phone\'s lock'), el('p', 'mute', from ? 'A yes to ' + rupees(from) + ' or more asks for your fingerprint, face or PIN.' : 'Asks for your fingerprint, face or PIN when a yes needs it.'),
-    el('ul', 'rows', ...locks.map(k => row(words(k.name || 'a phone'), k.counts ? 'Set up' : 'Counts from ' + dayOf(k.counts_from),
+    el('ul', 'rows', ...locks.map(k => row(words(k.name || 'a phone'), k.counts ? 'Set up' : 'Counts ' + lockWait('from ' + dayOf(k.counts_from)),
       button('btn', () => askFor({title: 'Remove this lock?', about: el('p', '', 'You need another one before you can say yes to money again.'), fields: [], action: 'Remove', send: () => call('POST', '/locks/' + k.id + '/remove'), after: async () => { await load(); hush(true); say('Removed.'); }}), 'Remove')))),
     button('btn', makeLock, locks.length ? 'Set up another lock' : 'Set up this phone\'s lock'),
     boss && button('btn', hasLock() ? () => askFor({title: 'From which amount?', about: el('p', '', 'From here on every yes in your company asks for the phone\'s lock. Leave it empty to switch this off.'),
       fields: [{name: 'amount', label: 'Amount in rupees', kind: 'money', value: from}], action: 'Save',
       send: async v => call('POST', '/locks/money', {from_amount: v.amount ? amount(v.amount) : null, lock: await openLock({for: 'money'})}), done: 'Saved.'})
-      : () => say('Set up your own lock first. It counts after a day.'), 'When the company asks for it'));
+      : () => say('Set up your own lock first. It counts ' + lockWait('after a day') + '.'), 'When the company asks for it'));
 }

@@ -98,10 +98,11 @@ def _signed(der: bytes, signature: bytes, data: bytes) -> bool:
 
 
 class Locks:
-    """`engine` is the one for all clients, because the client's own database role can't change these tables."""
+    """`engine` is the one for all clients, because the client's own database role can't change these tables. `waits` is
+    how long a new lock doesn't count. Only the made-up company (demo_login.py) gives another time than a day."""
 
-    def __init__(self, engine, signin):
-        self.engine, self.store, self.signin = engine, engine.store, signin
+    def __init__(self, engine, signin, waits: int = DAY):
+        self.engine, self.store, self.signin, self.waits = engine, engine.store, signin, waits
 
     def _now(self) -> float:
         return self.engine.clock.now()
@@ -199,12 +200,12 @@ class Locks:
                 raise ValueError(f"{MANY} locks are enough; remove one first")
             if self.store.one("SELECT 1 AS x FROM locks WHERE key_id = ?", (made["id"],)):
                 raise ValueError("this lock is already set up")
-            lock, now = {"id": "lock_" + secrets.token_hex(8), "counts_from": self._now() + (0 if sure else DAY)}, self._now()
+            lock, now = {"id": "lock_" + secrets.token_hex(8), "counts_from": self._now() + (0 if sure else self.waits)}, self._now()
             self.store.run("INSERT INTO locks (lock_id, tenant, user_id, key_id, public_key, name, used, created_at, counts_from) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
                            (lock["id"], tenant, user_id, made["id"], made["key"], name, int.from_bytes(auth[33:37], "big"), now, lock["counts_from"]))
             self.signin.log(tenant, user_id, "lock_added", user_id, name)
             self.signin.tell(tenant, user_id, f"The lock of a phone or computer ({name}) was set up to say yes to money in your name. "
-                                              "If that wasn't you, open the app and remove it now" + ("." if sure else ". It doesn't count until tomorrow."))
+                                              "If that wasn't you, open the app and remove it now" + ("." if sure else ". It doesn't count until tomorrow." if self.waits >= DAY else ". It doesn't count yet."))
         return lock
 
     def remove(self, tenant: str, user_id: str, lock_id: str) -> bool:

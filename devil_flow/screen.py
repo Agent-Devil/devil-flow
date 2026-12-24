@@ -132,7 +132,7 @@ def data(session) -> dict:
     asked += [sight.card(c["case_id"]) for c in sight.cases(("completed", "cancelled"), limit=RECENT, parts=ASKER)]
     working = sight.count("running")
     return {"me": {"tenant": session.user.tenant, "user_id": session.user.user_id, "can_approve": session.can("approve")},
-            "locks": session.locks()["locks"] if session.can("approve") else [],
+            "locks": session.locks()["locks"] if session.can("approve") else [], "lock_waits": session.locks()["waits"] if session.can("approve") else None,
             "forms": intake.forms(session), "mine": mine, "others": others, "stuck": stuck, "done": done, "working": working,
             "asked": asked, "more": more,
             "company": company_screen.data(session), "designs": design_screen.data(session)}
@@ -205,15 +205,15 @@ function facts(f) {
 }
 function card(item) { const c = el('article', null, 'card'); c.append(el('h3', dates(item.message || item.title))); return c; }
 
-let locks = [];  // this person's phone locks
+let lockWaits = 86400, locks = [];  // this person's phone locks
 function setUpLock(c) {
   const soon = locks[0], row = el('div', null, 'row'), b = el('button', "Set up this phone's lock", 'go');
-  c.append(el('p', soon ? "A yes to this needs your phone's lock. Yours counts from " + when(soon.counts_from) + '. Until then somebody else has to say yes.' : "A yes to this needs your phone's lock: your fingerprint, face or PIN. A new lock counts after a day, so that nobody can make one in your name unseen. Until then somebody else has to say yes.", 'soft'));
+  c.append(el('p', soon ? "A yes to this needs your phone's lock. Yours counts from " + when(soon.counts_from) + '. Until then somebody else has to say yes.' : "A yes to this needs your phone's lock: your fingerprint, face or PIN. A new lock counts " + (lockWaits < 3600 ? 'after a minute, because this company is made up' : 'after a day, so that nobody can make one in your name unseen') + ". Until then somebody else has to say yes.", 'soft'));
   if (soon) return;
   if (!phoneLock.can()) { c.append(el('p', 'This browser can not use the lock. Try the browser of your phone.', 'soft')); return; }
   b.onclick = async () => {
     b.disabled = true; busy = true;
-    try { await call('POST', '/locks', await phoneLock.make(await call('POST', '/locks/new', {}))); busy = false; await load(true); say('Set up. It counts from tomorrow.'); }
+    try { await call('POST', '/locks', await phoneLock.make(await call('POST', '/locks/new', {}))); busy = false; await load(true); say('Set up. It counts ' + (lockWaits < 3600 ? 'after a minute.' : 'from tomorrow.')); }
     catch (err) { busy = false; b.disabled = false; say(err.status ? err.message : 'The lock was not set up. Please try again.', true); }
   };
   row.append(b); c.append(row);
@@ -483,7 +483,7 @@ async function load(force) {
   if (text === last && !force) return;
   last = text;
   $('who').textContent = names([d.me.user_id]) + ' at ' + d.me.tenant;
-  locks = d.locks;
+  locks = d.locks; lockWaits = d.lock_waits;
   newForms(d.forms);
   fill('mine', d.mine, mineCard, d.me.can_approve ? 'Nothing to approve.' : 'Your role can look but not approve.');
   fill('others', d.others, othersCard, 'Nothing is waiting for anyone else.');

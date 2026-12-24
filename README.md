@@ -279,7 +279,8 @@ python -m devil_flow serve --with-worker          # HTTP API + worker (needs DEV
 
 To try the screen on a server that has no client yet, set `DEVIL_FLOW_DEMO_KEY` (24 characters or more) and paste it on
 `/app`. It opens a made-up company with a throwaway database of its own; `<key>-ravi`, `<key>-asha`,
-`<key>-marketing_head` and `<key>-ops` show the other people ([demo_login.py](devil_flow/demo_login.py)).
+`<key>-marketing_head`, `<key>-ops` and the owner, `<key>-kavya`, show the other people ([demo_login.py](devil_flow/demo_login.py)).
+To try joining and signing in with real phones, open `/home` as the owner and make a code under Organisation.
 
 Postgres: `export DEVIL_FLOW_DB=postgresql://user:pass@host/db`. Tests run on both when
 `DEVIL_FLOW_TEST_PG` is set.
