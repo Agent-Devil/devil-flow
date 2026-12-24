@@ -62,6 +62,7 @@ def test_an_outage_is_one_line_and_only_for_who_may_see_it(engine, team):  # noq
 
 def test_who_is_late_and_what_is_yours(engine, team):  # noqa: F811
     zero(engine)
+    quiet_start(engine, team)
     cid = ask(engine, team)
     assert lines(team["boss"]) == []  # it only waits, and there is still time
     (mine,) = lines(team["ravi"])
@@ -93,6 +94,7 @@ def test_a_task_whose_day_is_over(engine, team):  # noqa: F811
 
 def test_a_lead_does_not_read_that_the_owner_is_late(engine, team):  # noqa: F811
     publish(engine, amount=0, policy={"bands": [{"up_to": None, "approvers": ["boss"]}]})
+    quiet_start(engine, team)
     ask(engine, team, who="ravi")
     engine.clock.advance(DAY / 2 + 1)
     engine.tick()
@@ -101,6 +103,7 @@ def test_a_lead_does_not_read_that_the_owner_is_late(engine, team):  # noqa: F81
 
 def test_what_someone_left_and_who_is_away_without_cover(engine, team):  # noqa: F811
     zero(engine)
+    quiet_start(engine, team)
     cid = ask(engine, team)
     team["ravi"].set_away("2026-01-06", start="2026-01-03")
     (line,) = lines(team["boss"])
@@ -141,6 +144,21 @@ def test_changes_to_private_flows_and_new_people_until_the_next_day(engine, team
     assert lines(team["ravi"]) == []
     team["boss"].know(line["who"]["id"])
     assert lines(team["boss"], "joined") == []
+
+
+def test_a_change_in_who_decides(engine, team):  # noqa: F811
+    quiet_start(engine, team)
+    engine.clock.advance(1)
+    publish(engine, timeout_hours=5)
+    assert lines(team["boss"]) == []
+    publish(engine, both=("meena",))
+    publish(engine, both=("meena",), message="Other words?")
+    assert lines(team["boss"]) == []  # a flow from the library that nobody here uses
+    ask(engine, team, who="raju", amount=60000)
+    say(engine, "boss", team["boss"].approvals(status="pending")[0]["case_id"])
+    (line,) = lines(team["boss"])
+    assert (line["kind"], line["flow"], line["decides"], line["new"], line["opened_up"]) == ("rules", "ask", True, False, False)
+    assert lines(team["ravi"]) == []
 
 
 def test_never_more_than_seven(engine, team):  # noqa: F811

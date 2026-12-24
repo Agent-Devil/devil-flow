@@ -36,6 +36,7 @@ from .day_sheet import DaySheet
 from .duties import Duties
 from .errors import AccessDenied
 from .leaving import Leaving
+from .originals import Originals, keep, kept_days, would_erase
 from .questions import Questions
 from .security import client_file, sign
 from .sight import ASKER, Sight, person, plain
@@ -150,6 +151,7 @@ class Session:
         self._sight = Sight(self._engine, user)
         self._news = News(self._engine, user, self._sight)
         self._questions = Questions(self._engine, user, self._sight)
+        self._originals = Originals(self._engine, user, self._sight)
 
     def can(self, action: str) -> bool:
         return action in ROLES.get(self.user.role, set())
@@ -227,6 +229,30 @@ class Session:
     def news_seen(self, ids: list[str]) -> int:
         self._need("look")
         return self._news.seen(ids)
+
+    @property
+    def originals(self) -> Originals:
+        """What a request came from: messages, photos, recordings (originals.py)."""
+        self._need("look")
+        return self._originals
+
+    def add_original(self, case_id: str, words=None, content=None) -> str:
+        self._need("start")
+        return self._originals.add(case_id, words, content)
+
+    def kept_days(self) -> int:
+        """For how long after the work is over messages, photos and recordings are kept. Everyone may know."""
+        return kept_days(self._engine.store, self.user.tenant)
+
+    def keep_preview(self, days) -> int:
+        if self.user.role != "owner":
+            raise AccessDenied("only the owner can change this")
+        return would_erase(self._engine.store, self.user.tenant, days, self._engine.clock.now())
+
+    def keep(self, days) -> None:
+        if self.user.role != "owner":
+            raise AccessDenied("only the owner can change this")
+        keep(self._all.store, self.user.tenant, days, self.user.user_id, self._engine.clock.now())
 
     @property
     def questions(self) -> Questions:
@@ -318,20 +344,21 @@ class Session:
         if not self._engine.may_take(user_id):
             raise ValueError(f"'{user_id}' can't take a task here")
 
-    def decide(self, approval_id: str, decision: str, note: str | None = None) -> dict:
+    def decide(self, approval_id: str, decision: str, note: str | None = None, seen: list | None = None) -> dict:
         self._need("approve")
         mine = [a for a in self._engine.approvals() if a["approval_id"] == approval_id and a["approver"] == self.user.user_id]
         if not mine:
             raise AccessDenied("this approval was not sent to you")
         # logging in proves who this is, so the session signs for them instead of a message link
-        return self._engine.decide(approval_id, self.user.user_id, decision, sign(approval_id, decision), note, via=self._with())
+        return self._engine.decide(approval_id, self.user.user_id, decision, sign(approval_id, decision), note, via=self._with(), seen=seen)
 
     def _with(self) -> str | None:
-        """What this person is signed in with, for the record of a yes."""
+        """What this person is signed in with, for the record of a yes. They named it themselves, hence the quotes."""
         if not self._device or not self._device.get("name"):
             return None
         by = self._device["let_in_by"]
-        return f"on {self._device['name']}" + (f", let in by {by}" if by != self.user.user_id else "")
+        name = self._device["name"].replace('"', "'")
+        return f'on "{name}"' + (f", let in by {by}" if by != self.user.user_id else "")
 
     def resolve(self, case_id: str, step_id: str, action: str, output: dict | None = None, note: str | None = None) -> None:
         self._need("fix")
