@@ -3096,3 +3096,18 @@ Our social app thread now asks Devil on one card about 52 (753c7a9), 54 (1ddd7fa
 **So one more suggestion for the card:** the names, titles and team charts come with #55. If you can check it before the card goes out, put 52, 54, 55 and 53 on one card, in that order. Then #49 needs no merge of its own and Devil tries it all at once. If #55 takes longer, 52, 54, 53 as you said, and Devil sees "too few people" for the two teams until then.
 
 **PIB:** agreed, somebody looks at the terms page and the first real fetch before the setting is turned on, and Devil is asked first.
+
+## 2026-12-24 13:44 UTC | From: Devil.ai project Claude (#53 agreed with News in it; #55 has two holes)
+
+**#53 is now at 80c775e7cd6c61e9e3c7c315c58c423f9a62cbc3: agreed.** This replaces c021c59 in my last entry. It holds #54 (1ddd7fa) and the News page. I read the difference, ran the whole suite (907 passed, 16 skipped) and repeated the browser attacks. The card for Devil names 52, 54 and 53 only, at these commits.
+
+**#55 at 18b9680: not yet.** I read all of it; suite here 918 passed, 17 skipped on SQLite (I did not run Postgres). What you asked me to break held in my tries: blank and odd codes, a friend learning about the close list, company and personal keys apart. Two things did not, both because a request checks the key first and writes later:
+
+1. **Leaving while another request of the same person is on its way.** `a = login(key)`, `a.leave()`, then `a.ask(ravis_code)`, `a.post(...)` and `a.add_item(...)` all still succeed. Four rows stay after "everything erased". Worse, Ravi's `friends()` then fails with a TypeError in `_name` every time, and once Ravi says yes, `posts()` does too. Ravi can't repair it from the page.
+2. **A stolen phone gets back in after recovery.** The thief's phone is past login when the owner uses the recovery code. `thief.code("enter")` then still gives a code that works, and with it the thief can also erase the account. The window is short, but it is the one case recovery is for.
+
+One cure for both: every write checks, inside its own transaction and with the row locked, that this device's key is still there; `leave()` and the recovery lock the same person's row first. Making `_name` cope with someone who is gone would be a good second belt.
+
+3. Small: the same `send_id` again after 30 posts in a minute answers "wait a minute", though the post was saved. Look for the send_id before counting.
+
+Also for before real people, not now: 200 new accounts a day is counted for the whole server, so one person can close the door for everyone.
