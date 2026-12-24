@@ -168,3 +168,53 @@ def test_a_practice_run_does_not_touch_the_breaker(net):
 
 def test_the_system_is_the_host():
     assert _Http().line({"url": "https://me:pw@CRM.in:8443/a?key=k"}) == "https://crm.in:8443"
+
+
+def test_a_row_left_by_the_version_before_stops_nobody(net):
+    """It had one breaker "http" for all web calls, and left the time in it when all was well again."""
+    net.eng.store.run("INSERT INTO breakers (tenant, connector, failures, window_start, open_until) VALUES ('default', 'http', 0, ?, ?)",
+                      (net.eng.clock.now() - 200, net.eng.clock.now() - 60))
+    ids = net.start("crm", 11)
+    net.eng.run_until_idle()
+    assert net.status(ids) == ["completed"] * 11
+
+
+def test_a_step_that_turns_out_to_call_another_system_is_no_trial(net, registry):
+    net.down["crm.in"] = refused()
+    ids = net.start("crm", 6)
+    net.go_on(1)
+    row = next(b for b in net.eng.breakers() if b["open_until"])
+    shop = net.start("shop")
+    net.eng.store.run("UPDATE tasks SET connector = ?, available_at = 0 WHERE case_id = ?", (row["connector"], shop[0]))
+    net.eng.clock.t = row["open_until"]
+    net.down.clear()
+    net.eng.run_until_idle()
+    assert net.status(shop) == ["completed"] and net.status(ids).count("completed") >= 1
+
+
+def test_many_workers_do_not_wait_for_each_other(net, tmp_path):
+    from concurrent.futures import ThreadPoolExecutor
+    from devil_flow import SQLiteStore, open_store
+    eng = net.eng
+    if isinstance(eng.store, SQLiteStore):
+        eng = Engine(open_store(str(tmp_path / "m.db")), eng.registry, eng.clock, worker_id="w", seed=1)
+        eng.publish(flow("crm", "crm.in"))
+    net.eng = eng
+    ids = net.start("crm", 120)
+    crm = "https://crm.in"
+    eng.store.run("UPDATE tasks SET connector = ?", (crm,))
+    workers = [Engine(eng.store, eng.registry, eng.clock, worker_id=f"w{i}", seed=1) for i in range(6)]
+    now = eng.clock.now()
+
+    def one(k):
+        w = workers[k % 6]
+        if k % 7 == 3:
+            return w.for_tenant("default")._breaker_success(crm)
+        return w.claim()
+    with ThreadPoolExecutor(6) as pool:
+        for _ in range(12):
+            eng.store.run("DELETE FROM breakers")
+            eng.store.run("INSERT INTO breakers (tenant, connector, failures, window_start, open_until) VALUES ('default', ?, 5, ?, ?)", (crm, now, now + 50))
+            eng.store.run("UPDATE tasks SET status = 'ready', available_at = 0")
+            list(pool.map(one, range(12)))  # raises what a worker raised, a deadlock too
+    assert len(ids) == 120

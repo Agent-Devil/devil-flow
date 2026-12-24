@@ -502,7 +502,7 @@ class Engine:
                     return None
                 task = self.store.one("SELECT * FROM tasks WHERE case_id = ? AND step_id = ?",
                                       (row["case_id"], row["step_id"]))
-                if task["connector"] and self._must_wait(task, task["connector"], now):
+                if task["connector"] and task["connector"] not in self.registry.found_later() and self._must_wait(task, task["connector"], now):
                     continue
                 flow = self._case_flow(task["case_id"])
                 lease = flow.steps[task["step_id"]].lease_s or self.lease_s
@@ -763,13 +763,19 @@ class Engine:
         if until <= now:
             if self.store.run("UPDATE breakers SET open_until = ? WHERE tenant = ? AND connector = ? AND open_until = ?",
                               (now + self.breaker_open_s, task["tenant"], system, until)):
-                return False  # this step is the one that tries
+                task["trial"] = system  # this step is the one that tries
+                return False
             until = now + self.breaker_open_s  # another worker was faster
-        self.store.run("UPDATE tasks SET available_at = ? WHERE tenant = ? AND connector = ? AND status = 'ready' AND available_at < ?",
-                       (until, task["tenant"], system, until))
+        self._put_off(task["tenant"], system, until, "available_at < ?", until)
         self.store.run("UPDATE tasks SET status = 'ready', available_at = ?, lease_owner = NULL, connector = ? WHERE case_id = ? AND step_id = ?",
                        (until, system, task["case_id"], task["step_id"]))
         return True
+
+    def _put_off(self, tenant: str, system: str, until: float, which: str, value: float) -> None:
+        """Another time for the steps that wait for this system. Those that another worker has in its hands are passed
+        over, never waited for: two workers would otherwise wait for each other."""
+        self.store.run("UPDATE tasks SET available_at = ? WHERE (case_id, step_id) IN (SELECT case_id, step_id FROM tasks "
+                       f"WHERE tenant = ? AND connector = ? AND status = 'ready' AND {which}{self.store.passing_over()})", (until, tenant, system, value))
 
     def _find_line(self, task: dict, st, step, env: dict, ctx: Ctx) -> bool:
         """Which system will this step call? For a web call only its address tells. False if the step must wait for it."""
@@ -784,7 +790,11 @@ class Engine:
         try:
             with self.store.tx():
                 self._owned(task)
-                if self._must_wait(task, system, self.clock.now()):
+                now = self.clock.now()
+                if task.pop("trial", None):  # it won't tell whether that one is back, so let the next one try
+                    self.store.run("UPDATE breakers SET open_until = ? WHERE tenant = ? AND connector = ? AND open_until > ?",
+                                   (now, task["tenant"], task["connector"], now))
+                if system and self._must_wait(task, system, now):
                     return False
                 self.store.run("UPDATE tasks SET connector = ? WHERE case_id = ? AND step_id = ?", (system, task["case_id"], task["step_id"]))
         except LeaseLost:
@@ -841,8 +851,7 @@ class Engine:
                 return
             self.store.run("UPDATE breakers SET failures = 0, open_until = 0 WHERE tenant = ? AND connector = ?", (self.tenant, system))
             if row["open_until"]:  # it is back: those who waited for it go on now
-                self.store.run("UPDATE tasks SET available_at = ? WHERE tenant = ? AND connector = ? AND status = 'ready' AND available_at = ?",
-                               (self.clock.now(), self.tenant, system, row["open_until"]))
+                self._put_off(self.tenant, system, self.clock.now(), "available_at = ?", row["open_until"])
 
     def breakers(self) -> list[dict]:
         if self.tenant:
