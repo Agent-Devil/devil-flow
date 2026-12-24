@@ -158,7 +158,7 @@ def test_every_list_the_page_asks_for_is_there(site):
 @pytest.mark.skipif(not shutil.which("node"), reason="needs node")
 def test_only_the_key_that_ended_is_forgotten():
     """An old tab must not throw away a newer sign-in, and being refused at the wall code ends no sign-in."""
-    door = (home_screen.WEB / "door.js").read_text(encoding="utf-8")
+    door = "".join((home_screen.WEB / f"{name}.js").read_text(encoding="utf-8") for name in ("door", "personal"))
     code = """
 const store = () => { const m = new Map(); return {getItem: k => m.has(k) ? m.get(k) : null, setItem: (k, v) => m.set(k, v), removeItem: k => m.delete(k)}; };
 var sessionStorage = store(), localStorage = store(), key = '', clearOut = () => {};
@@ -173,6 +173,27 @@ console.log(JSON.stringify(seen));
     out = subprocess.run(["node", "-e", code], capture_output=True, text=True, timeout=30)
     assert json.loads(out.stdout) == [[None, "new", None], [None, "new", None], ["shared", None, None], [None, None, None]], out.stderr
 
+
+@pytest.mark.skipif(not shutil.which("node"), reason="needs node")
+def test_a_personal_side_kept_on_the_phone_is_not_for_whoever_comes_for_one_shift():
+    web = {name: (home_screen.WEB / f"{name}.js").read_text(encoding="utf-8") for name in ("door", "personal", "home")}
+    leave = re.search(r"^function leave.*$", web["home"], re.M)[0]
+    code = """
+const store = () => { const m = new Map(); return {getItem: k => m.has(k) ? m.get(k) : null, setItem: (k, v) => m.set(k, v), removeItem: k => m.delete(k)}; };
+var sessionStorage = store(), localStorage = store(), key = '', ownLook = {}, clearOut = () => {}, draw = () => {}, say = () => {};
+""" + web["door"] + web["personal"] + leave + """
+const seen = [], see = () => seen.push([ownKey, localStorage.getItem('personal'), sessionStorage.getItem('personal')]);
+keep('asha'); keepOwn('A'); sharing.words = 'half written'; see();
+leave(''); see();                       // Asha keeps it open on her phone
+keep('ravi', true); see();              // Ravi, for one shift
+keepOwn('R'); see();                    // starts one of his own
+leave(''); see();
+keep('asha'); see(); dropOwn(); see();  // Asha is back, and closes it
+seen.push(sharing.words);
+console.log(JSON.stringify(seen));
+"""
+    out = subprocess.run(["node", "-e", code], capture_output=True, text=True, timeout=30)
+    assert json.loads(out.stdout or "null") == [["A", "A", None], ["A", "A", None], ["", "A", None], ["R", "A", "R"], ["A", "A", None], ["A", "A", None], ["", None, None], ""], out.stderr
 
 @pytest.mark.skipif(not shutil.which("node"), reason="needs node")
 def test_the_network_holds_only_what_the_lists_hold():
