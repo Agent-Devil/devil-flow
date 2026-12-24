@@ -204,15 +204,15 @@ def test_a_booking_chat_stays_in_order_and_is_not_sent_hours_late(engine, clock,
     engine.secrets.put(T, "whatsapp_token", "wa-token")
     via = {"phone_number_id": "77", "api_base": meta.url}
     for text in ("When suits you?", "Booked for 4 pm"):
-        engine.enqueue_message(None, "whatsapp", "+911", {"text": text, "via": via}, tenant=T)
+        engine.enqueue_message(None, "whatsapp", "+911", {"text": text, "via": via, "kind": "booking"}, tenant=T)
         clock.advance(1)
-    engine.enqueue_message(None, "whatsapp", "+912", {"text": "Hello", "via": via}, tenant=T)
+    engine.enqueue_message(None, "whatsapp", "+912", {"text": "Hello", "via": via, "kind": "booking"}, tenant=T)
     meta.answers = [(500, 131000)]
     assert send(engine) == {"sent": 1, "failed": 1}  # someone else's message does not wait
     clock.advance(31)
     send(engine)
     assert [g["text"]["body"] for g in meta.got] == ["When suits you?", "Hello", "When suits you?", "Booked for 4 pm"]
-    engine.enqueue_message(None, "whatsapp", "+911", {"text": "It's time", "via": via}, tenant=T)
+    engine.enqueue_message(None, "whatsapp", "+911", {"text": "It's time", "via": via, "kind": "booking"}, tenant=T)
     meta.answers = [(500, 131000)] * 99
     for _ in range(12):
         send(engine)
@@ -231,3 +231,30 @@ def test_messages_for_an_offline_bridge_hold_up_nobody(engine):
 def test_only_the_sender_for_all_clients(engine):
     with pytest.raises(TenantBreach):
         Deliveries(engine.for_tenant(T))
+
+
+def test_a_notice_without_a_case_is_tried_as_long_as_any_other(engine, clock, meta):
+    """Such as "a new phone was signed in as you": it is no chat, it still matters later."""
+    engine.secrets.put(T, "whatsapp_token", "wa-token")
+    engine.enqueue_message(None, "whatsapp", "+911", {"text": "A new phone was signed in as you", "kind": "notice",
+                                                      "via": {"phone_number_id": "77", "api_base": meta.url}}, tenant=T)
+    meta.answers = [(500, 131000)] * 6
+    for _ in range(9):
+        send(engine)
+        clock.advance(CHAT_FOR)
+    assert len(meta.got) == 7 and Deliveries(engine).problems(T) == []
+
+
+@pytest.mark.parametrize("handed_on", [True, False])
+def test_a_task_that_was_handed_on_goes_to_the_new_person_only(engine, clock, meta, handed_on):
+    engine.publish({"flow": "do", "case_key": "=trigger.id", "steps": {"t": {"type": "human.task", "params": {"assignee": "kiran", "title": "Call them"}}}})
+    engine.secrets.put(T, "whatsapp_token", "wa-token")
+    cid, _ = engine.start_case("do", {"id": "1"}, tenant=T, config={"people": PEOPLE, "whatsapp": {"phone_number_id": "77", "api_base": meta.url}})
+    engine.run_until_idle()
+    meta.answers = [(500, 131000)]
+    send(engine)
+    if handed_on:
+        engine.for_tenant(T)._duties().hand_on(cid, "t", "kiran", "asha")
+    clock.advance(60)
+    send(engine)
+    assert [g["to"][-2:] for g in meta.got] == ["12", "11" if handed_on else "12"]

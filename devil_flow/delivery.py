@@ -18,7 +18,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from .contacts import ops
+from .contacts import contact, ops
 from .store import loads
 
 TRIES = 10  # about four hours in all
@@ -77,7 +77,7 @@ class Deliveries:
         """Make this message ours for a while. None when another sender has it, or when there is no point any more."""
         now = self.engine.clock.now()
         with self.store.tx():
-            if m["case_id"] is None and self._earlier_waits(m):
+            if self._is_chat(m) and self._earlier_waits(m):
                 return None
             self.store.run("INSERT INTO deliveries (tenant, msg_id) VALUES (?, ?) ON CONFLICT DO NOTHING", (m["tenant"], m["msg_id"]))
             if not self.store.run("UPDATE deliveries SET tries = tries + 1, next_at = ? WHERE msg_id = ? AND next_at <= ?",
@@ -179,7 +179,7 @@ class Deliveries:
         now = self.engine.clock.now()
         n -= self.store.one("SELECT before FROM deliveries WHERE msg_id = ?", (m["msg_id"],))["before"]
         at = now + min(LONGEST_WAIT, FIRST_WAIT * 2 ** (n - 1))
-        if again and n < TRIES and (m["case_id"] or at <= m["created_at"] + CHAT_FOR):
+        if again and n < TRIES and (at <= m["created_at"] + CHAT_FOR or not self._is_chat(m)):
             self.store.run("UPDATE deliveries SET next_at = ? WHERE msg_id = ?", (at, m["msg_id"]))
             self.store.run("UPDATE outbox SET status = 'pending', error = ? WHERE msg_id = ?", (error, m["msg_id"]))
             return
@@ -189,9 +189,14 @@ class Deliveries:
             self._warn(m, error)
 
     @staticmethod
-    def _about(m: dict) -> dict:
-        body = m["body"] if isinstance(m["body"], dict) else loads(m["body"])
-        return {"msg_id": m["msg_id"], "channel": m["channel"], "to": m["recipient"], "kind": body.get("kind")}
+    def _body(m: dict) -> dict:
+        return m["body"] if isinstance(m["body"], dict) else loads(m["body"])
+
+    def _is_chat(self, m: dict) -> bool:
+        return self._body(m).get("kind") == "booking"
+
+    def _about(self, m: dict) -> dict:
+        return {"msg_id": m["msg_id"], "channel": m["channel"], "to": m["recipient"], "kind": self._body(m).get("kind")}
 
     def _warn(self, m: dict, error: str) -> None:
         """Tell the client's ops contact, unless it is they whom we can't reach."""
@@ -202,19 +207,30 @@ class Deliveries:
                 "text": f"Case {m['case_id']}: a message to {m['recipient']} by {m['channel']} did not arrive: {error}"})
 
     def _earlier_waits(self, m: dict) -> bool:
-        return self.store.one("SELECT 1 AS x FROM outbox WHERE tenant = ? AND channel = ? AND recipient = ? AND case_id IS NULL "
-                              "AND status = 'pending' AND created_at < ?", (m["tenant"], m["channel"], m["recipient"], m["created_at"])) is not None
+        return any(self._is_chat(e) for e in self.store.all(
+            "SELECT body FROM outbox WHERE tenant = ? AND channel = ? AND recipient = ? AND case_id IS NULL AND status = 'pending' "
+            "AND created_at < ?", (m["tenant"], m["channel"], m["recipient"], m["created_at"])))
 
     def _over(self, m: dict) -> bool:
-        """Has the request been answered, or the task been done, while the message was waiting?"""
-        body = m["body"] if isinstance(m["body"], dict) else loads(m["body"])
+        """Has the request been answered, or the task been done or handed to someone else, while the message was waiting?"""
+        body = self._body(m)
         if body.get("kind") == "approval_request":
             row = self.store.one("SELECT status FROM approvals WHERE approval_id = ?", (body.get("approval_id"),))
             return row is not None and row["status"] != "pending"
         if body.get("kind") == "human_task":
             row = self.store.one("SELECT status FROM tasks WHERE case_id = ? AND step_id = ?", (body.get("case_id"), body.get("step")))
-            return row is not None and row["status"] in ("done", "skipped", "cancelled")
+            return row is not None and (row["status"] in ("done", "skipped", "cancelled") or self._handed_on(m, body))
         return False
+
+    def _handed_on(self, m: dict, body: dict) -> bool:
+        """The newest "waiting" entry in the record names who has the task now."""
+        row = self.store.one("SELECT data FROM journal WHERE case_id = ? AND step_id = ? AND kind = 'step_waiting' ORDER BY n DESC LIMIT 1",
+                             (body.get("case_id"), body.get("step")))
+        holder = loads(row["data"]).get("assignee") if row else None
+        if not holder:
+            return False
+        reach = contact(self.engine.case(body["case_id"])["config"], holder) or {}
+        return reach.get("address", holder) != m["recipient"]
 
 
 def add_commands(add, make_engine) -> None:
