@@ -7,22 +7,38 @@ With DEVIL_FLOW_DEMO_KEY set, that key signs in on /app as a made-up person. Add
     <key>-ravi             sales leads to call
     <key>-asha             a post to correct
     <key>-ops              nothing of their own; sees what waits for others
+    <key>-kavya            the owner: lets people in, and can sign in a second phone as anyone here
 
 The company is demo.py's, in a database file of its own that is deleted when the server stops. The key never reaches
-the server's real database: login() returns a session on the demo's engine or nothing. None of the made-up people may
-add people, set passwords or publish flows. Without the variable there is no demo and nothing changes.
+the server's real database: login() returns a session on the demo's engine or nothing. The owner can make codes, so that
+joining and signing in can be tried with real phones: a code or a sign-in made here is looked up here, and opens only
+this company. None of the made-up people may set passwords or publish flows. All of it is gone when the server stops, so
+a phone that was signed in here then needs a new code. Without the variable there is no demo and nothing changes.
 """
 from __future__ import annotations
 
 import os
 import threading
 
-from .access import Session, User
+from .access import Session, User, Users
+from .lock import Locks
 from .security import same
+from .signin import SignIn
 
 VARIABLE = "DEVIL_FLOW_DEMO_KEY"
 MIN_KEY = 24
 FIRST = "brand_manager"
+LOCK_WAITS = 60  # a new phone lock counts after a minute here, not a day: nobody wants to wait that long to try it
+
+
+class DemoSession(Session):
+    """Whoever is in the made-up company. Even its owner sets no passwords: somebody could type a real one."""
+
+    def can(self, action: str) -> bool:
+        return action != "secrets" and super().can(action)
+
+    def _lock_book(self) -> Locks:
+        return Locks(self._all, self._signin, waits=LOCK_WAITS)
 
 
 class DemoLogin:
@@ -62,10 +78,16 @@ class DemoLogin:
     def login(self, token: str | None) -> Session | None:
         from .demo import PEOPLE, TENANT
         who = self._who(token)
-        if who is None:
-            return None
-        # like a shared phone: many people use this key, and a sign-in code made here would open nothing
-        return Session(self._start().engine, User(TENANT, who, PEOPLE[who]), {"device_id": None, "shared": 1})
+        if who is not None:
+            return DemoSession(self._start().engine, User(TENANT, who, PEOPLE[who]))
+        running = self._demo
+        found = running and Users(running.engine).login(token)  # a phone that came in with a code
+        return DemoSession(running.engine, found.user, found._device) if found else None
+
+    def door(self, body: dict):
+        """The made-up company's engine, if this code or this waiting phone belongs to it."""
+        running = self._demo
+        return running.engine if running and SignIn(running.engine).knows(body.get("code"), body.get("token")) else None
 
     def _start(self):
         from .demo import Demo

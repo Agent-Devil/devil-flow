@@ -349,13 +349,17 @@ class Session:
 
     def _my_locks(self) -> Locks:
         self._need("approve")
+        return self._lock_book()
+
+    def _lock_book(self) -> Locks:
         return Locks(self._all, self._signin)
 
     def locks(self) -> dict:
-        return {"locks": self._my_locks().list(self.user.tenant, self.user.user_id), "from_amount": money_lock(self._engine.store, self.user.tenant)}
+        book = self._my_locks()
+        return {"locks": book.list(self.user.tenant, self.user.user_id), "from_amount": money_lock(self._engine.store, self.user.tenant), "waits": book.waits}
 
     def lock_news(self) -> list[dict]:
-        return Locks(self._all, self._signin).news(self.user.tenant, self.user.user_id)
+        return self._lock_book().news(self.user.tenant, self.user.user_id)
 
     def lock_to_add(self) -> dict:
         locks = self._my_locks()
