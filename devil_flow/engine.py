@@ -1020,10 +1020,11 @@ class Engine:
 
     def tick(self) -> list[dict]:
         """Start the cases that timers owe (schedule.py), remind people (duties.py), pass on what waits for someone who
-        is away (away.py), erase what is past its time (originals.py), then handle approvals past their deadline: ask once more
+        is away (away.py), erase what is past its time (originals.py, personal.py), then handle approvals past their deadline: ask once more
         if the gate says so, else hand to a person. Returns what happened to the approvals."""
         from .away import Away
         from .originals import forget_old
+        from .personal import forget_old as forget_personal
         from .schedule import Timers
 
         self._all_clients_only("the approval clock")
@@ -1031,6 +1032,7 @@ class Engine:
         Away(self).cover_all()
         self._duties().chase()
         forget_old(self)
+        forget_personal(self.store, self.clock.now())
         happened = []
         now = self.clock.now()
         overdue = self.store.all("SELECT * FROM approvals WHERE status = 'pending' AND deadline < ?", (now,))

@@ -69,6 +69,16 @@ The screen for a client's people (screen.py):
   POST /app/connect/web|people|timer       what starts a live flow (needs our engineer's token; connect_screen.py)
   POST /app/company/{action}               the owner's pick, our team's set-up steps (needs a person's token; company_screen.py)
 
+The personal side (personal.py). It takes a key of its own, except for the first two, which take a company sign-in:
+  GET  /personal                           {open, made_up}
+  POST /personal/start                     {name, adult} -> {key, recovery}
+  POST /personal/enter                     {code} -> {key, recovery}  a code from another device, or the recovery code
+  GET  /personal/me|list|posts|friends     POST /personal/list {words, day?}, /personal/list/{id}/done|remove
+  POST /personal/posts                     {words, to: all|close, for_a_day, send_id}; /personal/posts/{id}/remove
+  POST /personal/friends/code, .../add     {page?} -> {code, link, qr}; {code} -> {name}
+  POST /personal/friends/{id}/{action}     yes | no | close | not-close | remove
+  POST /personal/devices/code|sign-out|leave
+
 Public routes, each with its own check:
   POST /codes/look                         {code} -> {for: "sign_in"|"join", company, name}  (signin.py)
   POST /sign-in                            {code, device?, shared?} -> {token}
@@ -93,7 +103,7 @@ import re
 import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-from . import audit, company_screen, connect_screen, design_screen, home_screen, insights, intake, qr, screen, social
+from . import audit, company_screen, connect_screen, design_screen, home_screen, insights, intake, personal, qr, screen, social
 from .channels import handle_whatsapp_replies, verify_meta_signature
 from .access import Session, Users
 from .discovery import booking, call_page
@@ -160,14 +170,14 @@ def _no_number(name: str):
     raise ValueError(f"{name} is not a number")
 
 
-def _code(made: dict, page) -> dict:
+def _code(made: dict, page, kind: str = "") -> dict:
     """A new code, with a QR code of the page's own address when it sends one. The code goes after the #, which
     browsers don't send, so it is in no server's log."""
     if page is None:
         return {**made, "link": None, "qr": None}
     if not isinstance(page, str) or not re.fullmatch(r"(https://|http://(localhost|127\.0\.0\.1)[:/])[A-Za-z0-9.:/_-]{1,75}", page):
         raise ValueError("page must be the address of the sign-in page, without ? or #")
-    link = f"{page}#{made['code']}"
+    link = f"{page}#{kind}{made['code']}"
     return {**made, "link": link, "qr": qr.rows(link)}
 
 
@@ -416,7 +426,7 @@ class Api:
             server_version = "DevilFlow/0.1"
 
             def log_message(self, fmt, *args):  # quieter logs, no bodies
-                print("%s %s" % (self.address_string(), re.sub(r"/interview/\S+", "/interview/***", fmt % args)))
+                print("%s %s" % (self.address_string(), re.sub(r"/(interview|personal)/\S+", r"/\1/***", fmt % args)))
 
             def _send(self, code, obj=None, ctype="application/json", raw: bytes | None = None, headers: dict | None = None):
                 data = raw if raw is not None else (json.dumps(obj, default=str, ensure_ascii=False).encode() if ctype == "application/json" else str(obj).encode())
@@ -473,6 +483,9 @@ class Api:
                     if path in home_screen.FONTS and method == "GET":
                         return home_screen.send_font(self, path)
                     # ---------------- public routes with their own checks
+                    if path == "/personal" or path.startswith("/personal/"):
+                        key = (self.headers.get("Authorization") or "").removeprefix("Bearer ").strip()
+                        return self._send(*personal.handle(eng, api.demo, method, path, key, self._json(raw), _code), headers={"Cache-Control": "no-store"})
                     if path == "/approve":
                         return self._approve_page(method, q, raw)
                     if path == "/webhooks/whatsapp":

@@ -149,6 +149,7 @@ def test_the_made_up_company_has_five_weeks_behind_it_and_news_that_says_it_is_m
         days = owner.days.show()
         everyone = days["teams"][0]
         assert sum(d > 0 for d in everyone["due"]) >= 25 and sum(everyone["due"][:-1]) == sum(everyone["done"])
+        assert [(t["name"], t["people"], t["due"] is None) for t in days["teams"]] == [("Everyone", 9, False), ("Leads", 4, False), ("Marketing", 4, False)]
         assert any(a > b for a, b in zip(everyone["due"], everyone["done"])) and sum(days["me"]["due"]) > 5
         assert not [t for t in demo.engine.store.all("SELECT t.status FROM tasks t JOIN cases c ON c.case_id = t.case_id WHERE c.flow_id = 'daily_job'") if t["status"] != "done"]
         assert all(demo.engine.verify_chain(c["case_id"])[0] for c in demo.engine.cases())

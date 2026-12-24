@@ -39,6 +39,8 @@ Every table that holds client data has a ``tenant`` column and is listed in ``CL
   refuses a result row that names another client. A careless raw query (a COUNT, or one that does not select
   the tenant column) is NOT stopped on SQLite. Use Postgres when more than one real client shares a database.
 
+People's personal side is in tables of its own (``PERSONAL_SCHEMA``) that no scoped store can reach.
+
 The plain, unscoped store sees everything. Only the worker's queue, the scheduler and Devil.ai's own
 operator tools use it.
 """
@@ -118,6 +120,61 @@ CLIENT_TABLES = {
     "users": "SELECT",  # only Users (access.py) changes people, after checking the role
     "doors": "SELECT",  # only Doors (intake.py) changes them: a door's settings decide who approves
 }
+
+# The personal side (personal.py) belongs to no client, so these have no tenant column. On Postgres the role that works
+# for a client has no right to them and no policy lets it in; the scoped store refuses them on both databases.
+PERSONAL_SCHEMA = """
+CREATE TABLE IF NOT EXISTS personal_people (
+    person_id     TEXT PRIMARY KEY,
+    name          TEXT NOT NULL,
+    recovery_hash TEXT NOT NULL,
+    made_at       DOUBLE PRECISION NOT NULL
+);
+CREATE INDEX IF NOT EXISTS personal_people_recovery ON personal_people (recovery_hash);
+CREATE TABLE IF NOT EXISTS personal_devices (
+    key_hash   TEXT PRIMARY KEY,
+    person_id  TEXT NOT NULL,
+    seen_at    DOUBLE PRECISION NOT NULL,
+    expires_at DOUBLE PRECISION NOT NULL
+);
+CREATE TABLE IF NOT EXISTS personal_codes (
+    code_hash  TEXT PRIMARY KEY,
+    person_id  TEXT NOT NULL,
+    what       TEXT NOT NULL,
+    expires_at DOUBLE PRECISION NOT NULL
+);
+CREATE TABLE IF NOT EXISTS personal_list (
+    item_id   TEXT PRIMARY KEY,
+    person_id TEXT NOT NULL,
+    words     TEXT NOT NULL,
+    day       TEXT,
+    done      INTEGER NOT NULL,
+    made_at   DOUBLE PRECISION NOT NULL
+);
+CREATE INDEX IF NOT EXISTS personal_list_of ON personal_list (person_id);
+CREATE TABLE IF NOT EXISTS personal_posts (
+    post_id   TEXT PRIMARY KEY,
+    person_id TEXT NOT NULL,
+    send_id   TEXT NOT NULL,
+    words     TEXT NOT NULL,
+    to_whom   TEXT NOT NULL,
+    until     DOUBLE PRECISION,
+    at        DOUBLE PRECISION NOT NULL,
+    UNIQUE (person_id, send_id)
+);
+CREATE INDEX IF NOT EXISTS personal_posts_of ON personal_posts (person_id, at);
+CREATE INDEX IF NOT EXISTS personal_posts_until ON personal_posts (until);
+CREATE TABLE IF NOT EXISTS personal_friends (
+    person_id   TEXT NOT NULL,
+    friend_id   TEXT NOT NULL,
+    state       TEXT NOT NULL,
+    since       DOUBLE PRECISION NOT NULL,
+    close_since DOUBLE PRECISION,
+    PRIMARY KEY (person_id, friend_id)
+);
+CREATE INDEX IF NOT EXISTS personal_friends_other ON personal_friends (friend_id);
+"""
+PERSONAL_TABLES = tuple(re.findall(r"CREATE TABLE IF NOT EXISTS (\w+)", PERSONAL_SCHEMA))
 
 _TENANT_RE = re.compile(r"[a-z0-9][a-z0-9_-]{0,62}")
 
@@ -728,7 +785,7 @@ class Store:
     def _create_tables(self, real: str) -> None:
         self._migrate()
         old = self.columns("cases") and not self.columns("case_people")
-        for stmt in SCHEMA.split(";"):
+        for stmt in (SCHEMA + PERSONAL_SCHEMA).split(";"):
             if stmt.strip() and not self._put_off(stmt):
                 self.run(stmt.replace("DOUBLE PRECISION", real))
         if old:
@@ -811,11 +868,18 @@ class ScopedStore(Store):
         with self._base._as_tenant(self.tenant), self._base.tx():
             yield self
 
+    @staticmethod
+    def _not_personal(sql: str) -> None:
+        if "personal_" in sql:
+            raise TenantBreach("nothing that works for a client may touch the personal side")
+
     def run(self, sql, params=()):
+        self._not_personal(sql)
         with self._base._as_tenant(self.tenant):
             return self._base.run(sql, params)
 
     def all(self, sql, params=()):
+        self._not_personal(sql)
         with self._base._as_tenant(self.tenant):
             rows = self._base.all(sql, params)
         for r in rows:
@@ -986,6 +1050,12 @@ class PostgresStore(Store):
             self.run(f"CREATE POLICY one_client ON {table} TO {PG_ROLE} USING ({readable}) WITH CHECK ({mine})")
             self.run(f"REVOKE ALL ON {table} FROM {PG_ROLE}")
             self.run(f"GRANT {rights} ON {table} TO {PG_ROLE}")
+        safe = {r["name"] for r in self.all("SELECT c.relname AS name FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace "
+                                            "WHERE n.nspname = current_schema() AND c.relkind = 'r' AND c.relrowsecurity")}
+        for table in PERSONAL_TABLES:
+            if table not in safe:
+                self.run(f"ALTER TABLE {table} ENABLE ROW LEVEL SECURITY")  # and no policy: no row for anyone but us
+                self.run(f"REVOKE ALL ON {table} FROM {PG_ROLE}")
 
     def _scope_changed(self):
         if getattr(self._local, "depth", 0):
