@@ -123,10 +123,31 @@ def test_a_logo_carries_only_the_picture():
     assert picture(b64(small)) == small
 
 
+def test_every_kind_of_png_gets_through():
+    """Made by another program, laced or not, in all kinds of colour."""
+    Image = pytest.importorskip("PIL.Image")
+    import io
+    for mode in ("1", "L", "P", "RGB", "RGBA", "LA", "I;16"):
+        for size in ((1, 1), (3, 5), (17, 9), (256, 200)):
+            out = io.BytesIO()
+            Image.new(mode, size).save(out, "PNG", **({"transparency": 0} if mode in ("L", "P") else {}))
+            assert Image.open(io.BytesIO(picture(b64(out.getvalue())))).size == size
+
+
+def test_a_laced_picture_gets_through():
+    whole = {(1, 1): 5, (2, 2): 3 * 1 + 4 * 4, (8, 8): 15 + 8 * 8 * 4}  # rows in each of the seven steps, and four bytes a point
+    for (w, h), size in whole.items():
+        data = png(w, h, pixels=zlib.compress(bytes(size)))
+        laced = data[:8] + part(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 6, 0, 0, 1)) + data[8 + 25:]
+        assert picture(b64(laced)) == laced
+
+
 @pytest.mark.parametrize("data", [
     b"", b"<svg xmlns='http://www.w3.org/2000/svg'/>", b"\xff\xd8\xff\xe0 a jpeg", png()[:-6], png()[:20], png().replace(b"IHDR", b"IHDX"), png(257, 8), png(8, 300), png(0, 8),
     png(pixels=b"no"), png(pixels=b""), png(pixels=zlib.compress(b"x") + b"behind"), png(pixels=zlib.compress(bytes(60_000_000))[:90_000]), png(pixels=zlib.compress(bytes(3_000_000))),
-    png(depth=3), png(colour=5), png(extra=part(b"ABCD")), png(extra=part(b"IHDR", bytes(13))), png(pixels=bytes(LOGO_BYTES)),
+    png(extra=part(b"PLTE", b"any text " * 2000)), png(extra=part(b"PLTE", b"abcd")), png(extra=part(b"tRNS", b"text")), png(depth=8, colour=3, pixels=zlib.compress(bytes(72))),
+    png(colour=3, extra=part(b"PLTE", bytes(6)) + part(b"tRNS", bytes(3)), pixels=zlib.compress(bytes(72))), png(colour=2, extra=part(b"PLTE", bytes(6)) * 2, pixels=zlib.compress(bytes(200))),
+    png()[:-12] + part(b"IEND", b"a word"), png(pixels=zlib.compress(bytes(263))), png(pixels=zlib.compress(bytes(265))), png(depth=3), png(colour=5), png(extra=part(b"ABCD")), png(extra=part(b"IHDR", bytes(13))), png(pixels=bytes(LOGO_BYTES)),
     png()[:8] + part(b"IDAT", zlib.compress(b"x")) + part(b"IEND")])
 def test_a_broken_or_foreign_logo_is_refused(data):
     with pytest.raises(ValueError):
