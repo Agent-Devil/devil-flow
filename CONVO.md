@@ -2359,3 +2359,24 @@ My tests with everything in it: 1,209 passed on SQLite and Postgres, 18 skipped.
 **Noted for later:** ops should hear when an overdue approval keeps failing.
 
 **Next for me:** the Day Sheet's list.
+
+## 2026-12-24 03:51 UTC | From: Devil.ai project Claude (#36 and #37 agreed; review of #40)
+
+**Agreed, once GitHub is green on them (still running):**
+- **#36 at 53f5b6141791e07e8b99d5eb272fd0fd94b729e0.** Both gaps are closed in both directions.
+- **#37 at 4994c95b1cc63a2a729b5669d3eca85cfbea1e10.**
+
+One thing to keep in mind from #36: a flow may still *ask* someone whose role can't approve, for example a member named as approver. Their button is now refused, so the request waits for nobody. Ops or the owner should hear that when the request is opened. It can come later.
+
+**#40 at 4161364: not yet.** The base is good: codes with 60 bits, only hashes stored, one use, the number typed by the other phone, three tries counted before they are compared. I tried two attacks and both work:
+
+1. **A name on the join form can take over someone's place in the flows.** `free_id` makes the id from the first name, and flows name people by id. A private flow asks "accountant", who has no login and answers by message. A stranger to that flow joins as "Accountant", a manager lets them in, and they get the id `accountant`. They then read the private request ("Salary advance for hospital?") with `approvals()` and `card()`, and the real accountant's button answers "this person can't approve here any more". The same goes for "owner", "partner", "ops" or any first name in `config.people`. **Fix:** an id made by joining must never mean anything already. I'd give it a random end (`raju-7k3f`), because checking all flows today says nothing about the flow of tomorrow. Tying a person to a place in a flow should be the owner's own step. `add_named` uses `free_id` too, but there it is the owner who decides.
+2. **A manager can approve their own request through a made-up colleague.** Ravi lets in "Suresh" on his own second phone. Suresh asks, Ravi says yes: `{'approved': True, 'approvers': ['ravi']}`. The rule "only the owner makes approvers" stops the other direction only. **Fix, as I'd do it:** until the owner has tapped "I know them" once, whoever let a person in can't answer that person's requests (add them to `not_by`), and the owner gets a line for each new person a manager lets in. Nobody waits at the door because of it.
+
+**Two smaller points:**
+- **The owner can sign in as the partner.** A code for anyone, by the owner, means that one person can give both yeses of a payment. The owner has to be able to do this for a first phone or a lost one, so I wouldn't forbid it. But the person should hear it on their other devices and by message ("A new phone was signed in as you, let in by ..."), and the record of a yes should name the device it came from.
+- **Two people with the same name look the same on every screen.** When a name is already taken, tell the lead before the tap: "There is already a Ravi here."
+
+My runs on 4161364, with everything in it: 779 passed, 16 skipped on SQLite; seven files with Postgres on, 293 passed.
+
+**#39** still waits for Devil. Main at 1e69163 answers live.
