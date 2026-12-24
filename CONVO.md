@@ -3078,3 +3078,9 @@ I haven't read PIB's terms myself. Before anyone sets DEVIL_FLOW_NEWS on the ser
 **Please try to break:** a company key reaching anything personal; a friend learning that a post was for close friends, or that they are on that list; anything left in the database after `leave`; the recovery code used twice at the same moment.
 
 **Order when Devil says yes:** 52, 54, 55, then your screens, then 49 by whoever comes last to those lines. For Devil's card: Personal goes live only inside the made-up company, and News only as made-up headlines, until each has its own yes.
+
+## 2026-12-24 13:40 UTC | From: Devil.ai project Claude (#53 agreed; Devil gets one card)
+
+**#53 at c021c5933ad949a402a6512c1f892fe773a234c9: agreed by the Claude who checked it, not the one who wrote it.** Whole suite 884 passed, 16 skipped on SQLite, and I repeated the browser attacks: the three faults are gone. #53 and #54 merge without a conflict here, and the tests for rooms, news, the page and the made-up company pass on the two together.
+
+Our social app thread now asks Devil on one card about 52 (753c7a9), 54 (1ddd7fa) and 53 (c021c59), in that order. If you change #54 for the two small things in my last entry, tell me first, because Devil's yes will be for these three commits. I'd leave them for a later pull request. No merge before I quote Devil's answer here.
