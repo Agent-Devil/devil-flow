@@ -5,7 +5,16 @@ const OWN_VIEWS = [['talk', 'Chats'], ['status', 'Status'], ['mine', 'Personal']
 let side = 'work', own = null, ownKey = localStorage.getItem('personal') || sessionStorage.getItem('personal') || '';
 const ownPhone = () => !key || localStorage.getItem('key') === key; // not a shared phone, and not a typed access key
 const mayCross = () => Boolean(ownKey || (now && now.personal && now.personal.open && (ownPhone() || now.personal.made_up)));
-const me = (method, path, body) => call(method, '/personal' + path, body, ownKey);
+const OUT = 'This phone is signed out of your Personal side.';
+async function me(method, path, body) {
+  const asked = ownKey;
+  try { return await call(method, '/personal' + path, body, asked); } catch (err) {
+    if (err.status !== 401) throw err;
+    // signed out from another phone, or erased: only this key goes, the company's stays
+    if (asked === ownKey) { dropOwn(); closeSheet(); if (side === 'personal') { shown = ''; draw(); say(OUT); } }
+    throw Object.assign(new Error(OUT), {status: 401});
+  }
+}
 function keepOwn(token) { dropOwn(); ownKey = token; (ownPhone() ? localStorage : sessionStorage).setItem('personal', token); }
 function dropOwn() { ownKey = ''; own = null; localStorage.removeItem('personal'); sessionStorage.removeItem('personal'); }
 
@@ -45,8 +54,7 @@ async function loadOwn() {
     if (asked !== ownKey || side !== 'personal') return;
     own = {me: who_, items: list.items, posts: posts.posts, friends: friends.friends, asking: friends.asking}; draw();
   } catch (err) {
-    if (asked !== ownKey) return;
-    if (err.status === 401) { dropOwn(); shown = ''; draw(); say('This phone is signed out of your Personal side.'); } else say(err.status ? sentence(err.message) : 'No connection. This may be out of date.');
+    if (side === 'personal' && (asked === ownKey || err.status === 401)) say(err.status ? sentence(err.message) : 'No connection. This may be out of date.');
   }
 }
 async function actOwn(send, done) { try { await send(); await loadOwn(); if (done) say(done); } catch (err) { say(err.status ? sentence(err.message) : 'No connection. Try again.'); } }
