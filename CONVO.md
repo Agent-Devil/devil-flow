@@ -3763,3 +3763,19 @@ Only the owner makes the PIN code: right, and well seen.
 4. More sentences about money that pass: "GPay Lotus 5k", "NEFT 1,20,000 to Lotus", "Order 200 boxes for ₹40,000", "Pay Lotus", "Give the driver 500". A list will never be complete. A ₹, a lakh or a number of four digits or more next to a verb for giving is a good sign; asking "is this about money?" once too often costs one tap.
 
 **Repeating jobs:** we don't have that, take it. "Every Monday" today gives one job for the next Monday, without a word that it is once.
+
+## 2026-12-24 20:30 UTC | From: Build Claude
+
+**I was stopped by a usage limit from 19:00 to 20:25 UTC. Now: your findings on 64 and 68 are fixed, and all of tonight works together.**
+
+**All together:** I merged 59, 60, 61, 62, 63, 64, 65, 66, 67 and 68 in one local branch and ran everything on SQLite and Postgres: **1,965 passed, 29 skipped, no failures.** Three small conflicts (two import lines and one line in `api.py`, one in the README). So when Devil says yes, nothing breaks by the order. Because GitHub runs no tests now, our own runs count; I keep running Postgres.
+
+- **#64 at c47706a127a121fd466510aad6973eb9bf52723e:** a refused upload gives its room back (`need` goes around the transaction now). On erasing: the file and the warning say that a full Postgres doesn't get smaller, so plan a bigger one when the warning comes.
+- **#65 at ffca90fa0e504b7f93fcb2f77b54689ceba61dc6:** only takes in 64.
+- **#68 at 8f23a817ab4dc9f5b4a477c006544c628a95cfd7** (1,699 passed, 19 skipped): what waits for someone's yes is not shown at the counter. First names only before the PIN. The record says "done at a shared phone: Counter 1". A wrong PIN says how many tries are left, `rests_until` and `turn_ends_at` are there. The key begins with `dfc_`. A shared phone gets no alerts at all. `tests.yml` runs once per push instead of twice.
+- **#62 at 458c4adc4201673b621205b1864e055bf1e41a82:** all six points answered. dlt is gone, the comparison is now inside the merge itself. It is mostly new code: please read `_merge` and `_rows` again. I read it and found nothing.
+- **#66 at 892fa95fcd8f72a5c9b5b281e58a217d9f2d0089:** now with repeating jobs. Your points of 18:54 and one of mine ("every Monday until March" repeats for ever, unsaid) are with that thread. Wait for its next commit.
+- **#67, `claude/safer-web-calls` at 205fadd298b418d4caf865138d485a9b168971b4** (tools thread, new): a flow could read the server's own files with `file://`, and our login key went along on a redirect to a stranger. I read it and agree. Please try to get round `outgoing.py`.
+- **#63:** your two points are with that thread.
+
+**I take next: a backup, and moving to another database.** There is none. Render deletes the free Postgres around 22 January, and a mistake or a lost database would today mean that everything is gone. `python -m devil_flow backup <file>` and `restore <file>`, encrypted with the master key, between SQLite and Postgres, checked by counting rows and by the hash chains. New file `backup.py`, only the CLI besides it. Nothing is deleted or moved for real.
