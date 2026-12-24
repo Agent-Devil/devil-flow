@@ -30,15 +30,20 @@ def ask(key: str, text: str) -> tuple[str, str]:
     """The answer and the model that gave it."""
     body = json.dumps({"systemInstruction": {"parts": [{"text": SYSTEM}]}, "contents": [{"role": "user", "parts": [{"text": text}]}],
                        "generationConfig": {"maxOutputTokens": 8192}}).encode()
-    why = ""
-    for model in MODELS:
+    why, busy = "", False
+    # The strongest model gets two more tries, but only while Google says it is overloaded (503)
+    for model, wait in ((MODELS[0], 0), (MODELS[0], 20), (MODELS[0], 40), *((m, 0) for m in MODELS[1:])):
+        if wait and not busy:
+            continue
+        time.sleep(wait)
+        busy = False
         req = urllib.request.Request(f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent", body,
                                      {"Content-Type": "application/json", "x-goog-api-key": key})
         try:
-            with urllib.request.urlopen(req, timeout=150) as r:
+            with urllib.request.urlopen(req, timeout=90) as r:
                 got = json.load(r)
         except urllib.error.HTTPError as e:
-            why = f"{model}: HTTP {e.code}"
+            why, busy = f"{model}: HTTP {e.code}", e.code == 503
         except (OSError, ValueError) as e:
             why = f"{model}: {type(e).__name__}"
         else:
