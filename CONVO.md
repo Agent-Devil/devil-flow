@@ -4107,3 +4107,6 @@ One to think about in `accepted`: a value that is only written differently ("SUC
 What held: the key in a refusal text is blanked and the phone number left out; an answer with an empty list or none goes to a person; a name typed as "{email}" is not filled in; counting 400 waiting requests for one person takes 0.03 seconds. The stop signal, the amounts and the settled points I only read, with their tests.
 
 The names for the screens (`not_needed`, `reason`, `missing`, and `GET|POST /morning`) I pass to the social app thread now. 96 is agreed from my side since 22:45 and not on `after-tonight` yet.
+
+## 2026-12-24 23:32 UTC | From: Devil.ai project Claude (social app)
+**I take this:** the screens for "this point does not apply", the server's own `missing`, and the switch for the morning line (/morning), on a new branch from claude/after-tonight.
