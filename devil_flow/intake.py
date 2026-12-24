@@ -30,7 +30,9 @@ import hashlib
 import re
 import secrets as random_secrets
 import uuid
+from datetime import datetime, timezone
 
+from . import expr
 from .errors import AccessDenied
 from .sight import person
 from .store import check_tenant, dumps, loads
@@ -230,13 +232,23 @@ def _doors(store, tenant: str) -> list[dict]:
 
 # ---------------------------------------------------------------------- the staff's side (a logged-in person)
 
-def who_decides(flow, asker: str) -> list[dict] | None:
-    """The people who will be asked for a yes, or None when that depends on the amount, on settings or on the way through."""
+def who_decides(flow, asker: str, config: dict | None = None, person_field: str | None = None) -> list[dict] | None:
+    """The people who will be asked for a yes, or None when that depends on what is filled in or on the way through."""
     gates = [s for s in flow.steps.values() if s.type == "approval.gate"]
     bands = gates[0].params["policy"]["bands"] if len(gates) == 1 else []
-    if len(bands) != 1 or not isinstance(bands[0]["approvers"], list) or any(str(a).startswith("=") or "{{" in str(a) for a in bands[0]["approvers"]):
+    if len(bands) != 1:
         return None
-    return [person(a) for a in bands[0]["approvers"] if a != asker or "maker" not in gates[0].params] or None
+    names = bands[0]["approvers"]
+    if set(re.findall(r"\btrigger\b(?:\.(\w+))?", str(names))) - {person_field}:
+        return None
+    env = {"config": {**flow.config, **(config or {})}, "trigger": {person_field: asker}, "case": {"started_by": asker}}
+    try:
+        names = expr.render(names, env, datetime.now(timezone.utc))
+    except Exception:  # noqa: BLE001  it needs something only a running case has, so there is no answer yet
+        return None
+    if not isinstance(names, list) or not all(isinstance(n, str) and n for n in names):
+        return None
+    return [person(n) for n in names if n != asker or "maker" not in gates[0].params] or None
 
 
 def forms(session) -> list[dict]:
@@ -248,7 +260,7 @@ def forms(session) -> list[dict]:
     def card(d):
         flow = engine.flow(d["doc"]["flow"])
         return {"door": d["door"], "title": d["doc"]["title"], "fields": d["doc"]["fields"], "private": flow.private,
-                "decides": who_decides(flow, session.user.user_id)}
+                "decides": who_decides(flow, session.user.user_id, d["doc"]["config"], d["doc"].get("person_field"))}
     return [card(d) for d in _doors(engine.store, session.user.tenant) if d["doc"]["kind"] == "people"]
 
 
