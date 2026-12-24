@@ -17,7 +17,7 @@ from __future__ import annotations
 from .contacts import contact
 from .duties import end_of_day
 from .errors import AccessDenied
-from .sight import Sight, person
+from .sight import OPEN, Sight, person
 
 DAY = 86400
 LATE, OLD, CLOSES = DAY, 7 * DAY, 14 * DAY
@@ -31,6 +31,12 @@ def _text(words) -> str:
     if len(words) > LONGEST:
         raise ValueError(f"at most {LONGEST} characters")
     return words.strip()
+
+
+def decided(engine, case_id: str) -> bool:
+    """Has anyone answered a request in this case, or is it over? Then what they went by stays, unless the owner erases it."""
+    return engine.store.one("SELECT 1 AS x FROM approvals WHERE case_id = ? AND status IN ('approved', 'rejected')", (case_id,)) is not None \
+        or engine.case(case_id)["status"] not in OPEN
 
 
 class Questions:
@@ -108,11 +114,15 @@ class Questions:
             self._end(self._mine(question_id, "asker"), "withdrawn")
 
     def erase(self, question_id: str) -> None:
-        """Take one's own words back: the question of the asker, or the answer of whoever gave it."""
+        """Take one's own words back: the question of the asker, or the answer of whoever gave it. Not once the request is
+        decided, because somebody may have said yes for this answer."""
         with self.store.tx():
             q = self.store.one("SELECT * FROM questions WHERE tenant = ? AND question_id = ?", (self.user.tenant, question_id))
             if q is None or self.user.user_id not in (q["asker"], q["answerer"]) or self.sight.level(q["case_id"]) is None:
                 raise AccessDenied("this question is not yours")
+            self.store.one(self.store.lock_case_sql(), (q["case_id"],))  # a yes that comes at this moment is before or after
+            if decided(self.engine, q["case_id"]):
+                raise AccessDenied("only the owner can erase this now")
             if q["asker"] == self.user.user_id:
                 n = self.store.run("UPDATE questions SET words = '', ended_at = COALESCE(ended_at, ?), state = CASE WHEN state = 'open' THEN 'withdrawn' "
                                    "ELSE state END WHERE question_id = ? AND words <> ''", (self.engine.clock.now(), question_id))

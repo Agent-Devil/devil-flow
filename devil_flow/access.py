@@ -36,7 +36,7 @@ from .day_sheet import DaySheet
 from .duties import Duties
 from .errors import AccessDenied
 from .leaving import Leaving
-from .originals import Originals, keep, kept_days
+from .originals import Originals, keep, kept_days, would_erase
 from .questions import Questions
 from .security import client_file, sign
 from .sight import ASKER, Sight, person, plain
@@ -244,6 +244,11 @@ class Session:
         """For how long after the work is over messages, photos and recordings are kept. Everyone may know."""
         return kept_days(self._engine.store, self.user.tenant)
 
+    def keep_preview(self, days) -> int:
+        if self.user.role != "owner":
+            raise AccessDenied("only the owner can change this")
+        return would_erase(self._engine.store, self.user.tenant, days, self._engine.clock.now())
+
     def keep(self, days) -> None:
         if self.user.role != "owner":
             raise AccessDenied("only the owner can change this")
@@ -339,13 +344,13 @@ class Session:
         if not self._engine.may_take(user_id):
             raise ValueError(f"'{user_id}' can't take a task here")
 
-    def decide(self, approval_id: str, decision: str, note: str | None = None) -> dict:
+    def decide(self, approval_id: str, decision: str, note: str | None = None, seen: list | None = None) -> dict:
         self._need("approve")
         mine = [a for a in self._engine.approvals() if a["approval_id"] == approval_id and a["approver"] == self.user.user_id]
         if not mine:
             raise AccessDenied("this approval was not sent to you")
         # logging in proves who this is, so the session signs for them instead of a message link
-        return self._engine.decide(approval_id, self.user.user_id, decision, sign(approval_id, decision), note, via=self._with())
+        return self._engine.decide(approval_id, self.user.user_id, decision, sign(approval_id, decision), note, via=self._with(), seen=seen)
 
     def _with(self) -> str | None:
         """What this person is signed in with, for the record of a yes. They named it themselves, hence the quotes."""
