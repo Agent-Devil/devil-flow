@@ -10,6 +10,7 @@ import glob
 import json
 import os
 import sys
+import threading
 import time
 
 from . import audit, backup, delivery, insights, ready, schedule
@@ -119,13 +120,10 @@ def cmd_work(args):
     disp = Dispatcher(eng)
     if args.forever:  # pragma: no cover
         _start_handover(args.db)
-        while True:
-            n = eng.run_until_idle(500)
-            eng.tick()
-            booking.tick(eng)
-            disp.deliver()
-            if not n:
-                time.sleep(args.poll)
+        worker = Worker(args.db, args.poll, name=getattr(args, "worker", None))
+        _on_stop(worker.stop)
+        worker.loop()
+        return
     n = eng.run_until_idle()
     timed = eng.tick()
     booking.tick(eng)
@@ -313,7 +311,6 @@ def cmd_rotate(args):
 
 def _start_handover(db: str):  # pragma: no cover
     """In its own thread: one call to Claude can take minutes, and other work must not wait for it."""
-    import threading
     claude = handover.claude()
     if not claude:
         return
@@ -329,34 +326,65 @@ def _start_handover(db: str):  # pragma: no cover
     threading.Thread(target=loop, daemon=True, name="handover").start()
 
 
+LAST_MINUTE = 25  # seconds for what is running when we are told to stop. Render ends the process after 30
+
+
+def _on_stop(leave):  # pragma: no cover - tests/test_soft_stop.py runs it in a process of its own
+    """Call leave() once when the host says stop (SIGTERM, at every deploy) or somebody presses Ctrl-C. A second time ends
+    the process at once. Without this Python is cut off in the middle of a step; as the first process of a container it
+    does not even notice, goes on taking steps and is then killed."""
+    import signal
+
+    def heard(*_):
+        for s in (signal.SIGTERM, signal.SIGINT):
+            signal.signal(s, lambda *_: os._exit(1))
+        print("stopping: finishing what is running", flush=True)
+        leave()
+    for s in (signal.SIGTERM, signal.SIGINT):
+        signal.signal(s, heard)
+
+
 class Worker:
     """The worker that runs inside the web service. /health asks it whether it still goes round: a step that never
     returns would otherwise stop all work while the page looks fine. The host then starts the service again."""
 
-    def __init__(self, db: str, poll: float):
-        self.db, self.poll = db, poll
+    def __init__(self, db: str, poll: float, name: str | None = "web-worker"):
+        self.db, self.poll, self.name = db, poll, name
         self.engine = None
+        self.leaving, self.gone = threading.Event(), threading.Event()
         self.began = time.monotonic()
 
     def alive(self) -> bool:
         limit = 600 + (self.engine.step_limit + self.engine.lease_s if self.engine else 0)
         return time.monotonic() - (self.engine.seen_at if self.engine else self.began) < limit
 
-    def loop(self):  # pragma: no cover
-        while True:
-            n = 0
-            try:
-                if self.engine is None:  # the database may not be up yet
-                    self.engine = Engine(open_store(self.db), worker_id="web-worker")
-                    disp = Dispatcher(self.engine)
-                n = self.engine.run_until_idle(500)
-                self.engine.tick()
-                booking.tick(self.engine)
-                disp.deliver()
-            except Exception as e:  # keep the web service up; the step's own error handling has already run
-                print(f"worker loop error: {e!r}", flush=True)
-            if not n:
-                time.sleep(self.poll)
+    def stop(self) -> None:
+        """Take no new step. `gone` is set when the last one is finished."""
+        self.leaving.set()
+
+    def loop(self):
+        try:
+            while not self.leaving.is_set():
+                self._round()
+        finally:
+            self.gone.set()
+
+    def _round(self):
+        n = 0
+        try:
+            if self.engine is None:  # the database may not be up yet
+                self.engine = Engine(open_store(self.db), worker_id=self.name)
+                self.engine.leaving = self.leaving
+            n = self.engine.run_until_idle(500)
+            if self.leaving.is_set():
+                return
+            self.engine.tick()
+            booking.tick(self.engine)
+            Dispatcher(self.engine).deliver()
+        except Exception as e:  # keep the web service up; the step's own error handling has already run
+            print(f"worker loop error: {e!r}", flush=True)
+        if not n:
+            self.leaving.wait(self.poll)
 
 
 def cmd_serve(args):  # pragma: no cover
@@ -367,7 +395,6 @@ def cmd_serve(args):  # pragma: no cover
               "use Postgres for real client data (see SECURITY.md)", flush=True)
     worker = None
     if args.with_worker:
-        import threading
         worker = Worker(args.db, args.poll)
         threading.Thread(target=worker.loop, daemon=True, name="worker").start()
         _start_handover(args.db)
@@ -378,7 +405,17 @@ def cmd_serve(args):  # pragma: no cover
         print("worker running in the same process", flush=True)
     from .demo_login import DemoLogin
     token = os.environ.get("DEVIL_FLOW_API_TOKEN")
-    Api(eng, token, insecure=args.insecure_dev, demo=DemoLogin.from_env(token), worker=worker).serve(args.host, args.port)
+    srv = Api(eng, token, insecure=args.insecure_dev, demo=DemoLogin.from_env(token), worker=worker).server(args.host, args.port)
+
+    def leave():
+        end = time.monotonic() + LAST_MINUTE
+        if worker:
+            worker.stop()
+            worker.gone.wait(LAST_MINUTE)  # callers are still answered meanwhile
+        srv.finish(end - time.monotonic())
+    # in a thread of its own: this one is the server's, and has to go on serving
+    _on_stop(lambda: threading.Thread(target=leave, name="leave").start())
+    srv.serve_forever()
 
 
 def cmd_practice(args):  # pragma: no cover
