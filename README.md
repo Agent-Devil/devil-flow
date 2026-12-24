@@ -240,12 +240,13 @@ Zoho:     {"contacts_url": "https://www.zohoapis.in/crm/v8/Leads/upsert", "auth_
            "shape": {"data": ["{fields}"], "duplicate_check_fields": ["Email"]},
            "accepted": {"field": "data.0.status", "values": ["success"], "why": "data.0.message"}}
 HubSpot:  {"contacts_url": "https://api.hubapi.com/crm/v3/objects/contacts",
-           "names": {"name": "firstname", "source": null, "note": "message"}, "shape": {"properties": "{fields}"},
+           "names": {"name": "firstname", "source": null, "note": null}, "shape": {"properties": "{fields}"},
            "accepted": {"field": "id"}}
 ```
 
 Zoho's `upsert` address updates a person it knows by email instead of adding a second one. Empty fields are not sent, so they do
-not wipe what the CRM has. These settings follow the CRMs' own pages and were tried on stand-ins, not yet on a real CRM.
+not wipe what the CRM has. For HubSpot, put the name of your own field for the
+message in `note`; `null` leaves the message out. These settings follow the CRMs' own pages and were tried on stand-ins, not yet on a real CRM.
 
 **Posts are looked at first.** `post.check` counts the letters, hashtags and @ names of a post and opens the link to its
 picture, before anybody is asked to approve it. The writer hears in plain words what the site would refuse ("The picture is
