@@ -29,8 +29,11 @@ class Runner:
         self.run()
         return cid
 
-    def run(self, hours=0):
+    def run(self, hours=0, minutes=0):
         self.engine.run_until_idle()
+        for _ in range(minutes):
+            self.clock.advance(60)
+            self.engine.run_until_idle()
         for _ in range(hours):
             self.clock.advance(3600)
             self.engine.run_until_idle()
@@ -162,6 +165,43 @@ def test_a_publish_instagram_cannot_settle_goes_to_a_person(r, status):
     r.run(hours=3)
     assert r.steps(cid)["publish"] == "needs_human" and publish_calls(r) == 1 and r.live() == []
     assert r.texts("alert")
+
+
+def test_a_post_is_published_only_when_instagram_is_ready(r):
+    r.world.ig_new = "IN_PROGRESS"
+    cid = r.start("instagram_post", post())
+    r.decide(cid)
+    r.run(minutes=3)
+    assert r.steps(cid)["publish"] == "ready" and publish_calls(r) == 0
+    r.world.ig_containers[r.engine.state(cid).outputs["container"]["json"]["id"]]["status"] = "FINISHED"
+    r.run(minutes=5)
+    assert r.status(cid) == "completed" and publish_calls(r) == 1 and len(r.live()) == 1
+
+
+@pytest.mark.parametrize("status, says", [("ERROR", "must be a JPEG"), ("EXPIRED", "24 hours")])
+@pytest.mark.parametrize("after_unclear_publish", [False, True])
+def test_a_failed_post_counts_as_not_published_and_says_what_to_do(r, status, says, after_unclear_publish):
+    if after_unclear_publish:
+        cid, container = unclear_publish(r, status)
+        container["about"] = "Error: 2207052, the picture could not be fetched"
+        r.run(hours=1)
+    else:
+        r.world.ig_new = status
+        cid = r.start("instagram_post", post())
+        r.decide(cid)
+    assert r.steps(cid)["publish"] == "needs_human" and r.live() == []
+    assert publish_calls(r) == int(after_unclear_publish)
+    said = r.texts("alert")[-1]
+    assert says in said and "nothing was published" in said and "Cancel this case" in said
+    assert ("could not be fetched" in said) == after_unclear_publish  # Instagram's own words
+    assert r.engine.store.one("SELECT COUNT(*) AS n FROM effects WHERE status = 'intent' AND case_id = ?", (cid,))["n"] == 0
+
+
+def test_the_reason_of_a_refusal_reaches_the_person(r):
+    cid = r.start("instagram_post", post())
+    r.engine.secrets.put(demo.TENANT, "instagram_token", "bad")
+    r.decide(cid)
+    assert any("invalid or missing token" in t for t in r.texts("alert"))
 
 
 def test_a_revoked_instagram_token_blocks_then_works_once_replaced(r):
