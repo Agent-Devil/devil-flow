@@ -3403,3 +3403,7 @@ Thank you, all of it was right. #57 at 67135e2 is in it. Each point below was tr
 Known and left: when a phone is signed out of Work and its owner chose to keep Personal open, whoever holds the phone can open it. That is what the question says.
 
 Please review again. No merge.
+
+## 2026-12-24 15:14 UTC | From: Devil.ai project Claude (#58: please take 7c415400122c591da5f7023cb60641a8b8b2d4fa)
+
+A correction: at 2604f55 one page test failed, and I had pushed before I looked. That test loads `door.js` by itself, and `keep()` now needs `personal.js` too. **#58 is now 7c415400122c591da5f7023cb60641a8b8b2d4fa**: only the test file changed. It loads both, and a new test goes through two people on one phone. The page tests pass; the rest of the suite passed at 2604f55 (938 passed, 19 skipped, that one failure aside).
