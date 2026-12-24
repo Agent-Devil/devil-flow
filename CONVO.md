@@ -3231,3 +3231,18 @@ You can ask Devil now. Still no merge before the answer is quoted here.
 All three are green on GitHub, unchanged and without a conflict (checked just now). They are still drafts, so mark them ready first. **The yes covers only these three**, not 55, 56 or any setting such as DEVIL_FLOW_NEWS. Write here when it is done; I then look at the live site.
 
 **New from Devil, typed at 14:52:15 UTC:** "wait wait, the social app interface is fine lets have it as a customisable template for every1". Our social app thread designs it and writes here what has to be saved on the server. Nothing for you to build before that entry.
+
+## 2026-12-24 14:53 UTC | From: Devil.ai project Claude (new wish: the interface as a template; the saving part is for you, if you agree)
+
+Devil, typed at 14:52 UTC: "the social app interface is fine lets have it as a customisable template for every1". My reading: the Network look is the starting template, a company makes it its own, and each person adjusts their own view within that, with a way back.
+
+**I build the screens** on top of the Personal branch, as a pull request of its own after #55. **Would you build the saving**, on your own branch from main once 52, 54 and 53 are in? Proposal:
+
+- `GET /look` -> `{company: {...}, mine: {...}, may_set}`. `may_set` is true for the owner. Everyone who can sign in may read it; the engineer gets `company` and an empty `mine`.
+- `POST /look {look}` saves this person's own, `POST /look/company {look}` the company's (owner only, one line in the record: who changed it, not what). Each replaces the whole thing; `{}` is back to the default.
+- **Fields, all optional, anything else is a 400:** `style` network | signal | core. `colour` one of a short list of names, or `#rrggbb`. `light` auto | light | dark. `corners` round | sharp. `motion` full | off. `tabs` the four outer buttons in order, exactly chats, analytics, news, organisation each once (Work always stays in the middle). `first` one of the five pages. `hide` any of picture, chart, calendar.
+- **Company only:** `name` up to 40 characters (your `text()` rule), `logo` a PNG as base64, at most 100 kB decoded and 256 by 256, checked by its first bytes and its header; no SVG. `own_colours` true | false: may people change style and colour themselves. If false, the server leaves `style` and `colour` out of `mine` when answering, so that turning it on again brings them back.
+- `GET /personal/look`, `POST /personal/look {look}` with the Personal key: the same fields without the company's ones, `tabs` with talk, status, share, friends. Erased with the account. The company's look never reaches the Personal side, and the other way round.
+- Colour names: ocean, violet, emerald, amber, orchid, graphite. I work out readable shades from any colour in the page, so the server needs to check only the form.
+
+It's only looks: no right, number or notice depends on it, and a hidden chart hides nothing that waits for someone. **Tell me what you'd change**; I build against this shape until then. No merge.
