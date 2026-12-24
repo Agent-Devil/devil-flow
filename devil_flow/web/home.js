@@ -41,7 +41,7 @@ const niceDates = t => String(t).replace(/\b\d{4}-\d\d-\d\d\b/g, d => {
 });
 function since(seconds) {
   const then = new Date(seconds * 1000), day = d => new Date(d).setHours(0, 0, 0, 0), days = Math.round((day(new Date()) - day(then)) / 864e5);
-  if (days <= 0) return 'since ' + then.toLocaleTimeString('en-IN', {hour: 'numeric', minute: '2-digit'});
+  if (days <= 0) return 'since ' + then.toLocaleTimeString('en-IN', {hour: 'numeric', minute: '2-digit'}).replace(/\s/g, '\u00a0');
   if (days === 1) return 'since yesterday';
   return 'since ' + then.toLocaleDateString('en-IN', days < 7 ? {weekday: 'long'} : {day: 'numeric', month: 'long'});
 }
@@ -247,16 +247,43 @@ function askedLine(a) {
   const mark = no ? 'No' : yes ? 'Yes' : {working: 'On its way', waiting: 'Waiting', finished: 'Done', stuck: 'Held up', cancelled: 'Stopped'}[a.state] || words(a.state);
   const more = answered ? who(answered.by) + (answered.note ? ': ' + answered.note : '') : a.state === 'waiting' && (a.with || []).length ? 'With ' + people(a.with) + (a.since ? ' ' + since(a.since) : '')
     : a.state === 'stuck' ? 'The owner can see it.' : '';
-  return el('li', '', el('div', 'mark' + (yes || a.state === 'finished' && !no ? ' yes' : no ? '' : ' wait'), mark), el('div', '', el('b', '', titleOf(a)), more && el('span', '', more)));
+  return stub(mark, yes || a.state === 'finished' && !no ? ' yes' : no ? '' : ' wait', titleOf(a), more);
+}
+function stub(mark, look, title, more) {
+  return el('li', '', el('div', 'mark' + look, mark), el('div', '', el('b', '', title), more && el('span', '', more)));
+}
+
+// ---------------------------------------------------------------- what came back
+
+const ENDINGS = {yes: ['Yes', ' yes'], no: ['No', ''], done: ['Done', ' yes'], cancelled: ['Stopped', ''], held_up: ['Held up', ' wait'],
+  passed_on: ['Still waiting', ' wait'], no_answer: ['No answer', ' wait']};
+function newsLine(n) {
+  const [mark, look] = ENDINGS[n.what] || [words(n.what), ' wait'], by = who(n.by);
+  const more = {passed_on: 'Nobody answered in time, so someone else was asked.', no_answer: 'Nobody answered in time.', held_up: 'The owner can see it.'}[n.what]
+    || (by && n.note ? by + ': ' + n.note : by || n.note);
+  return stub(mark, look, titleOf(n), more);
+}
+// Only the newest word about each request, and it stays here until the person says they have read it.
+const latest = news => news.filter((n, i) => news.findIndex(x => x.case_id === n.case_id) === i);
+const AT_ONCE = 5;
+function cameBack(news) {
+  const lines = latest(news), shown = lines.slice(0, AT_ONCE), more = lines.length - shown.length, cases = new Set(shown.map(n => n.case_id));
+  const read = button('btn', async () => {
+    read.disabled = true;
+    try { await call('POST', '/news/seen', {ids: news.filter(n => cases.has(n.case_id)).map(n => n.id)}); await load(); } catch (err) { read.disabled = false; say(err.message); }
+  }, 'Got it');
+  return el('section', 'back', el('h2', '', 'What came back'), el('ul', 'stubs', ...shown.map(newsLine)), more > 0 && el('p', 'after', more + ' more after these'), read);
 }
 
 // ---------------------------------------------------------------- the page
 
 function workView(d) {
+  const news = d.news || [], told = new Set(latest(news).slice(0, AT_ONCE).map(n => n.case_id)), asked = (d.asked || []).filter(a => !told.has(a.case_id));
   const out = [nextSlip(d)], older = (d.more && d.more.asked) || 0, all = el('a', '', 'Open the full list');
   all.href = '/app';
+  if (news.length) out.push(cameBack(news));
   if (d.forms.length) out.push(el('section', 'asks', el('h2', '', 'Ask for something'), ...d.forms.map(askButton)));
-  if (d.asked && d.asked.length) out.push(el('section', '', el('h2', '', 'What you asked for'), el('ul', 'stubs', ...d.asked.map(askedLine)), older > 0 && el('p', 'after', older + ' older ones are in the full list.')));
+  if (asked.length) out.push(el('section', '', el('h2', '', 'What you asked for'), el('ul', 'stubs', ...asked.map(askedLine)), older > 0 && el('p', 'after', older + ' older ones are in the full list.')));
   out.push(el('p', 'all', all));
   return out;
 }
@@ -290,7 +317,8 @@ async function load() {
   if (!key) return draw();
   const asked = key;
   try {
-    const d = await call('GET', '/app/data');
+    const [d, back] = await Promise.all([call('GET', '/app/data'), call('GET', '/news?unseen=1').catch(() => ({news: []}))]);
+    d.news = back.news;
     if (asked !== key) return;
     now = d; sessionStorage.setItem('key', key); draw();
   } catch (err) {
