@@ -30,6 +30,8 @@ PAGE = 50
 SERVERS, ROLES, ROOMS = 10, 50, 100  # the last two for one server
 FAST = 30  # messages from one person in a minute
 EVERYONE = "Everyone"
+_TURNS = set("\u202a\u202b\u202c\u202d\u202e\u2066\u2067\u2068\u2069")  # these could show a text backwards
+_BLANK = set("\u115f\u1160\u2800\u3164\uffa0")  # letters by their kind, but nothing to see
 
 
 def text(value, most: int = LONGEST) -> str:
@@ -38,8 +40,10 @@ def text(value, most: int = LONGEST) -> str:
     value = value.strip()
     if len(value) > most:
         raise ValueError(f"at most {most} characters")
-    if any(c not in "\n\t" and unicodedata.category(c) in ("Cc", "Cs") for c in value):
+    if any(c in _TURNS or (c not in "\n\t" and unicodedata.category(c) in ("Cc", "Cs")) for c in value):
         raise ValueError("this has characters that can't be shown")
+    if all(c in _BLANK or unicodedata.category(c)[0] in "CZM" for c in value):
+        raise ValueError("write something first")
     return value
 
 

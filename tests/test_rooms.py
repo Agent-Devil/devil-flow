@@ -8,7 +8,7 @@ import pytest
 from devil_flow import AccessDenied, Users
 from devil_flow.access import Session, User
 from devil_flow.api import Api
-from devil_flow.days import DAYS
+from devil_flow.days import DAYS, gives_away
 from devil_flow.rooms import FAST, PAGE
 from devil_flow.store import CLIENT_TABLES
 from test_api import call, serve
@@ -203,7 +203,13 @@ def test_sent_twice_arrives_once_and_nobody_floods(team, place, clock):
     say(team["ravi"], place["back"])
 
 
-@pytest.mark.parametrize("words", [None, "", "  \n", 5, "x" * 2001, "a\x00b", "\ud800", ["x"]])
+def test_every_script_and_emoji_can_be_sent(team, place):
+    for words in ("नमस्ते", "క్\u200cష", "👨\u200d👩\u200d👧", "👍", "?", "a\nb"):
+        say(team["ravi"], place["open"], words)
+    assert len(reads(team["hr"], place["open"])) == 6
+
+
+@pytest.mark.parametrize("words", ["\u200b", "\u200d \ufe0f", "\u3164", "a\u202efdp.exe", None, "", "  \n", 5, "x" * 2001, "a\x00b", "\ud800", ["x"]])
 def test_bad_words_are_refused(team, place, words):
     with pytest.raises(ValueError):
         say(team["ravi"], place["open"], words)
@@ -256,6 +262,8 @@ def test_another_company_sees_none_of_it(engine, team, place):
 def test_lessons_are_seen_by_those_they_were_given_to(team, place):
     lid = team["ravi"].lessons.add("Packing glass", "video", link="https://videos.example.com/1")["id"]
     assert [bool(team[w].lessons.list()["items"]) for w in ("ravi", "boss", "imran", "hr")] == [True, True, False, False]
+    assert [(t["name"], t["server"]) for t in team["ravi"].lessons.list()["teams"]] == [("Everyone", "Kaveri"), ("Shop", "Kaveri")]
+    assert team["imran"].lessons.list()["teams"] == []
     team["ravi"].lessons.give(lid, role=place["shop"])
     team["boss"].lessons.give(lid, user_id="hr")
     assert [team[w].lessons.list()["items"][0]["given_to_me"] for w in ("imran", "hr", "ravi", "boss")] == [True, True, True, False]
@@ -331,6 +339,28 @@ def test_a_team_never_gives_away_one_persons_numbers(team, place):
         s.set_person(place["shop"], who, True)
     assert [t["due"] is None for t in team["boss"].days.show()["teams"]] == [False, True]
     assert [t["name"] for t in team["vik"].days.show()["teams"]] == ["Everyone"]
+
+
+def test_what_adding_and_subtracting_teams_would_tell():
+    a, b, everyone = set("abcd"), set("efgh"), set("abcdefghi")
+    assert not gives_away([everyone, a], "a") and gives_away([everyone, a, b], "a")  # all minus both is i
+    assert not gives_away([everyone, a, b], "i")  # my own numbers I know anyway
+    assert gives_away([set("abcdefgh"), set("cdefgh")], "x") and not gives_away([set("abcdefgh"), set("defgh")], "x")
+    assert gives_away([set("abcd"), set("cdef"), set("abefg")], "x") is False
+    # half of (ab.. + bc.. + ca.. - all) finds one person, though no two teams do
+    x, y, z = set("pqr"), set("stu"), set("vwo")
+    assert not gives_away([x | y | {"1"}, y | z | {"1"}, z | x | {"1"}], "me")
+    assert gives_away([x | y | {"1"}, y | z | {"1"}, z | x | {"1"}, x | y | z], "me")
+
+
+def test_two_teams_and_everyone_do_not_give_away_the_one_left_out(engine, team, place):
+    users, s = Users(engine), team["boss"].servers
+    for who in ("p1", "p2", "p3"):
+        users.add(A, who, "member")
+    second = s.add_role(place["server"], "Second")["id"]
+    for who, role in (("raju", "shop"), ("vik", "shop"), ("p1", None), ("p2", None), ("p3", None), ("boss", None)):
+        s.set_person(place["shop"] if role else second, who, True)
+    assert sorted((t["people"], t["due"] is None) for t in team["boss"].days.show()["teams"]) == [(4, False), (4, True), (9, False)]
 
 
 # ------------------------------------------------------------------ over HTTP
