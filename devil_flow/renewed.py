@@ -14,11 +14,10 @@ secret by its name as always and gets the key of the moment. That key is kept, e
 * a key that is refused although it should still be good is thrown away once, and fetched again.
 * a new refresh token replaces the old one.
 
-Other keys are renewed with the key itself, and only while it is still good. An Instagram login lasts 60 days; after that a
-person has to log in again. `key_in` says which part of `send` is the key, and the question goes out as a GET, as Meta wants:
+Other keys are renewed with the key itself, and only while it is still good; after that a person
+has to log in again. `key_in` says which part of `send` is the key, and the question goes out as a GET (README, "Keys"):
 
-    {"renew_at": "https://graph.instagram.com/refresh_access_token", "key_in": "access_token",
-     "send": {"grant_type": "ig_refresh_token", "access_token": "..."}}
+    {"renew_at": "https://...", "key_in": "access_token", "send": {"grant_type": "...", "access_token": "..."}}
 
 The clock (Engine.tick) renews such a key halfway through its life, also when no case uses it. No step waits for that. When it
 fails for two days, ops hears it, and then once a week: there are weeks left to do something.
