@@ -350,3 +350,20 @@ def test_over_http_also_in_the_made_up_company(engine, team, monkeypatch):
     finally:
         srv.shutdown()
         demo.close()
+
+
+def test_points_and_a_photo_at_the_shared_phone(engine, team, here, till):
+    from test_points import PNG
+    engine.publish({"flow": "round", "steps": {"walk": {"type": "human.task", "params": {
+        "assignee": "raju", "title": "Walk round", "points": ["The back door is shut"], "photo": True}}}})
+    cid, _ = team["imran"].start_case("round", {})
+    engine.run_until_idle()
+    raju = turn(here, till, "raju")
+    assert get(raju, "/app/data")["stuck"][0]["proof"]["photo"] is True
+    with pytest.raises(ValueError, match="tick"):
+        post(raju, f"/cases/{cid}/steps/walk/finish")
+    post(raju, f"/cases/{cid}/steps/walk/tick", {"n": 1, "done": True})
+    post(raju, f"/cases/{cid}/originals", {"content": PNG})
+    post(raju, f"/cases/{cid}/steps/walk/finish")
+    at_place = [e["step_id"] for e in engine.for_tenant(A).journal(cid) if e["kind"] == "at_place"]
+    assert at_place == ["walk", None, "walk"] and engine.for_tenant(A).case(cid)["status"] == "completed"

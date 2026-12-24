@@ -1327,12 +1327,18 @@ class Engine:
         return next((e["data"].get("assignee") for e in reversed(self.journal(case_id))
                      if e["step_id"] == step_id and e["kind"] == "step_waiting"), None)
 
-    def complete_human(self, case_id: str, step_id: str, output: dict, actor: str) -> None:
-        """Finish a waiting human.task step with the data the person entered."""
+    def complete_human(self, case_id: str, step_id: str, output: dict, actor: str, practice: bool = False) -> None:
+        """Finish a waiting human.task step with the data the person entered. Not while points or a photo are missing
+        (points.py), except in a practice run, where nobody is there to tick or to take one."""
+        from .points import need
         self._own_case(case_id)
         if self._case_flow(case_id).steps[step_id].type != "human.task":
             raise ValueError(f"step '{step_id}' is not a task for a person")
         with self.store.tx():
+            self.store.one(self.store.lock_case_sql(), (case_id,))  # a point that is unticked at this moment is before or after
+            task = self.store.one("SELECT status FROM tasks WHERE case_id = ? AND step_id = ?", (case_id, step_id))
+            if not practice and task and task["status"] == "waiting":
+                need(self, case_id, step_id, actor)
             self._resume(case_id, step_id, output, actor)
 
     def resolve(self, case_id: str, step_id: str, action: str, actor: str, output: dict | None = None,

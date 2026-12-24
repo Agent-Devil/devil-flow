@@ -20,7 +20,7 @@ import base64
 import hashlib
 from pathlib import Path
 
-from . import asks, company_screen, design_screen, intake
+from . import asks, company_screen, design_screen, intake, points
 from .duties import Duties
 from .sight import ASKER, OPEN, plain
 from .store import loads
@@ -58,6 +58,12 @@ def _stuck(session, case: dict, level: str) -> list[dict]:
                 "with": last.get("assignee"), "mine": last.get("assignee") == session.user.user_id,
                 "why": last.get("error") or sent.get("text") or "", "facts": plain(eng.case(case["case_id"])["trigger"]) if reads else {}}
         flow = eng._case_flow(case["case_id"])
+        shown = points.proof(eng, case["case_id"], t["step_id"], events)
+        if shown:
+            item["proof"] = shown
+        if reads:  # for whoever has the last look: what was ticked and shown in the steps before
+            earlier = [points.proof(eng, case["case_id"], s, events) for s in dict.fromkeys(e["step_id"] for e in events if e["kind"] == "step_succeeded")]
+            item["proofs"] = [p for p in earlier if p]
         duty = duties.get((t["step_id"], last.get("assignee"))) or {}
         item.update(due=duty.get("due_at"), cannot=bool(duty.get("cannot")))
         if t["status"] == "waiting" and (item["mine"] or (session.can("fix") and level == "full")) and session.can("finish_task"):

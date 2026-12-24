@@ -82,20 +82,38 @@ class HumanTaskStep(StepType):
         "due": {"type": "string"},
         "tell_after_hours": {"type": "number"},
         "same_as": {"type": "string"},
+        "points": {"type": "list"},
+        "photo": {"type": "boolean"},
     }
     description = ("Pause and ask a person to do something and enter the result (complete it with resolve/complete). "
                    "due_hours, or due as 2026-12-30, says when it is needed; then the person is reminded, and tell_after_hours "
                    "later (24 when not set) whoever asked hears that it is late. "
-                   "same_as names an earlier human.task: whoever had that one last gets this one too, also after it was handed on.")
+                   "same_as names an earlier human.task: whoever had that one last gets this one too, also after it was handed on. "
+                   "points is a list of short sentences the person must tick, and photo: true asks for a photo of the work; "
+                   "without them the task can't be finished.")
 
     def check(self, step, flow):
-        before = step.params.get("same_as")
+        from ..points import checked, yes_or_no
+        problems, before = [], step.params.get("same_as")
         if before is not None and (before not in flow.ancestors(step.id) or flow.steps[before].type != self.name):
-            return ["same_as must name a human.task that comes before this one"]
-        return []
+            problems.append("same_as must name a human.task that comes before this one")
+        for name, check in (("points", checked), ("photo", yes_or_no)):
+            value = step.params.get(name)
+            if isinstance(value, str) or isinstance(value, list) and any(isinstance(v, str) and (v.startswith("=") or "{{" in v) for v in value):
+                continue  # worked out from the request, so it is checked when the task is handed out
+            try:
+                check(value)
+            except ValueError as e:
+                problems.append(str(e))
+        return problems
 
     def run(self, ctx, p):
         from ..duties import due_of, work_hours
+        from ..points import checked, yes_or_no
+        try:
+            points, photo = checked(p.get("points")), yes_or_no(p.get("photo"))
+        except ValueError as e:
+            raise DataError(f"what must be ticked or shown: {e}") from None
         try:
             work = work_hours(ctx.config)
         except ValueError as e:  # the person must get the task all the same
@@ -112,11 +130,13 @@ class HumanTaskStep(StepType):
         if had and ctx.engine.may_take(had):
             p = {**p, "assignee": had}
         person = contact(ctx.config, p["assignee"]) or {}
+        extra = [f"{len(points)} point{'s' * (len(points) > 1)} to tick"] * bool(points) + ["a photo to add"] * photo
         ctx.send(p.get("channel") or person.get("channel", "console"), person.get("address", p["assignee"]),
                  {"kind": "human_task", "case_id": ctx.case_id, "step": ctx.step_id, "title": p["title"],
-                  "text": p.get("instructions") or p["title"], "data": p.get("data")})
+                  "text": (p.get("instructions") or p["title"]) + (f" ({' and '.join(extra)})" if extra else ""), "data": p.get("data")})
         raise Suspend("waiting for a person", assignee=p["assignee"], title=p["title"], **({"due": due} if due else {}),
-                      **({"tell_after_hours": float(late)} if late is not None else {}))
+                      **({"tell_after_hours": float(late)} if late is not None else {}),
+                      **({"points": points} if points else {}), **({"photo": True} if photo else {}))
 
 
 class ApprovalGateStep(StepType):

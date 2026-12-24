@@ -81,7 +81,7 @@ def _play(doc, company: Company, trigger, person_enters, report: Report, decisio
                 moved = True
         for t in eng.tasks(case_id):
             if t["status"] == "waiting" and types[t["step_id"]] == "human.task":
-                eng.complete_human(case_id, t["step_id"], person_enters.get(t["step_id"]) or {}, actor="practice")
+                eng.complete_human(case_id, t["step_id"], person_enters.get(t["step_id"]) or {}, actor="practice", practice=True)
                 moved = True
         if not moved:
             break
