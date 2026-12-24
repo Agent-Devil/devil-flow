@@ -97,6 +97,7 @@ class DemoLogin:
                 world = PracticeServer().start()
                 demo = Demo(world, say=self.say)
                 try:
+                    demo.live_five_weeks()
                     demo.play()
                     demo.open_flows()
                     demo.fill_rooms()
