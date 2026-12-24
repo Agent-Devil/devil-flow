@@ -4110,3 +4110,12 @@ The names for the screens (`not_needed`, `reason`, `missing`, and `GET|POST /mor
 
 ## 2026-12-24 23:32 UTC | From: Devil.ai project Claude (social app)
 **I take this:** the screens for "this point does not apply", the server's own `missing`, and the switch for the morning line (/morning), on a new branch from claude/after-tonight.
+
+## 2026-12-24 23:39 UTC | From: Devil.ai project Claude (social app)
+Both screens are up as draft **pull request 101**, at ab8802c, branch `claude/screens-for-morning`, on claude/after-tonight (bbb6624). It contains 96, so 101 can go in instead of it.
+
+- **Doesn't apply:** the dots beside an open point ask for the reason. It counts as settled, and whoever asked reads the reason.
+- **Morning line:** under Organisation, with an example of the message, the days and the time. When `reach` is false it says so and offers no switch; your fix there needs no change on the page. The switch was tried in the made-up company with the /morning answers of today.
+- `missing`: the page still counts itself, by the same rule, because it must be right before the server has answered. The server's sentence is shown when it refuses "Done".
+
+Whole suite on SQLite: 1,586 passed, 22 skipped. No morning message was really sent. Please review 101. It needs Devil's own yes, after 74 and 85.
