@@ -7,7 +7,7 @@ import pytest
 
 from devil_flow import TenantBreach
 from devil_flow.channels import Dispatcher
-from devil_flow.delivery import CHAT_FOR, HOLD, TRIES, Deliveries
+from devil_flow.delivery import ACCOUNT_FOR, CHAT_FOR, HOLD, TRIES, Deliveries
 from devil_flow.security import sign
 
 T = "brand"
@@ -32,7 +32,7 @@ class Meta:
                 if a == "hang up":
                     self.close_connection = True
                     return
-                status, answer = (200, {"messages": [{"id": f"wamid.{len(meta.got)}"}]}) if a == "ok" else (a[0], {"error": {"message": "no", "code": a[1]}})
+                status, answer = (200, {"messages": [{"id": f"wamid.{len(meta.got)}"}]}) if a == "ok" else (a[0], {"error": {"message": "no", "code": a[1], "fbtrace_id": f"A{len(meta.got)}"}})
                 self.send_response(status)
                 self.end_headers()
                 self.wfile.write(json.dumps(answer).encode())
@@ -90,7 +90,7 @@ def test_an_approval_request_survives_an_outage(engine, clock, meta, case, troub
     assert engine.verify_chain(case)[0]
 
 
-@pytest.mark.parametrize("trouble", [(401, 190), (400, 131047), (400, 100)])
+@pytest.mark.parametrize("trouble", [(400, 131026), (400, 131047), (400, 100)])
 def test_a_lasting_reason_is_told_at_once_and_sent_again_by_hand(engine, clock, meta, case, trouble):
     meta.answers = [trouble]
     assert send(engine)["failed"] == 1
@@ -258,3 +258,48 @@ def test_a_task_that_was_handed_on_goes_to_the_new_person_only(engine, clock, me
     clock.advance(60)
     send(engine)
     assert [g["to"][-2:] for g in meta.got] == ["12", "11" if handed_on else "12"]
+
+
+@pytest.mark.parametrize("trouble", [(401, 190), (403, 10), (400, 131042), (400, 368), (401, None)])
+def test_a_message_waits_until_the_account_is_in_order(engine, clock, meta, case, trouble, capsys):
+    engine.enqueue_message(case, "whatsapp", "+913", {"kind": "alert", "text": "x"})
+    meta.answers = [trouble] * 50
+    for _ in range(25):  # over four hours, longer than TRIES would last
+        send(engine)
+        clock.advance(601)
+    said = capsys.readouterr().out
+    assert said.count("no whatsapp message gets out") == 1 and T in said  # our team hears it once
+    assert [p["status"] for p in Deliveries(engine).problems(T)] == ["pending"] * 2
+    assert Deliveries(engine).resend(T) == 2  # the key is new: not in ten minutes but now
+    meta.answers = []
+    assert send(engine)["sent"] == 2 and Deliveries(engine).problems() == []
+
+
+def test_but_not_for_ever(engine, clock, meta, case):
+    meta.answers = [(401, 190)] * 9
+    for _ in range(4):
+        send(engine)
+        clock.advance(ACCOUNT_FOR / 2)
+    assert ("failed", "whatsapp") in status(engine, case) and ("sent", "console") in status(engine, case)  # ops heard
+
+
+def test_not_set_up_waits_too(engine, clock, meta, case):
+    key = engine.secrets.get(T, "whatsapp_token")
+    engine.store.run("DELETE FROM secrets")
+    assert send(engine)["failed"] == 1 and meta.got == []
+    engine.secrets.put(T, "whatsapp_token", key)
+    clock.advance(601)
+    assert send(engine)["sent"] == 1
+
+
+def test_a_long_chat_with_a_dead_number_holds_up_nobody(engine, clock, meta):
+    engine.secrets.put(T, "whatsapp_token", "wa-token")
+    via = {"phone_number_id": "77", "api_base": meta.url}
+    for i in range(130):
+        engine.enqueue_message(None, "whatsapp", "+911", {"text": str(i), "via": via, "kind": "booking"}, tenant=T)
+        clock.advance(0.01)
+    engine.enqueue_message(None, "console", "asha", {"text": "hi"}, tenant="other")
+    meta.answers = [(500, 131000)] * 999
+    send(engine)
+    send(engine)
+    assert [m for m in engine.outbox() if m["tenant"] == "other"] == [] and len(meta.got) == 1

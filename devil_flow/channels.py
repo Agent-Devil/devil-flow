@@ -26,7 +26,7 @@ import urllib.error
 import urllib.request
 
 from .answers import quiet
-from .delivery import Deliveries, SendError, worth_another_try
+from .delivery import Deliveries, SendError, why_not
 from .store import dumps, loads
 
 GRAPH = os.environ.get("DEVIL_FLOW_GRAPH_URL", "https://graph.facebook.com/v21.0")
@@ -96,9 +96,10 @@ class WhatsAppCloud:
                 raw = resp.read()
         except urllib.error.HTTPError as e:
             text = e.read().decode("utf-8", "replace")
-            raise SendError(f"WhatsApp API {e.code}: {text[:300]}", again=worth_another_try(e.code, _meta_code(text)))
+            code = _meta_code(text)
+            raise SendError(f"WhatsApp API {e.code}{'' if code is None else f', error {code}'}: {text[:300]}", why_not(e.code, code))
         except (OSError, http.client.HTTPException) as e:
-            raise SendError(f"could not reach WhatsApp: {e}", again=True)
+            raise SendError(f"could not reach WhatsApp: {e}", "passing")
         try:
             return json.loads(raw)
         except ValueError:  # it was taken; what the answer says is only for the record
@@ -176,7 +177,7 @@ class Dispatcher:
         wa = cfg.get("whatsapp") or via or {}  # a message without a case says which number it goes out from
         token = engine.secrets.get(tenant, "whatsapp_token")
         if not token or not wa.get("phone_number_id"):
-            raise RuntimeError(f"WhatsApp is not set up for tenant {tenant} (secret whatsapp_token, config.whatsapp.phone_number_id)")
+            raise SendError(f"WhatsApp is not set up for tenant {tenant} (secret whatsapp_token, config.whatsapp.phone_number_id)", "account")
         return WhatsAppCloud(token, wa["phone_number_id"], wa.get("approval_template"), wa.get("language", "en"),
                              wa.get("api_base"))
 
@@ -191,7 +192,7 @@ class Dispatcher:
             try:
                 their_id = self._send(m, turn.ref)
             except Exception as e:  # noqa: BLE001 - one bad message must not hold up the others
-                post.failed(m, turn, str(e)[:500], again=isinstance(e, SendError) and e.again)
+                post.failed(m, turn, str(e)[:500], e.why if isinstance(e, SendError) else "lasting")
                 failed += 1
             else:
                 post.sent(m, turn, their_id)
