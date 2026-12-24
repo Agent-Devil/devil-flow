@@ -14,7 +14,7 @@ const ICONS = { // Lucide, ISC licence
 const $ = id => document.getElementById(id);
 const VIEWS = [['chats', 'message-circle', 'Chats'], ['analytics', 'chart-column', 'Analytics'], ['work', 'briefcase', 'Work'],
   ['news', 'newspaper', 'News'], ['organisation', 'building-2', 'Organisation']];
-let key = sessionStorage.getItem('key') || '', view = 'work', now = null, shown = '', sayTimer = 0;
+let key = sessionStorage.getItem('key') || localStorage.getItem('key') || '', view = 'work', now = null, org = null, shown = '', sayTimer = 0;
 
 // ---------------------------------------------------------------- small helpers
 
@@ -39,6 +39,11 @@ const niceDates = t => String(t).replace(/\b\d{4}-\d\d-\d\d\b/g, d => {
   const x = new Date(d + 'T12:00:00');
   return isNaN(x) ? d : x.toLocaleDateString('en-IN', {weekday: 'short', day: 'numeric', month: 'short'});
 });
+// The server's reasons are written for the record: 'asha' becomes a name, and the reason a sentence.
+function sentence(text) {
+  const t = String(text).replace(/'([\w.-]+)'/g, (all, id) => { const p = org && org.colleagues.find(x => x.id === id); return p ? who(p) : all; });
+  return t[0].toUpperCase() + t.slice(1) + (/[.?!]$/.test(t) ? '' : '.');
+}
 function since(seconds) {
   const then = new Date(seconds * 1000), day = d => new Date(d).setHours(0, 0, 0, 0), days = Math.round((day(new Date()) - day(then)) / 864e5);
   if (days <= 0) return 'since ' + then.toLocaleTimeString('en-IN', {hour: 'numeric', minute: '2-digit'}).replace(/\s/g, '\u00a0');
@@ -102,12 +107,13 @@ function field(f, n) {
     input = el('input');
     input.type = {email: 'email', url: 'url', phone: 'tel', date: 'date'}[f.kind] || 'text';
     if (f.kind === 'money' || f.kind === 'number') input.inputMode = 'decimal';
+    if (f.kind === 'digits') input.inputMode = 'numeric';
     input.autocomplete = 'off';
   }
   input.id = 'field-' + n;
   if (f.max && f.kind !== 'date') input.maxLength = f.max;
   if (f.value !== null && f.value !== undefined) input.value = f.kind === 'yesno' ? (f.value ? 'yes' : 'no') : f.value;
-  const label = el('label', '', words(f.label || f.name) + (f.required ? '' : ', only if you want to'), input);
+  const label = el('label', '', words(f.label || f.name) + (f.required ? '' : f.aside || ', only if you want to'), input);
   const hint = el('p', 'hint');
   hint.setAttribute('aria-live', 'polite');
   if (f.kind === 'money') input.addEventListener('input', () => {
@@ -123,13 +129,13 @@ function field(f, n) {
 }
 
 // One form for every question on this page. `send` gets the values and an id that stays the same when they press again.
-function askFor({title, about, fields, action, send, done, stamp: mark}) {
+function askFor({title, about, fields, action, send, done, stamp: mark, after}) {
   const inputs = fields.map(field), wrong = el('div', '', ''), once = crypto.randomUUID ? crypto.randomUUID() : Date.now() + '-' + Math.random().toString(36).slice(2);
   const go = el('button', 'btn main', action), back = button('btn', closeSheet, 'Go back'), form = el('form', '', ...inputs.map(i => i.box), wrong, el('div', 'row', back, go));
   let sure = false;
   wrong.setAttribute('role', 'alert');
   form.noValidate = true;
-  const stop = (text, input) => { wrong.replaceChildren(el('p', 'warn', icon('triangle-alert'), el('span', '', text))); go.disabled = back.disabled = false; if (input) input.focus(); };
+  const stop = (said, input) => { const text = sentence(said); wrong.replaceChildren(el('p', 'warn', icon('triangle-alert'), el('span', '', text))); go.disabled = back.disabled = false; if (input) input.focus(); };
   form.oninput = () => { wrong.replaceChildren(); sure = false; };
   form.onsubmit = async e => {
     e.preventDefault();
@@ -142,17 +148,20 @@ function askFor({title, about, fields, action, send, done, stamp: mark}) {
       if (f.kind === 'number' && Number.isNaN(v)) return stop(name + ' must be a number.', i.input);
       if (f.not_before && v < values[f.not_before]) return stop(name + ' cannot be before ' + words(at[f.not_before].f.label || f.not_before).toLowerCase() + '.', i.input);
     }
+    const gone = inputs.find(i => i.f.from_today && values[i.f.name] < today());
+    if (gone) return stop('Choose a day from today.', gone.input);
     const past = inputs.find(i => i.f.kind === 'date' && values[i.f.name] < today());
     if (past && !sure) { stop('That day has passed. If you mean it, for example for sick leave you already took, press again.'); sure = true; return; }
     go.disabled = back.disabled = true;
     try {
       const answer = await send(values, once);
       closeSheet();
+      if (after) return after();
       if (mark) await stamp(mark);
       await load();
       say(typeof done === 'function' ? done(answer) : done);
     } catch (err) {
-      stop(err.status ? err.message : 'No connection. Press again when you are online, it will not be sent twice.');
+      stop(err.status ? err.message : err.told || 'No connection. Press again when you are online, it will not be sent twice.');
     }
   };
   sheet(title, about, form);
@@ -180,8 +189,8 @@ function facts(f) {
 function more(dl) {
   return dl && el('details', '', el('summary', '', 'Details'), dl);
 }
-// First what others wait for, then this person's own work, the oldest first in both.
-const queue = d => [...d.mine.map(x => ({kind: 'answer', x})), ...d.stuck.filter(s => s.mine).sort((a, b) => a.since - b.since).map(x => ({kind: 'work', x}))];
+// First what others wait for, the oldest first: requests, then questions. Then this person's own work, by the day it is needed. What they said they can't do comes last.
+const queue = d => [...d.mine.map(x => ({kind: 'answer', x})), ...((d.questions || {}).for_me || []).filter(q => !(q.later * 1000 > Date.now())).map(x => ({kind: 'question', x})), ...d.stuck.filter(s => s.mine).sort((a, b) => Boolean(a.cannot) - Boolean(b.cannot) || (a.due || Infinity) - (b.due || Infinity) || a.since - b.since).map(x => ({kind: 'work', x})), ...((d.questions || {}).for_me || []).filter(q => q.later * 1000 > Date.now()).map(x => ({kind: 'question', x}))];
 
 function answer(a, yes) {
   const failed = a.failed || [], reason = !yes || failed.length > 0;
@@ -189,7 +198,7 @@ function answer(a, yes) {
     about: el('div', '', el('p', '', titleOf(a)), a.facts.amount > 0 && el('p', '', el('b', '', rupees(a.facts.amount))), ...failed.map(t => el('p', 'warn', icon('triangle-alert'), el('span', '', t)))),
     fields: reason ? [{name: 'note', label: yes ? 'Why is a yes still right?' : 'Why not?', kind: 'long', required: true, max: 500}] : [],
     action: yes ? 'Yes' : 'No', stamp: yes ? 'Yes' : 'No',
-    send: v => call('POST', '/approvals/' + a.approval_id + '/decide', {decision: yes ? 'approve' : 'reject', note: v.note || null}),
+    send: async v => call('POST', '/approvals/' + a.approval_id + '/decide', {decision: yes ? 'approve' : 'reject', note: v.note || null, ...(yes ? {seen: shownOriginals(a), ...(a.lock ? {lock: await openLock({approval_id: a.approval_id})} : {})} : {})}),
     done: r => !yes ? 'You said no. They will see your reason.' : r.pending ? 'Your yes is saved. One more person has to answer.' : 'You said yes.'});
 }
 // A slip: what it says, and a stub to answer on. An amount is the first thing anyone looks for, so it is the biggest.
@@ -197,17 +206,34 @@ function answerSlip(a) {
   const failed = a.failed || [], sum = a.facts.amount > 0;
   return {body: [sum && el('p', 'sum', rupees(a.facts.amount)), el('h2', '', slipTitle(a)),
     ...failed.map(t => el('p', 'warn', icon('triangle-alert'), el('span', '', t))), !failed.length && a.line && el('p', '', a.line),
-    facts(a.facts), a.approved_by.length > 0 && el('p', '', people(a.approved_by) + ' already said yes.'),
-    a.waiting_for.length > 0 && el('p', '', 'Also waits for ' + people(a.waiting_for) + '.')],
-  stub: [button('', () => answer(a, false), 'No'), button('yes', () => answer(a, true), 'Yes')]};
+    facts(a.facts), originalsPart(a.originals), talkPart(a), a.approved_by.length > 0 && el('p', '', people(a.approved_by) + ' already said yes.'),
+    a.waiting_for.length > 0 && el('p', '', 'Also waits for ' + people(a.waiting_for) + '.'), ...(a.lock && !hasLock() ? lockNeeded() : []), askLink(a)],
+  stub: [button('', () => answer(a, false), 'No'), (!a.lock || hasLock()) && button('yes', () => { const wait = notShown(a); if (wait) say(wait); else answer(a, true); }, 'Yes')]};
+}
+// "by Friday, 26 December". The time only counts when it isn't the end of a day.
+function byWhen(due) {
+  const d = new Date(due * 1000), at = o => d.toLocaleString('en-IN', {timeZone: 'Asia/Kolkata', ...o}), left = (due - Date.now() / 1000) / 3600;
+  const day = o => o.toLocaleDateString('en-CA', {timeZone: 'Asia/Kolkata'}), time = at({hour: 'numeric', minute: '2-digit', hour12: true}).replace(/\s/g, '\u00a0');
+  const name = day(d) === day(new Date()) ? 'today' : day(d) === day(new Date(Date.now() + 864e5)) ? 'tomorrow' : at({weekday: 'long', day: 'numeric', month: 'long'});
+  return 'by ' + (/^11:59/.test(time) && at({hour: 'numeric', hour12: false}) === '23' || left < -24 ? name : name + ', ' + time);
+}
+function whenLine(s) {
+  if (s.cannot) return 'You said you can\'t. It stays here until someone else takes it.';
+  if (!s.due) return 'With you ' + since(s.since) + '. Nobody has named a day.';
+  return (s.due * 1000 < Date.now() ? 'Late. It was needed ' : 'Needed ') + byWhen(s.due) + '.';
 }
 function workSlip(s) {
-  const at = '/cases/' + s.case_id + '/steps/' + s.step + '/finish';
-  return {body: [el('h2', '', titleOf(s)), s.why && el('p', '', niceDates(s.why)), more(facts(s.facts)), el('p', '', 'With you ' + since(s.since) + '.'),
-    !(s.finish && s.finish.simple) && el('p', '', 'This one needs a longer answer. Open it in the full list below.')],
-  stub: s.finish && s.finish.simple ? [button('yes', () => askFor({title: 'Finish this?', about: el('p', '', titleOf(s)),
+  const step = '/cases/' + s.case_id + '/steps/' + s.step, about = () => el('p', '', titleOf(s)), simple = s.finish && s.finish.simple;
+  const otherDay = button('', () => askFor({title: s.due ? 'Which day instead?' : 'Which day will it be done?', about: about(),
+    fields: [{name: 'day', label: 'Day', kind: 'date', required: true, from_today: true}, {name: 'reason', label: 'Why', kind: 'long', max: 500, aside: s.due ? ', needed if it is later than before' : ''}],
+    action: 'Send', send: v => call('POST', step + '/new-date', v), done: 'Your day is saved. Whoever asked for this hears it.'}), s.due ? 'Another day' : 'Name a day');
+  const cannot = !s.cannot && button('', () => askFor({title: 'What is in the way?', about: about(), fields: [{name: 'reason', label: 'Say why', kind: 'long', max: 500, required: true}],
+    action: 'Send', stamp: 'Can\'t', send: v => call('POST', step + '/cannot', v), done: 'Whoever asked for this hears it now.'}), 'I can\'t');
+  return {body: [el('h2', '', titleOf(s)), s.why && el('p', '', niceDates(s.why)), more(facts(s.facts)), el('p', '', whenLine(s)), org && org.colleagues.length > 1 && button('link', () => handOn(s, step), 'Give it to someone else'), talkPart(s), askLink(s),
+    !simple && el('p', '', 'This one needs a longer answer. Open it in the full list below.')],
+  stub: [simple && button('yes', () => askFor({title: 'Finish this?', about: el('p', '', titleOf(s)),
     fields: s.finish.fields.map(f => ({...f, label: words(f.name)})), action: 'Done', stamp: 'Done',
-    send: v => call('POST', at, {output: v}), done: 'Done. It moves on by itself.'}), 'Done')] : null};
+    send: v => call('POST', step + '/finish', {output: v}), done: 'Done. It moves on by itself.'}), 'Done'), otherDay, cannot]};
 }
 function readAloud(text) {
   speechSynthesis.cancel();
@@ -215,14 +241,14 @@ function readAloud(text) {
 }
 function nextSlip(d) {
   const line = queue(d), first = line[0], more = line.length - 1;
-  const label = first && first.kind === 'answer' ? 'Someone waits for your answer' : 'Next for you';
-  const text = first ? (first.kind === 'answer' ? slipTitle : titleOf)(first.x) + (first.kind === 'answer' && first.x.facts.amount > 0 ? '. ' + first.x.facts.amount + ' rupees' : '') : 'Nothing needs you now';
+  const label = first && first.kind === 'answer' ? 'Someone waits for your answer' : first && first.kind === 'question' ? who(first.x.asker) + ' asks you' : 'Next for you';
+  const text = first ? (first.kind === 'question' ? first.x.words : (first.kind === 'answer' ? slipTitle : titleOf)(first.x)) + (first.kind === 'answer' && first.x.facts.amount > 0 ? '. ' + first.x.facts.amount + ' rupees' : '') : 'Nothing needs you now';
   const read = 'speechSynthesis' in window && button('', () => readAloud(label + '. ' + text), icon('volume-2'));
   if (read) read.setAttribute('aria-label', 'Read it to me');
-  const {body, stub} = first ? (first.kind === 'answer' ? answerSlip : workSlip)(first.x) : {body: [el('h2', '', text), el('p', '', 'When something does, it shows here.')], stub: null};
-  const slip = el('article', stub ? 'slip' : 'slip bare', el('div', 'body', el('div', 'top', el('p', '', label), read), ...body), stub && el('div', 'stub', ...stub));
+  const {body, stub} = first ? {answer: answerSlip, question: questionSlip, work: workSlip}[first.kind](first.x) : {body: [el('h2', '', text), el('p', '', 'When something does, it shows here.')], stub: null};
+  const slip = el('article', 'slip' + (!stub ? ' bare' : stub.filter(Boolean).length > 2 ? ' three' : ''), el('div', 'body', el('div', 'top', el('p', '', label), read), ...body), stub && el('div', 'stub', ...stub));
   slip.id = 'slip';
-  return el('section', '', el('div', 'pile' + (more > 1 ? ' many' : more ? ' two' : ''), slip), more > 0 && el('p', 'after', more + ' more after this'));
+  return el('section', '', el('div', 'pile' + (more > 1 ? ' many' : more > 0 ? ' two' : ''), slip), more > 0 && el('p', 'after', more + ' more after this'));
 }
 // The answer is stamped on the slip and the slip leaves, so it is clear which one was answered.
 async function stamp(text) {
@@ -256,32 +282,34 @@ function stub(mark, look, title, more) {
 // ---------------------------------------------------------------- what came back
 
 const ENDINGS = {yes: ['Yes', ' yes'], no: ['No', ''], done: ['Done', ' yes'], cancelled: ['Stopped', ''], held_up: ['Held up', ' wait'],
-  passed_on: ['Still waiting', ' wait'], no_answer: ['No answer', ' wait']};
+  passed_on: ['Still waiting', ' wait'], no_answer: ['No answer', ' wait'], new_date: ['New day', ' wait'], cannot: ['Can\'t', ''], late: ['Late', '']};
 function newsLine(n) {
   const [mark, look] = ENDINGS[n.what] || [words(n.what), ' wait'], by = who(n.by);
-  const more = {passed_on: 'Nobody answered in time, so someone else was asked.', no_answer: 'Nobody answered in time.', held_up: 'The owner can see it.'}[n.what]
+  const more = {new_date: n.day ? niceDates((by ? by + ' will do it by ' : 'It will be done by ') + n.day) + (n.note ? ': ' + n.note : '') : by, late: (by || 'Nobody') + ' has not said when it will be done.', passed_on: 'Nobody answered in time, so someone else was asked.', no_answer: 'Nobody answered in time.', held_up: 'The owner can see it.'}[n.what]
     || (by && n.note ? by + ': ' + n.note : by || n.note);
   return stub(mark, look, titleOf(n), more);
 }
 // Only the newest word about each request, and it stays here until the person says they have read it.
 const latest = news => news.filter((n, i) => news.findIndex(x => x.case_id === n.case_id) === i);
 const AT_ONCE = 5;
-function cameBack(news) {
-  const lines = latest(news), shown = lines.slice(0, AT_ONCE), more = lines.length - shown.length, cases = new Set(shown.map(n => n.case_id));
+function cameBack(news, answered) {
+  const heard = answered.slice(0, AT_ONCE), lines = latest(news), shown = lines.slice(0, AT_ONCE - heard.length), more = lines.length + answered.length - shown.length - heard.length, cases = new Set(shown.map(n => n.case_id));
   const read = button('btn', async () => {
     read.disabled = true;
-    try { await call('POST', '/news/seen', {ids: news.filter(n => cases.has(n.case_id)).map(n => n.id)}); await load(); } catch (err) { read.disabled = false; say(err.message); }
+    try { if (shown.length) await call('POST', '/news/seen', {ids: news.filter(n => cases.has(n.case_id)).map(n => n.id)}); if (heard.length) await call('POST', '/questions/seen', {ids: heard.map(q => q.id)}); await load(); } catch (err) { read.disabled = false; say(sentence(err.message)); }
   }, 'Got it');
-  return el('section', 'back', el('h2', '', 'What came back'), el('ul', 'stubs', ...shown.map(newsLine)), more > 0 && el('p', 'after', more + ' more after these'), read);
+  return el('section', 'back', el('h2', '', 'What came back'), el('ul', 'stubs', ...heard.map(answeredLine), ...shown.map(newsLine)), more > 0 && el('p', 'after', more + ' more after these'), read);
 }
 
 // ---------------------------------------------------------------- the page
 
 function workView(d) {
-  const news = d.news || [], told = new Set(latest(news).slice(0, AT_ONCE).map(n => n.case_id)), asked = (d.asked || []).filter(a => !told.has(a.case_id));
+  const news = d.news || [], q = d.questions || {answered: [], mine: []}, told = new Set(latest(news).slice(0, AT_ONCE - Math.min(q.answered.length, AT_ONCE)).map(n => n.case_id)), asked = (d.asked || []).filter(a => !told.has(a.case_id));
   const out = [nextSlip(d)], older = (d.more && d.more.asked) || 0, all = el('a', '', 'Open the full list');
-  all.href = '/app';
-  if (news.length) out.push(cameBack(news));
+  all.href = '/app'; all.onclick = e => { e.preventDefault(); fullList(); };
+  if (news.length || q.answered.length) out.push(cameBack(news, q.answered));
+  if (q.mine.length) out.push(waitingFor(q.mine));
+  if (d.sheet) out.push(daySheet(d.sheet));
   if (d.forms.length) out.push(el('section', 'asks', el('h2', '', 'Ask for something'), ...d.forms.map(askButton)));
   if (asked.length) out.push(el('section', '', el('h2', '', 'What you asked for'), el('ul', 'stubs', ...asked.map(askedLine)), older > 0 && el('p', 'after', older + ' older ones are in the full list.')));
   out.push(el('p', 'all', all));
@@ -289,48 +317,48 @@ function workView(d) {
 }
 function laterView() {
   const text = {chats: 'Talk about the work comes here: one place for every request and task, and one room per team.',
-    analytics: 'What is stuck, what was decided and what got better comes here.', news: 'Notices and what changed for you come here.',
-    organisation: 'People, stand-ins and who may say yes come here.'}[view];
+    analytics: 'What is stuck, what was decided and what got better comes here.', news: 'Notices and what changed for you come here.'}[view];
   return [el('p', '', el('b', '', 'Not built yet.')), el('p', 'mute', text)];
 }
+function go(id) { view = id; draw(); scrollTo(0, 0); }
 function draw() {
-  const inside = Boolean(key && now);
-  $('login').hidden = inside; $('nav').hidden = !inside; $('leave').hidden = !inside; $('view').hidden = !inside;
+  const inside = Boolean(key && now && !atDoor);
+  $('login').hidden = inside || Boolean(atDoor); $('door').hidden = !atDoor; if (atDoor && $('door').firstChild !== atDoor) $('door').replaceChildren(atDoor); $('nav').hidden = !inside; $('leave').hidden = !inside; $('view').hidden = !inside;
   $('title').textContent = inside ? VIEWS.find(v => v[0] === view)[2] : 'Your work';
-  if (!inside) { shown = ''; return; }
-  const state = view + JSON.stringify(now);
+  if (!inside) { shown = ''; $('view').replaceChildren(); $('tabs').replaceChildren(); return; }
+  const state = view + JSON.stringify([now, org]), waits = orgCount(org);
   if (state === shown) return;
   shown = state;
-  $('view').replaceChildren(...(view === 'work' ? workView(now) : laterView()));
+  $('view').replaceChildren(...(view === 'work' ? workView(now) : view === 'organisation' ? organisationView(org) : laterView()));
   $('tabs').replaceChildren(...VIEWS.map(([id, pic, name]) => {
-    const b = button(id === 'work' ? 'mid' : '', () => { view = id; draw(); scrollTo(0, 0); }, icon(pic), el('span', '', name));
+    const b = button(id === 'work' ? 'mid' : '', () => go(id), icon(pic), id === 'organisation' && waits > 0 && el('i', '', waits), el('span', '', name));
     if (id === view) b.setAttribute('aria-current', 'page');
-    b.setAttribute('aria-label', name);
+    b.setAttribute('aria-label', name + (id === 'organisation' && waits ? ', ' + waits + ' waiting' : ''));
     return b;
   }));
   // With very large text the five words do not fit, so only the button you are on keeps its word.
   $('nav').classList.remove('tight');
   $('nav').classList.toggle('tight', [...$('tabs').querySelectorAll('span')].some(s => s.offsetWidth > s.parentElement.clientWidth));
 }
-function leave(text) { key = ''; now = null; view = 'work'; sessionStorage.removeItem('key'); closeSheet(); draw(); say(text); }
+// Nothing of one person stays for the next one on the same phone, not even hidden in the page.
+function clearOut() { now = org = null; view = 'work'; shown = ''; dropFiles(); closeSheet(); $('sheet').replaceChildren(); if ('speechSynthesis' in window) speechSynthesis.cancel(); }
+function leave(text) { forget(key); key = ''; clearOut(); draw(); say(text); }
 async function load() {
-  if (!key) return draw();
+  if (!key || atDoor) return draw();
   const asked = key;
   try {
-    const [d, back] = await Promise.all([call('GET', '/app/data'), call('GET', '/news?unseen=1').catch(() => ({news: []}))]);
+    const [d, back, o] = await Promise.all([call('GET', '/app/data'), call('GET', '/news?unseen=1').catch(() => ({news: []})), organisation().catch(() => null)]);
     d.news = back.news;
+    d.questions = o && o.staff ? await call('GET', '/questions').catch(() => null) : null;
+    await besides(d);
+    d.sheet = o && leads(o.me) ? await call('GET', '/day-sheet').catch(() => null) : null;
     if (asked !== key) return;
-    now = d; sessionStorage.setItem('key', key); draw();
+    now = d; org = o || org; draw();
+    if (d.sheet && view === 'work') sheetRead();
   } catch (err) {
     if (asked !== key) return;
-    if (err.status === 401) leave('That key does not work. Check it, or ask for a new one.');
-    else say(err.status ? err.message : 'No connection. This may be out of date.');
+    if (err.status === 401) leave('That doesn\'t sign you in any more. Ask for a new code.');
+    else say(err.status ? sentence(err.message) : 'No connection. This may be out of date.');
     if (!now) draw();
   }
 }
-$('login').onsubmit = e => { e.preventDefault(); key = $('key').value.trim(); $('key').value = ''; load(); };
-$('leave').onclick = () => leave('You are signed out.');
-$('sheet').onclick = e => { if (e.target === $('sheet') && !$('sheet').querySelector('input,textarea,select')) closeSheet(); };
-setInterval(() => { if (!document.hidden && key && !$('sheet').open) load(); }, 15000);
-document.addEventListener('visibilitychange', () => { if (!document.hidden && key && !$('sheet').open) load(); });
-load();

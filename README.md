@@ -58,7 +58,8 @@ The screens for it are not built yet.
 
 **The start page:** open `/home` with the same key. It shows one thing at a time: what waits for you, forms to ask for
 something (leave, money), which answers came back since you last looked, and what came of what you asked for ([devil_flow/home_screen.py](devil_flow/home_screen.py)).
-Chats, Analytics, News and Organisation are in its bottom bar but not built yet. Its typeface is Anek (Ek Type, SIL Open
+The owner and the leads also see the Day Sheet there. Organisation is where people come in, sign out a lost phone, say that
+they are away and set up their phone's lock. Chats, Analytics and News are in the bottom bar but not built yet. Its typeface is Anek (Ek Type, SIL Open
 Font License, [devil_flow/web/anek-LICENSE.txt](devil_flow/web/anek-LICENSE.txt)).
 
 **Setting up a client:** on the same screen, Devil.ai's engineer sees who is interviewed, makes the problem list, reads it and
