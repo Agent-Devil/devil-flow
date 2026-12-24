@@ -25,10 +25,12 @@ CHOICES = {"style": ("network", "signal", "core"), "light": ("auto", "light", "d
 COLOURS = ("ocean", "violet", "emerald", "amber", "orchid", "graphite")
 TABS = ("chats", "analytics", "news", "organisation")
 MIDDLE = "work"
+OWN = ("style", "colour")  # what a company can keep people from changing
 HIDDEN = ("picture", "chart", "calendar")
 LOGO_BYTES, LOGO_SIDE = 100_000, 256
 COMPANY = ""  # the company's own row; nobody's user_id is empty
 _PNG = b"\x89PNG\r\n\x1a\n"
+_SAMPLES = {0: 1, 2: 3, 3: 1, 4: 2, 6: 4}
 _DEPTHS = {0: (1, 2, 4, 8, 16), 2: (8, 16), 3: (1, 2, 4, 8), 4: (8, 16), 6: (8, 16)}  # by the PNG's kind of colour
 
 
@@ -73,6 +75,20 @@ def _still_fits(name: str, value) -> bool:
         return False
 
 
+def _unpacked(width: int, height: int, bits: int, laced: int) -> int:
+    """How many bytes the points of a PNG are: each row has one byte in front, and a laced picture comes in seven steps."""
+    steps = ((0, 0, 8, 8), (4, 0, 8, 8), (0, 4, 4, 8), (2, 0, 4, 4), (0, 2, 2, 4), (1, 0, 2, 2), (0, 1, 1, 2)) if laced else ((0, 0, 1, 1),)
+    sizes = [((width - x + right - 1) // right, (height - y + down - 1) // down) for x, y, right, down in steps]
+    return sum(h * (1 + (w * bits + 7) // 8) for w, h in sizes if w > 0)
+
+
+def _colours_fit(kind: bytes, size: int, colour: int, depth: int, palette: int) -> bool:
+    """The list of colours, and which of them are see-through: only as long as this kind of picture can use."""
+    if kind == b"PLTE":
+        return size % 3 == 0 and 3 <= size <= 3 * (2 ** depth if colour == 3 else 256) and colour not in (0, 4)
+    return size == {0: 2, 2: 6}.get(colour) or (colour == 3 and 1 <= size <= palette)
+
+
 def picture(value) -> bytes:
     """A PNG written in base64, taken apart and put together again from the parts that are the picture."""
     if not isinstance(value, str) or len(value) > LOGO_BYTES * 4 // 3 + 4:
@@ -81,7 +97,7 @@ def picture(value) -> bytes:
         data = base64.b64decode(value, validate=True)
         if len(data) > LOGO_BYTES or not data.startswith(_PNG):
             raise ValueError
-        at, kept, pixels, sides = len(_PNG), [], [], None
+        at, kept, pixels, sides, seen, palette = len(_PNG), [], [], None, [], 0
         while True:
             size, kind = struct.unpack_from(">I4s", data, at)
             part, end = data[at + 8:at + 8 + size], at + 12 + size
@@ -91,8 +107,17 @@ def picture(value) -> bytes:
                 *sides, depth, colour, packing, filtering, lacing = struct.unpack(">IIBBBBB", part)
                 if depth not in _DEPTHS.get(colour, ()) or packing or filtering or lacing > 1:
                     raise ValueError
-            if kind == b"IDAT":
+            elif kind in (b"PLTE", b"tRNS"):
+                if kind in seen or pixels or (kind == b"PLTE" and b"tRNS" in seen) or not _colours_fit(kind, size, colour, depth, palette):
+                    raise ValueError
+                palette = size // 3 if kind == b"PLTE" else palette
+            elif kind == b"IDAT":
+                if pixels and seen[-1] != b"IDAT":
+                    raise ValueError
                 pixels.append(part)
+            elif kind == b"IEND" and (size or (colour == 3 and not palette)):
+                raise ValueError
+            seen.append(kind)
             if kind in (b"IHDR", b"PLTE", b"tRNS", b"IDAT", b"IEND"):
                 kept.append(data[at:end])
             elif not kind[0] & 0x20:  # a part that a reader must know, and we don't
@@ -104,13 +129,13 @@ def picture(value) -> bytes:
         raise ValueError(f"the logo must be a PNG of at most {LOGO_BYTES // 1000} kB") from None
     if not all(1 <= side <= LOGO_SIDE for side in sides):
         raise ValueError(f"the logo can be at most {LOGO_SIDE} by {LOGO_SIDE} points")
-    most = LOGO_SIDE * (LOGO_SIDE * 8 + 16)  # no picture of this size unpacks to more
+    whole = _unpacked(*sides, depth * _SAMPLES[colour], lacing)
     unpack = zlib.decompressobj()
     try:
-        there = unpack.decompress(b"".join(pixels), most)
+        there = unpack.decompress(b"".join(pixels), whole + 1)
     except zlib.error:
         there = b""
-    if not there or not unpack.eof or unpack.unused_data:
+    if len(there) != whole or not unpack.eof or unpack.unused_data:
         raise ValueError("this picture is damaged")
     return _PNG + b"".join(kept)
 
@@ -143,7 +168,7 @@ class Looks:
         company, logo = self._read(COMPANY), self._logo()
         mine = {} if self.user.role == "engineer" else self._read(self.user.user_id)
         if company.get("own_colours") is False:  # kept, so that they are back when the company allows it again
-            mine = {k: v for k, v in mine.items() if k not in ("style", "colour")}
+            mine = {k: v for k, v in mine.items() if k not in OWN}
         return {"company": {**company, "logo": logo["logo_id"] if logo else None}, "mine": mine, "may_set": self.user.role == "owner"}
 
     def logo(self) -> tuple[bytes, str]:
@@ -156,7 +181,12 @@ class Looks:
         """This person's own view, the whole of it. {} goes back to the company's."""
         if self.user.role == "engineer":
             raise AccessDenied("this is for the people of the company")
-        self._write(self.user.user_id, check(look))
+        look = check(look)
+        with self.store.tx():
+            if self._read(COMPANY).get("own_colours") is False:  # the page didn't get these two, so it can't send them back
+                kept = {k: v for k, v in self._read(self.user.user_id).items() if k in OWN}
+                look = {**{k: v for k, v in look.items() if k not in OWN}, **kept}
+            self._write(self.user.user_id, look)
 
     def save_company(self, look) -> None:
         """The company's, the whole of it. `logo` is a new picture, or the id of the one that is there to keep it."""
