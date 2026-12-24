@@ -17,6 +17,7 @@ from urllib.parse import urlsplit
 
 from . import expr, outgoing
 from .contacts import contact, ops
+from .duties import work_hours
 from .flow import Flow
 from .store import loads
 
@@ -148,6 +149,10 @@ class Check:
         if self.flow.case_key:
             self._read(self.flow.case_key, "case key", MISSING)
         self._ops()
+        try:
+            work_hours(self.config)
+        except ValueError as e:
+            self.add(LOOK, f"{e}. Until then all hours count, also at night")
         if self.whatsapp:
             self._whatsapp_set_up()
         out = [(level, text + (f" ({', '.join(places)})" if places else "")) for text, (level, places) in self.found.items()]

@@ -105,6 +105,11 @@ def test_other_ways_to_read_a_setting(engine, url, config, lacks):
     assert [f.split(" is not")[0].split(" https")[0] for f in found] == lacks
 
 
+def test_working_hours_written_wrongly(acme):
+    config = with_(FULL, ("work_hours",), {"from": "9.30", "to": "18:30"})
+    assert missing(acme, config) == [] and any("work_hours" in text for _, text in check(acme, "instagram_post", config))
+
+
 def test_keys_that_are_not_there_or_not_real(acme):
     acme.secrets.put("acme", "whatsapp_token", "practice-whatsapp_token")
     acme.secrets.delete("acme", "instagram_token")
