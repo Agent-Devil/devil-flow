@@ -270,6 +270,16 @@ def test_overlapping_windows_do_not_double_an_order(r):
 
 # ---------------------------------------------------------------------- sales lead follow-up
 
+def test_a_lead_nobody_calls_is_chased_the_same_day(r):
+    r.start("lead_followup", LEAD)
+    before = len(r.texts("alert"))
+    for _ in range(4):
+        r.clock.advance(3600)
+        r.engine.tick()
+    assert sum("Still open: Call" in t for t in r.texts("human_task")) == 1
+    assert [t for t in r.texts("alert")[before:] if "No answer from" in t]
+
+
 def test_a_crm_outage_delays_the_lead_but_does_not_double_it(r):
     r.fail("/crm/", times=2)
     cid = r.start("lead_followup", LEAD)

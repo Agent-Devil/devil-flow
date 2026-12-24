@@ -125,17 +125,20 @@ def scrub(obj: Any, values: set[str]) -> Any:
     Do this before cutting a text short: of a key cut within its first letters nothing can be recognised."""
     if not values:
         return obj
-    if isinstance(obj, str):
-        known = sorted({s for v in values for s in _spellings(v)}, key=len, reverse=True)
-        for v in known:
-            obj = obj.replace(v, MASK)
-        obj = _blank_pieces(obj, [v for v in known if len(v) > PIECE])
-        return obj
-    if isinstance(obj, dict):
-        return {scrub(k, values): scrub(v, values) for k, v in obj.items()}
-    if isinstance(obj, (list, tuple)):
-        return [scrub(v, values) for v in obj]
-    return obj
+    known = sorted({s for v in values for s in _spellings(v)}, key=len, reverse=True)
+    long = [v for v in known if len(v) > PIECE]
+
+    def clean(x: Any) -> Any:
+        if isinstance(x, str):
+            for v in known:
+                x = x.replace(v, MASK)
+            return _blank_pieces(x, long) if len(x) >= PIECE else x
+        if isinstance(x, dict):
+            return {clean(k): clean(v) for k, v in x.items()}
+        if isinstance(x, (list, tuple)):
+            return [clean(v) for v in x]
+        return x
+    return clean(obj)
 
 
 def client_file(tenant: str, path: str, required: bool = False) -> str:

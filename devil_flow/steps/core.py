@@ -77,10 +77,12 @@ class HumanTaskStep(StepType):
         "channel": {"type": "string"},
         "due_hours": {"type": "number"},
         "due": {"type": "string"},
+        "tell_after_hours": {"type": "number"},
         "same_as": {"type": "string"},
     }
     description = ("Pause and ask a person to do something and enter the result (complete it with resolve/complete). "
-                   "due_hours, or due as 2026-12-30, says when it is needed. "
+                   "due_hours, or due as 2026-12-30, says when it is needed; then the person is reminded, and tell_after_hours "
+                   "later (24 when not set) whoever asked hears that it is late. "
                    "same_as names an earlier human.task: whoever had that one last gets this one too, also after it was handed on.")
 
     def check(self, step, flow):
@@ -90,9 +92,17 @@ class HumanTaskStep(StepType):
         return []
 
     def run(self, ctx, p):
-        from ..duties import due_of
+        from ..duties import due_of, work_hours
         try:
-            due = due_of(p, ctx.now.timestamp())
+            work = work_hours(ctx.config)
+        except ValueError as e:  # the person must get the task all the same
+            ctx.note("the working hours can't be used, so all hours count", why=str(e))
+            work = None
+        try:
+            due = due_of(p, ctx.now.timestamp(), work)
+            late = p.get("tell_after_hours")
+            if late is not None and not 0 < float(late) <= 8760:
+                raise ValueError("tell_after_hours must be more than 0, and at most a year")
         except ValueError as e:
             raise DataError(f"the time this is needed: {e}") from None
         had = ctx.engine.assignee(ctx.case_id, p["same_as"]) if p.get("same_as") else None
@@ -102,7 +112,8 @@ class HumanTaskStep(StepType):
         ctx.send(p.get("channel") or person.get("channel", "console"), person.get("address", p["assignee"]),
                  {"kind": "human_task", "case_id": ctx.case_id, "step": ctx.step_id, "title": p["title"],
                   "text": p.get("instructions") or p["title"], "data": p.get("data")})
-        raise Suspend("waiting for a person", assignee=p["assignee"], title=p["title"], **({"due": due} if due else {}))
+        raise Suspend("waiting for a person", assignee=p["assignee"], title=p["title"], **({"due": due} if due else {}),
+                      **({"tell_after_hours": float(late)} if late is not None else {}))
 
 
 class ApprovalGateStep(StepType):

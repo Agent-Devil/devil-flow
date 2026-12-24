@@ -1,11 +1,13 @@
 """Work has one person and a time, and the clock does the chasing."""
+import datetime as dt
 import json
 
 import pytest
 
 from devil_flow import AccessDenied, Users, screen
 from devil_flow.api import Api
-from devil_flow.duties import GRACE, UNSAID, end_of_day
+from devil_flow.duties import GRACE, UNSAID, after_hours, end_of_day, work_hours
+from devil_flow.savings import IST
 from test_api import call, serve
 
 A = "kaveri"
@@ -63,6 +65,55 @@ def test_no_date_is_shown_that_nobody_gave_and_ops_hears_when_nobody_asked(engin
     wait(engine, 1)
     wait(engine, GRACE)
     assert len(to(engine, "raju")) == 2 and to(engine, "desk") == ["No answer from raju about 'Mend the lamp'"]
+
+
+def ist(text):
+    return dt.datetime.fromisoformat(text).replace(tzinfo=IST).timestamp()
+
+
+OPEN = {"from": "09:30", "to": "18:30"}  # Monday to Saturday
+
+
+@pytest.mark.parametrize("now, hours, then", [
+    ("2026-12-24 11:00", 2, "2026-12-24 13:00"),    # a Thursday
+    ("2026-12-24 23:00", 2, "2026-12-25 11:30"),
+    ("2026-12-24 06:00", 2, "2026-12-24 11:30"),
+    ("2026-12-24 16:30", 2, "2026-12-24 18:30"),    # exactly at the end
+    ("2026-12-24 17:30", 2, "2026-12-25 10:30"),
+    ("2026-12-26 18:00", 2, "2026-12-28 11:00"),    # over Sunday
+    ("2026-12-24 09:30", 18, "2026-12-25 18:30"),   # two whole days
+])
+def test_only_working_hours_count(now, hours, then):
+    assert after_hours(ist(now), hours, work_hours({"work_hours": OPEN})) == ist(then)
+
+
+@pytest.mark.parametrize("bad", ["9 to 5", {"from": "09:30"}, {"from": "18:00", "to": "09:00"}, {**OPEN, "days": []}, {**OPEN, "days": ["Monday"]}, {**OPEN, "till": 1}])
+def test_unclear_working_hours_are_said_and_the_task_still_goes_out(engine, team, bad):
+    with pytest.raises(ValueError, match="work_hours"):
+        work_hours({"work_hours": bad})
+    engine.publish({"flow": "f", "config": {"people": {"raju": {"address": "raju"}}, "work_hours": bad}, "steps": {
+        "s": {"type": "human.task", "params": {"assignee": "raju", "title": "T", "due_hours": 2, "tell_after_hours": 1}}}})
+    cid, _ = engine.start_case("f", {}, tenant=A, actor="imran")
+    engine.run_until_idle()
+    assert team["raju"].card(cid)["due"] == engine.clock.now() + 2 * HOUR
+    wait(engine, 2 * HOUR)
+    wait(engine, HOUR)
+    assert len(to(engine, "raju")) == 2 and heard(team["imran"]) == ["late"]
+
+
+def test_a_short_task_need_not_wait_a_day_for_the_second_message(engine, team):
+    give(engine, team, by="timer:daily", due_hours=2, tell_after_hours=3)
+    wait(engine, 2 * HOUR)
+    wait(engine, 3 * HOUR - 1)
+    assert to(engine, "desk") == []
+    wait(engine, 1)
+    assert to(engine, "desk") == ["No answer from raju about 'Mend the lamp'"]
+
+
+@pytest.mark.parametrize("late", [0, -1, 9000])
+def test_a_strange_time_goes_to_a_person(engine, team, late):
+    cid = give(engine, team, due_hours=2, tell_after_hours=late)
+    assert engine.case(cid)["status"] == "needs_human"
 
 
 def test_a_finished_task_is_never_chased(engine, team):
