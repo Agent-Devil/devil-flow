@@ -246,6 +246,19 @@ def test_a_step_that_turns_out_to_call_another_system_is_no_trial(net, registry)
     assert net.status(shop) == ["completed"] and net.status(ids).count("completed") >= 1
 
 
+def test_workers_that_fail_at_the_same_moment_all_count(net, tmp_path):
+    from concurrent.futures import ThreadPoolExecutor
+    from devil_flow import SQLiteStore, open_store
+    eng = net.eng
+    if isinstance(eng.store, SQLiteStore):
+        eng = Engine(open_store(str(tmp_path / "f.db")), eng.registry, eng.clock, breaker_threshold=99)
+    own = eng.for_tenant("default")
+    with ThreadPoolExecutor(6) as pool:
+        for i in range(10):
+            list(pool.map(lambda _: own._breaker_failure(f"https://{i}.in", {}), range(6)))  # raises what a worker raised
+    assert [b["failures"] for b in eng.breakers()] == ([6] * 10 if eng.breaker_threshold == 99 else [5] * 10)
+
+
 def test_many_workers_do_not_wait_for_each_other(net, tmp_path):
     from concurrent.futures import ThreadPoolExecutor
     from devil_flow import SQLiteStore, open_store
