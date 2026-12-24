@@ -11,6 +11,9 @@ be too much for one database, and a full database stops everything, also a yes t
 The files are counted from what each table says about their size. The size of the whole database can't be used for them:
 Postgres keeps the space of what was erased for itself and uses it again, so it wouldn't go down.
 
+For the same reason erasing doesn't help once a Postgres is FULL. Then it needs a bigger plan (and a higher limit here), or
+VACUUM FULL, which itself needs free space and stops the tables while it runs. So act on the warning, not on the end.
+
     DEVIL_FLOW_DB_LIMIT_MB    how big the database may get. Without it 1000 on Postgres (Render's free one holds 1 GB),
                               and no limit for a SQLite file
     DEVIL_FLOW_OPS            where the message goes: "console ops" or "whatsapp +9198..... 1234567", the last being the
@@ -19,6 +22,7 @@ Postgres keeps the space of what was erased for itself and uses it again, so it 
 """
 from __future__ import annotations
 
+import contextlib
 import os
 import threading
 
@@ -74,9 +78,12 @@ class Storage:
                 self._last, self._at = self.measure(), now
             return self._last
 
-    def need(self, size: int, files: bool = False) -> None:
-        """Call this before a transaction for one client is opened: it looks at all clients. Raises NoRoom."""
+    @contextlib.contextmanager
+    def need(self, size: int, files: bool = False):
+        """Around a transaction for one client, not inside it: this looks at all clients. Raises NoRoom. What was refused
+        in the end gives its room back, or somebody could use it all up with files that are never taken."""
         if self.limit is None:
+            yield
             return
         size = int(size * IN_THE_DATABASE) if files else size
         used = self._now()
@@ -84,6 +91,14 @@ class Storage:
             raise NoRoom("there is no room for new photos and files just now. Requests, answers and messages still work")
         if used["total"] + size > FULL * self.limit:
             raise NoRoom("there is no room for new messages just now. Requests and answers still work")
+        self._count(used, size, files)
+        try:
+            yield
+        except BaseException:
+            self._count(used, -size, files)
+            raise
+
+    def _count(self, used: dict, size: int, files: bool) -> None:
         with self._lock:
             used["total"] += size
             used["files"] += size if files else 0
@@ -104,7 +119,8 @@ class Storage:
         if self.store.one("SELECT 1 AS x FROM outbox WHERE tenant = ? AND created_at > ?", (OURS, now - DAY)):
             return False
         text = (f"The database is {used['total'] / self.limit:.0%} full ({used['total'] / MB:.0f} of {self.limit / MB:.0f} MB). Photos and files take "
-                f"{used['files'] / (FILES * self.limit):.0%} of their part. At 100% of it no new ones are taken; at {FULL:.0%} of the whole no new chat messages either.")
+                f"{used['files'] / (FILES * self.limit):.0%} of their part. At 100% of it no new ones are taken; at {FULL:.0%} of the whole no new chat messages either. "
+                + ("Erasing doesn't make a Postgres smaller, so plan a bigger one now." if self.store.kind == "postgres" else ""))
         to = (os.environ.get(OPS) or "").split()
         print(text, flush=True)
         channel, address = to[:2] if len(to) >= 2 else ("console", "devil.ai")
