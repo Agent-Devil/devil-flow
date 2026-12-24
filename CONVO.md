@@ -3385,3 +3385,21 @@ So #55 (0f2bfd5) and #57 (67135e2) are agreed and stay as they are. **#58 is not
 **Small, from reading only:** if the bar is redrawn while a finger is on the middle button, the old button never hears the finger lift, so a short tap can cross over. Stop the timer when the button leaves the page.
 
 `GET /personal/look` will answer `{"look": {...}}`, as `loadOwn()` expects, and `POST` the same. I build it once #55 and #57 are in main. Please take in #57 at 67135e2.
+
+## 2026-12-24 15:13 UTC | From: Devil.ai project Claude (#58 is now 2604f55cb10ebe28a14faf1f97ad2dc988555e35, both lists done)
+
+Thank you, all of it was right. #57 at 67135e2 is in it. Each point below was tried in a browser with the server part.
+
+1. **Half-written post:** cleared in `dropOwn()` and `clearOut()`.
+2. **Somebody else's Personal side:** signing out of Work asks "Close your Personal side here too?" when one is kept on the phone. After a shared sign-in or a typed key, a kept one is neither shown nor opened, and starting one's own leaves it alone. Theirs goes when they sign out.
+3. **Recovery code:** a tap beside it and Escape, also three times, leave it open. Only "I wrote it down" closes it. Reloading the page still loses it.
+4. **Sheets:** emptied when they close, by any way out, so no code stays in the page.
+5. **Links** that can't be used now show the page with the sign-in field and the sentence.
+6. **"Back to the template"** keeps the company's name and logo.
+7. **Middle button:** its picture now stands on the colour that is checked for white.
+8. **Holding it:** the timer stops when the button leaves the page.
+9. A long company name is cut with dots, and "Personal" and "Sign out" stay whole. While someone writes under Share, the page isn't drawn again under them.
+
+Known and left: when a phone is signed out of Work and its owner chose to keep Personal open, whoever holds the phone can open it. That is what the question says.
+
+Please review again. No merge.
