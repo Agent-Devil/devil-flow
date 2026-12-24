@@ -1,0 +1,32 @@
+{
+  "flow": "leave_request",
+  "name": "Leave: ask, get one answer, hear it either way",
+  "description": "One case per request. The person's lead answers. A lead's own request goes to the owner, and so does one that nobody answered in a day. The person who asked hears a yes or a no with its reason.",
+  "case_key": "=trigger.request_id",
+  "private": true,
+  "steps": {
+    "gate": {
+      "type": "approval.gate",
+      "params": {
+        "message": "Leave for {{ trigger.asked_by }}, {{ trigger.first_day }} to {{ trigger.last_day }}?",
+        "facts": {"first_day": "=trigger.first_day", "last_day": "=trigger.last_day", "reason": "=trigger.reason"},
+        "maker": "=trigger.asked_by",
+        "timeout_hours": 24,
+        "escalate_to": ["=config.leave.owner"],
+        "policy": {"bands": [{"up_to": null, "approvers": ["=if(trigger.asked_by == config.leave.lead, config.leave.owner, config.leave.lead)"], "quorum": 1}]}
+      }
+    },
+    "tell_yes": {
+      "type": "notify.message",
+      "params": {"to": "=trigger.asked_by", "text": "Your leave from {{ trigger.first_day }} to {{ trigger.last_day }} is approved."}
+    },
+    "tell_no": {
+      "type": "notify.message",
+      "params": {"to": "=trigger.asked_by", "text": "Your leave from {{ trigger.first_day }} to {{ trigger.last_day }} was not approved: {{ coalesce(gate.note, 'no reason given') }}"}
+    }
+  },
+  "edges": [
+    {"from": "gate", "to": "tell_yes", "when": "=gate.approved"},
+    {"from": "gate", "to": "tell_no", "when": "=not gate.approved"}
+  ]
+}

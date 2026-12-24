@@ -29,6 +29,7 @@ These need a person's token:
 
 The screen for a client's people (screen.py):
   GET  /app                                the page, no data in it
+  GET  /home                               the start page: one thing at a time, and forms to ask with (home_screen.py)
   GET  /app/data                           what it shows (needs a person's token)
   POST /app/submit                         {door, values, submission_id?}  send in a form (needs a person's token)
   POST /app/design/approve|decline         {proposal_id, seen, note?}  (needs an approver's token; design_screen.py)
@@ -55,7 +56,7 @@ import re
 import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-from . import audit, company_screen, connect_screen, design_screen, insights, intake, screen
+from . import audit, company_screen, connect_screen, design_screen, home_screen, insights, intake, screen
 from .channels import handle_whatsapp_replies, verify_meta_signature
 from .access import Session, Users
 from .discovery import booking, call_page
@@ -302,6 +303,10 @@ class Api:
                         return self._send(200, {"ok": True})
                     if path == "/app" and method == "GET":
                         return screen.send_page(self)
+                    if path == "/home" and method == "GET":
+                        return home_screen.send_page(self)
+                    if path in home_screen.FONTS and method == "GET":
+                        return home_screen.send_font(self, path)
                     # ---------------- public routes with their own checks
                     if path == "/approve":
                         return self._approve_page(method, q, raw)
