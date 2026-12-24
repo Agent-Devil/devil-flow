@@ -4,6 +4,7 @@ from .core import (ApprovalGateStep, ClaimKeyStep, FailStep, HttpGetStep, HttpPo
 from .india import (GstChecksStep, NotifyStep, PayablesPlanStep, PayoutStep, ReaderStep, TallyVoucherStep,
                     gstin_valid)
 from .learn import RecallStep, RememberStep
+from .posts import PostCheckStep
 from .skills import ClassifyStep, MatchStep, ReportStep
 from .table_files import TableFilesStep
 
@@ -12,7 +13,7 @@ def default_registry() -> Registry:
     r = Registry()
     for cls in (SetStep, FailStep, ClaimKeyStep, HumanTaskStep, ApprovalGateStep, HttpGetStep, HttpPostStep,
                 ClassifyStep, MatchStep, ReportStep, RecallStep, RememberStep,
-                TableFilesStep,
+                TableFilesStep, PostCheckStep,
                 ReaderStep, GstChecksStep, PayablesPlanStep, TallyVoucherStep, PayoutStep, NotifyStep):
         r.add(cls())
     return r
