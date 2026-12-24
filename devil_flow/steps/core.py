@@ -7,6 +7,7 @@ import urllib.request
 
 from .. import expr
 from ..errors import DataError, PermanentError, Suspend, TransientError
+from ..limits import own_limits
 from .base import NOT_DONE, StepType
 
 
@@ -92,7 +93,9 @@ class ApprovalGateStep(StepType):
       policy        {"bands": [{"up_to": 50000, "approvers": ["owner"], "quorum": 1},
                                {"up_to": null,  "approvers": ["owner", "partner"], "quorum": 2}]}
       timeout_hours how long before the request expires (default 24)
-      escalate_to   people asked once if the first round expires
+      escalate_to   people asked once if the first round expires, each within their own limit. As many people as
+                    before must agree, and a yes that was given stands. With too few new people, whoever was
+                    silent is reminded instead
       channel       default channel when a person has none (console, whatsapp)
 
     Approver ids are looked up in config.people: {"owner": {"address": "+9198...", "channel": "whatsapp"}}.
@@ -151,7 +154,7 @@ class ApprovalGateStep(StepType):
         ctx.open_approval(approvers=approvers, quorum=int(band.get("quorum", 1)),
                           timeout_s=float(p.get("timeout_hours") or 24) * 3600, message=p["message"],
                           facts={**(p.get("facts") or {}), "amount": amount}, maker=p.get("maker"), not_by=not_by,
-                          escalate_to=escalate, channel=p.get("channel") or "console")
+                          escalate_to=escalate, channel=p.get("channel") or "console", own_limits=own_limits(p["policy"]["bands"]))
         raise Suspend("waiting for approval", band=band)
 
 
