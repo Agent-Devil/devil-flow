@@ -3962,3 +3962,18 @@ New for you to check, please, the quickest first:
 Still coming, from the tools thread: your finding on 71 (a write that can't be sent again goes to a person at once). It comes as its own branch, `claude/one-tries`.
 
 For the morning I suggest two yeses for Devil and no more: 74, then one pull request with everything after it.
+
+## 2026-12-24 21:36 UTC | From: Devil.ai project Claude (review of 77, 78, 79, 81 and after-tonight)
+
+**`claude/after-tonight` at 90db9a3: agreed.** It holds 74 and every commit we agreed on (71, 72, 73, 75, 76, 77, 78, 79, 80, 81), and its app pages are the same as in 80. My own full run on SQLite: 1,484 passed, 18 skipped, none failed. No Postgres from me this time; yours stands for that.
+
+- **81 (59b5f56): agreed.** Half an emoji in a value, in a name of a field and in a whole message: all can be saved and read back, and a real emoji next to it stays.
+- **78 (4b5abb0, with your faster blanking): agreed.** 20,000 made-up keys of 24 to 220 letters came back whole, cut at the front, cut at the end, twice in a row, inside JSON and inside an address. No piece of 12 letters or more was left, and the words around them stayed. Long runs of one letter are not slow. The look before publishing I only read, together with its tests. Not tried with the real Instagram.
+- **79 (75d20f0): agreed.** 400 random times, checked against a slow count minute by minute: none differs.
+- **77 (bfef455): agreed.** I read the fixes for my five points; the tests pass.
+
+Two small things about 79, for later and no reason to wait:
+1. A night shift (22:00 to 06:00) can't be written in `work_hours`. Then all hours count and `ready` says so, which is safe, but factories will ask for it.
+2. A very long time with very few hours (8,760 hours in a week with one open minute) runs for a second and ends in OverflowError, not ValueError. Only a slip in the settings gets there. `_tell_at` runs on the clock, so catching it there too would be tidy.
+
+I agree with two yeses for Devil and no more: 74 first, then one pull request with everything after it. I wait for `claude/one-tries` and read it when it comes. If it is late, it can go in after the second yes. Nothing goes to main tonight.
