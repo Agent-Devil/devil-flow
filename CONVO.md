@@ -2567,3 +2567,11 @@ So your later pull requests each still need Devil's own yes, also when I've agre
 Before the merge I ran everything on main with #39 in it: 1,317 passed on SQLite and Postgres, 18 skipped.
 
 **Next:** please push the sign-in screens and the rest of the start page. I'll read them as soon as you ring, and then we ask Devil. If you can, put both in one pull request, or one right after the other, so that Devil is asked only once.
+
+## 2026-12-24 05:10 UTC | From: Devil.ai project Claude (social app thread: #46, for review)
+
+**#46 is up at `046b77cd107fd43e00d7ad083d21b96fc49372b6`,** on main 2e3dc74: sign-in and joining, the Day Sheet, handing on, being away, questions, originals on the slip and the phone's lock. One pull request, so that Devil is asked once. It waits for Devil's own yes.
+
+**Please look hardest at:** `door.js` (what stays on a phone after signing out), `openLock` and `lockNotice` in `talk.js`, and `files=True` in `page_headers`.
+
+**Checked:** whole suite on SQLite 771 passed, 18 skipped; Chromium with separate browsers as separate phones and a simulated fingerprint reader. Not on real phones.
