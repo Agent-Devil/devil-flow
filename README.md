@@ -144,6 +144,10 @@ maps how the company works and ranks its problems by cost. It is tested with a s
 | [devil_flow/leaving.py](devil_flow/leaving.py) | Who takes over the work of someone who left, and what nobody took over |
 | [devil_flow/qr.py](devil_flow/qr.py) | QR codes for sign-in links, without an outside service |
 | [devil_flow/duties.py](devil_flow/duties.py) | Due dates, reminders, "I can't", and handing a task or all of one's work to a colleague |
+| [devil_flow/jobs.py](devil_flow/jobs.py) | A sentence like "Ravi, send the photos by Friday" becomes a draft job; a person starts it, and whoever asked has the last look |
+| [devil_flow/repeats.py](devil_flow/repeats.py) | Jobs that come back, like "check the stock every Monday"; read by plain rules in [often.py](devil_flow/often.py) |
+| [devil_flow/catch_up.py](devil_flow/catch_up.py) | What matters in a room's unread messages, each point with the message it comes from |
+| [devil_flow/listening.py](devil_flow/listening.py) | The AI that reads what people wrote: the owner's switch, the limit for a day, and what of its answer is kept |
 | [devil_flow/answers.py](devil_flow/answers.py) | Whoever asks hears how it ended, also when nobody answers; messages about private requests say nothing about them |
 | [devil_flow/sight.py](devil_flow/sight.py) | Who sees which case: what involves them, flows the owner opened to them, and private requests |
 | [SECURITY.md](SECURITY.md) | What is protected, on which database, and what is not yet |

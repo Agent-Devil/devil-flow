@@ -60,6 +60,11 @@ These need a person's token:
   POST /sign-in/codes                      {user_id?, page?} -> {code, expires_at, link, qr}  one device, ten minutes
   GET  /devices  POST /sign-out            {device?}  this person's own devices
   POST /join-code  POST /join-code/stop    {page?}  the code for the wall
+  POST /jobs/read                          {words} or {room_id, n} -> drafts: who, what, until when (jobs.py); starts nothing
+  POST /jobs                               {who, what, due_at?, send_id} -> {case_id}; the colleague does it, the asker checks it
+  GET|POST /repeats                        jobs that come back: {who, what, often, minute?, send_id}; /repeats/{id}/stop (repeats.py)
+  POST /rooms/{id}/catch-up                what matters in the messages one hasn't read, each with its message (catch_up.py)
+  GET  /listener                           whether jobs and the AI are there; POST /listener {on}, owner only (listening.py)
   GET  /joining                            who asks to join; POST /joining/{id}/let-in {number, role?, title?} | refuse
   GET  /stories                            ?topic=  news from outside, their topics first; POST /stories/topics {topics} (stories.py)
   GET  /look                               {company, mine, may_set}; POST /look {look}, the whole of one's own (looks.py)
@@ -112,7 +117,7 @@ import re
 import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-from . import audit, company_screen, connect_screen, design_screen, home_screen, insights, intake, personal, qr, screen, social
+from . import audit, company_screen, connect_screen, design_screen, home_screen, insights, intake, jobs, personal, repeats, qr, screen, social
 from .channels import handle_whatsapp_replies, verify_meta_signature
 from .delivery import Deliveries
 from .access import Session, Users
@@ -230,7 +235,8 @@ def _person_route(s: Session, method: str, path: str, q: dict, body: dict) -> tu
     if body.get("tenant") not in (None, s.user.tenant):
         raise AccessDenied("this token is for another client")
     ours = insights.person_route(s, method, path, q, body) or social.person_route(s, method, path, q, body) \
-        or counter_route(s, method, path, body, _code)
+        or counter_route(s, method, path, body, _code) \
+        or jobs.person_route(s, method, path, q, body) or repeats.person_route(s, method, path, body)
     if ours:
         return ours
     route = (method, path)

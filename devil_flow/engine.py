@@ -1022,16 +1022,18 @@ class Engine:
         self._succeed(task, flow, output, edges, actor=actor, check_lease=False)
 
     def tick(self) -> list[dict]:
-        """Start the cases that timers owe (schedule.py), remind people (duties.py), pass on what waits for someone who
+        """Start the cases that timers owe (schedule.py) and the jobs that come back (repeats.py), remind people (duties.py), pass on what waits for someone who
         is away (away.py), erase what is past its time (originals.py, personal.py), then handle approvals past their deadline: ask once more
         if the gate says so, else hand to a person. Returns what happened to the approvals."""
         from .away import Away
         from .originals import forget_old
         from .personal import forget_old as forget_personal
+        from .repeats import start_due as start_repeats
         from .schedule import Timers
 
         self._all_clients_only("the approval clock")
         Timers(self).start_due()
+        start_repeats(self)
         Away(self).cover_all()
         self._duties().chase()
         forget_old(self)

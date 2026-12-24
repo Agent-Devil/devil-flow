@@ -1,0 +1,56 @@
+{
+  "flow": "quick_job",
+  "name": "A job for a colleague",
+  "description": "One case per job somebody hands to a colleague in a sentence. The colleague does it, or whoever it was handed on to, then whoever asked looks at it and says it is fine or what is still missing. After it came back twice, the two are asked to talk. A job for oneself needs no second look.",
+  "case_key": "=trigger.job_id",
+  "steps": {
+    "do": {
+      "type": "human.task",
+      "params": {
+        "assignee": "=trigger.who",
+        "title": "{{ trigger.what }}",
+        "instructions": "{{ coalesce(trigger.asked_by, case.started_by) }} asks: {{ trigger.what }}",
+        "due_hours": "=trigger.due_hours"
+      }
+    },
+    "check": {
+      "type": "human.task",
+      "params": {
+        "assignee": "=case.started_by",
+        "title": "Is this done? {{ trigger.what }}",
+        "instructions": "Marked as done. {{ coalesce(do.note, '') }}"
+      }
+    },
+    "again": {
+      "type": "human.task",
+      "params": {
+        "assignee": "=trigger.who",
+        "same_as": "do",
+        "title": "{{ trigger.what }}",
+        "instructions": "Not finished yet. Still missing: {{ coalesce(check.missing, 'please ask what') }}"
+      }
+    },
+    "check_again": {
+      "type": "human.task",
+      "params": {
+        "assignee": "=case.started_by",
+        "title": "Is it done now? {{ trigger.what }}",
+        "instructions": "Marked as done again. {{ coalesce(again.note, '') }}"
+      }
+    },
+    "talk": {
+      "type": "human.task",
+      "params": {
+        "assignee": "=case.started_by",
+        "title": "Please talk it over: {{ trigger.what }}",
+        "instructions": "This came back twice. A short talk will help more than another message. Close this when it is settled."
+      }
+    }
+  },
+  "edges": [
+    {"from": "do", "to": "check", "when": "=trigger.who != case.started_by"},
+    {"from": "check", "to": "again", "when": "=check.fine != true"},
+    {"from": "again", "to": "check_again"},
+    {"from": "check_again", "to": "talk", "when": "=check_again.fine != true"}
+  ]
+}

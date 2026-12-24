@@ -72,9 +72,17 @@ class HumanTaskStep(StepType):
         "channel": {"type": "string"},
         "due_hours": {"type": "number"},
         "due": {"type": "string"},
+        "same_as": {"type": "string"},
     }
     description = ("Pause and ask a person to do something and enter the result (complete it with resolve/complete). "
-                   "due_hours, or due as 2026-12-30, says when it is needed.")
+                   "due_hours, or due as 2026-12-30, says when it is needed. "
+                   "same_as names an earlier human.task: whoever had that one last gets this one too, also after it was handed on.")
+
+    def check(self, step, flow):
+        before = step.params.get("same_as")
+        if before is not None and (before not in flow.ancestors(step.id) or flow.steps[before].type != self.name):
+            return ["same_as must name a human.task that comes before this one"]
+        return []
 
     def run(self, ctx, p):
         from ..duties import due_of
@@ -82,6 +90,9 @@ class HumanTaskStep(StepType):
             due = due_of(p, ctx.now.timestamp())
         except ValueError as e:
             raise DataError(f"the time this is needed: {e}") from None
+        had = ctx.engine.assignee(ctx.case_id, p["same_as"]) if p.get("same_as") else None
+        if had and ctx.engine.may_take(had):
+            p = {**p, "assignee": had}
         person = contact(ctx.config, p["assignee"]) or {}
         ctx.send(p.get("channel") or person.get("channel", "console"), person.get("address", p["assignee"]),
                  {"kind": "human_task", "case_id": ctx.case_id, "step": ctx.step_id, "title": p["title"],
