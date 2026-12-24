@@ -518,9 +518,9 @@ class Api:
                     self.connection.settimeout(LONGEST_SEND)
                 return bytes(raw)
 
-            def _json(self, raw: bytes):
+            def _json(self, raw: bytes, anything: bool = False):
                 body = json.loads(raw or b"{}", parse_constant=_no_number)
-                if not isinstance(body, dict):
+                if not anything and not isinstance(body, dict):
                     raise ValueError("the body must be a JSON object")
                 return body
 
@@ -695,7 +695,7 @@ class Api:
                 if (self.headers.get("Content-Type") or "").startswith("application/x-www-form-urlencoded"):
                     values = {k: v[0] for k, v in urllib.parse.parse_qs(raw.decode()).items()}
                 else:
-                    values = self._json(raw)
+                    values = self._json(raw, anything=True)  # the door says itself what is wrong with it
                 sent_id = values.get("submission_id") if isinstance(values, dict) else None
                 try:
                     doors.receive(door, values, self.headers.get("Idempotency-Key") or sent_id)

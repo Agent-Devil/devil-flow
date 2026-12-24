@@ -178,7 +178,9 @@ so many workers can run side by side and never take the same step (a test runs 6
 to check this). The worker gets a **lease** (default 5 minutes) and renews it while the step runs.
 If it dies, the lease runs out and another worker takes the step over. After an hour a step counts as stuck and its
 lease is no longer renewed. A step in which a worker stopped three times goes to a person. When the worker inside the
-web service no longer goes round, `/health` answers 503, so that the host starts the service again.
+web service no longer goes round, `/health` answers 503, so that the host starts the service again. The web service lets go
+of a caller who is silent for 30 seconds, refuses a body that did not arrive whole, and gives an answer (500, with the reason
+in the log only) when something breaks on our side.
 
 ### 3. Running it
 The step's params are filled in from earlier steps' results with expressions like `=read.amounts.total`
