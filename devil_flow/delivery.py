@@ -3,6 +3,9 @@
 * A message that could not be sent for a passing reason stays 'pending' and is tried again after 30 seconds, then after
   one minute, two, four, up to an hour apart. After TRIES tries, or at once for a lasting reason (wrong number, no
   WhatsApp, not set up), it is 'failed': the case's record says so and the client's ops contact is told.
+* When something is wrong with the client's WhatsApp account (key expired, bill not paid, not set up), nothing is wrong
+  with the message. It waits up to ACCOUNT_FOR seconds and is tried every ACCOUNT_WAIT. A warning by the same WhatsApp
+  would not arrive either, so our own team reads it in the server's log.
 * WhatsApp first says yes to a message and may report minutes later that it did not arrive. That report counts like a
   failed try.
 * Whoever sends takes the message first, for HOLD seconds. Two senders never send the same one, and if a sender dies the
@@ -26,24 +29,31 @@ FIRST_WAIT = 30
 LONGEST_WAIT = 3600
 HOLD = 120
 CHAT_FOR = 1800
+ACCOUNT_WAIT = 600
+ACCOUNT_FOR = 3 * 86400
 
 # Meta's error codes that pass by themselves: too many messages (4, 80007, 130429, 131056) and trouble on their side.
 # https://developers.facebook.com/documentation/business-messaging/whatsapp/support/error-codes
 PASSING = {2, 4, 80007, 130429, 131000, 131016, 131056, 131057, 133004}
+# Trouble with the account: the key, its rights, a restriction, the bill, the registration of the number.
+ACCOUNT = {0, 3, 10, 190, *range(200, 300), 368, 131005, 131031, 131037, 131042, 131045, 133010}
 
 
 class SendError(RuntimeError):
-    """A message that did not go out. `again` says whether trying later can help."""
+    """A message that did not go out, and why: "passing", "account", or "lasting" when trying again can't help."""
 
-    def __init__(self, message: str, again: bool = False):
+    def __init__(self, message: str, why: str = "lasting"):
         super().__init__(message)
-        self.again = again
+        self.why = why
 
 
-def worth_another_try(status: int | None, code: int | None) -> bool:
+def why_not(status: int | None, code: int | None) -> str:
+    """What Meta's answer means. `status` is None in a report that comes later."""
     if code in PASSING:
-        return True
-    return status is not None and (status in (408, 429) or status >= 500)
+        return "passing"
+    if code in ACCOUNT or (code is None and status in (401, 403)):
+        return "account"
+    return "passing" if status is not None and (status in (408, 429) or status >= 500) else "lasting"
 
 
 @dataclass
@@ -68,7 +78,11 @@ class Deliveries:
         rows = self.store.all(
             "SELECT o.* FROM outbox o LEFT JOIN deliveries d ON d.msg_id = o.msg_id "
             "WHERE o.status = 'pending' AND o.channel <> 'tally_bridge' AND COALESCE(d.next_at, 0) <= ? "
-            "ORDER BY o.created_at LIMIT ?", (now, limit))
+            # not the rest of a chat whose earlier message is waiting: it would take up the places of others
+            "AND NOT (o.case_id IS NULL AND o.body LIKE ? AND EXISTS (SELECT 1 FROM outbox e JOIN deliveries w ON w.msg_id = e.msg_id "
+            "WHERE e.status = 'pending' AND e.case_id IS NULL AND e.tenant = o.tenant AND e.channel = o.channel AND e.recipient = o.recipient "
+            "AND e.created_at < o.created_at AND w.next_at > ?)) "
+            "ORDER BY o.created_at LIMIT ?", (now, '%"booking"%', now, limit))
         for r in rows:
             r["body"] = loads(r["body"])
         return rows
@@ -98,10 +112,10 @@ class Deliveries:
             if self._still_ours(m, turn):  # else Meta's report that it failed was faster than we are
                 self._close(m["msg_id"], "sent", None)
 
-    def failed(self, m: dict, turn: Turn, error: str, again: bool) -> None:
+    def failed(self, m: dict, turn: Turn, error: str, why: str) -> None:
         with self.store.tx():
             if self._still_ours(m, turn):
-                self._not_through(m, turn.n, error, again)
+                self._not_through(m, turn.n, error, why)
 
     # ---------------------------------------------------------------- what Meta reports later
 
@@ -132,27 +146,29 @@ class Deliveries:
             m = self._row(msg_id)
             if m["status"] not in ("pending", "sent"):
                 return False
-            self._not_through(m, int(n), f"WhatsApp error {code}: {details}"[:500], worth_another_try(None, code))
+            self._not_through(m, int(n), f"WhatsApp error {code}: {details}"[:500], why_not(None, code))
         return True
 
     # ---------------------------------------------------------------- by hand
 
     def resend(self, tenant: str, msg_id: str | None = None) -> int:
-        """Send a client's failed messages again, or one of them, after somebody fixed the reason. It gets TRIES new tries."""
-        rows = self.store.all("SELECT * FROM outbox WHERE tenant = ? AND status = 'failed' ORDER BY created_at", (tenant,))
+        """After somebody fixed the reason: send a client's failed messages again, or one of them, with TRIES new tries.
+        Those that still wait for their next try go out now."""
+        rows = self.store.all("SELECT * FROM outbox WHERE tenant = ? AND (status = 'failed' OR (status = 'pending' AND error IS NOT NULL)) "
+                              "ORDER BY created_at", (tenant,))
         n = 0
         for m in rows:
             if msg_id not in (None, m["msg_id"]):
                 continue
             with self.store.tx():
-                if not self.store.run("UPDATE outbox SET status = 'pending', error = NULL WHERE msg_id = ? AND status = 'failed'", (m["msg_id"],)):
+                if not self.store.run("UPDATE outbox SET status = 'pending', error = NULL WHERE msg_id = ? AND status = ?", (m["msg_id"], m["status"])):
                     continue
                 if self._over(m):
                     self._close(m["msg_id"], "dropped", "no longer needed")
                     continue
                 # the count goes on, so that a late report about an old try is not taken for one about a new try
                 self.store.run("UPDATE deliveries SET before = tries, next_at = 0 WHERE msg_id = ?", (m["msg_id"],))
-                if m["case_id"]:
+                if m["case_id"] and m["status"] == "failed":
                     self.engine._append(m["case_id"], "message_again", None, self._about(m))
             n += 1
         return n
@@ -175,11 +191,17 @@ class Deliveries:
     def _close(self, msg_id: str, status: str, error: str | None) -> None:
         self.store.run("UPDATE outbox SET status = ?, sent_at = ?, error = ? WHERE msg_id = ?", (status, self.engine.clock.now(), error, msg_id))
 
-    def _not_through(self, m: dict, n: int, error: str, again: bool) -> None:
+    def _not_through(self, m: dict, n: int, error: str, why: str) -> None:
         now = self.engine.clock.now()
         n -= self.store.one("SELECT before FROM deliveries WHERE msg_id = ?", (m["msg_id"],))["before"]
-        at = now + min(LONGEST_WAIT, FIRST_WAIT * 2 ** (n - 1))
-        if again and n < TRIES and (at <= m["created_at"] + CHAT_FOR or not self._is_chat(m)):
+        if why == "account":
+            at, until = now + ACCOUNT_WAIT, m["created_at"] + ACCOUNT_FOR
+            self._tell_us(m, error)
+        else:
+            at, until = now + min(LONGEST_WAIT, FIRST_WAIT * 2 ** min(n - 1, 20)), float("inf")
+        if self._is_chat(m):
+            until = m["created_at"] + CHAT_FOR
+        if at <= until and (why == "account" or (why == "passing" and n < TRIES)):
             self.store.run("UPDATE deliveries SET next_at = ? WHERE msg_id = ?", (at, m["msg_id"]))
             self.store.run("UPDATE outbox SET status = 'pending', error = ? WHERE msg_id = ?", (error, m["msg_id"]))
             return
@@ -197,6 +219,13 @@ class Deliveries:
 
     def _about(self, m: dict) -> dict:
         return {"msg_id": m["msg_id"], "channel": m["channel"], "to": m["recipient"], "kind": self._body(m).get("kind")}
+
+    def _tell_us(self, m: dict, error: str) -> None:
+        """One line in the server's log for each client and reason, not one for each message. The part before the colon
+        is the reason; behind it Meta puts the time and a number of its own, which differ each time."""
+        if not any(e["error"].split(":")[0] == error.split(":")[0] for e in self.store.all(
+                "SELECT error FROM outbox WHERE tenant = ? AND channel = ? AND status = 'pending' AND error IS NOT NULL", (m["tenant"], m["channel"]))):
+            print(f"client {m['tenant']}: no {m['channel']} message gets out until somebody fixes this: {error}", flush=True)
 
     def _warn(self, m: dict, error: str) -> None:
         """Tell the client's ops contact, unless it is they whom we can't reach."""
