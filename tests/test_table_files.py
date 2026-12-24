@@ -329,3 +329,29 @@ def test_wrong_keys_stop_for_us(engine, world, s3):
     assert engine.case(cid)["status"] == "blocked"
     record = json.dumps(engine.journal(cid), default=str)
     assert "does not let us in" in record and "InvalidAccessKeyId" in record and "practice-key" not in record
+
+
+def test_numbers_sent_as_text_are_kept_as_numbers_when_asked(save, folder):
+    kinds = {"columns": {"n": "whole number"}, "numbers": ["total"]}
+    assert save([{"id": 1, "total": "10.50", "n": "9007199254740993", "sku": "007"}, {"id": 2, "total": "-3", "n": "4.00", "sku": "8"},
+                 {"id": 3, "total": 7, "n": None, "sku": "9"}], **kinds)["saved"] == 3
+    assert save([{"id": 4, "total": "0.00", "n": 5, "sku": "10"}], **kinds)["saved"] == 1
+    rows = stored(folder / "acme" / "lake" / "orders")
+    assert [(r["total"], r["n"]) for r in rows] == [(10.5, 9007199254740993), (-3.0, 4), (7.0, None), (0.0, 5)]
+    assert rows[0]["sku"] == "007"  # nobody asked: text stays text
+
+
+@pytest.mark.parametrize("bad", ["10,50", "nan", "inf", "1e999", "1e3", "9" * 400, "", " 5", "₹10", "1_000", "१०", "5\n", True])
+def test_text_that_is_not_plainly_a_number_goes_to_a_person(save, folder, bad):
+    assert save([{"id": 1, "total": "1.00"}, {"id": 2, "total": bad}], numbers=["total"]) == "needs_human"
+    assert not (folder / "acme" / "lake" / "orders").exists()
+
+
+def test_a_whole_number_column_refuses_parts_and_too_big(save, folder):
+    for bad in ("4.5", str(2**63)):
+        assert save([{"id": 1, "n": bad}], columns={"n": "whole number"}) == "needs_human"
+
+
+def test_columns_goes_before_numbers(save, folder):
+    assert save([{"id": 1, "total": "10.50"}], numbers=["total"], columns={"total": "text"})["saved"] == 1
+    assert stored(folder / "acme" / "lake" / "orders")[0]["total"] == "10.50"

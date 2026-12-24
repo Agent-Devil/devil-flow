@@ -1,7 +1,7 @@
 {
   "flow": "data_sync_files",
   "name": "Data sync to files: keep the shop's orders as a table in S3",
-  "description": "One case per sync window (for example each hour). Reads the shop's orders, all pages of them, and saves them into a table kept as files in an S3 bucket (Delta format), matched on the order id: an order that changed is replaced, not doubled. If the storage is down, the step waits and retries. If the shop answers without an order list, the case stops for a person. A shop with other words for things needs only settings, not another flow: config.shop.query_names, query_always, auth_as, list and total (README, 'A real shop'). When the shop's orders carry a time of last change, name that field in config.lake.newest_by, so that a late retry cannot put old values back.",
+  "description": "One case per sync window (for example each hour). Reads the shop's orders, all pages of them, and saves them into a table kept as files in an S3 bucket (Delta format), matched on the order id: an order that changed is replaced, not doubled. If the storage is down, the step waits and retries. If the shop answers without an order list, the case stops for a person. A shop with other words for things needs only settings, not another flow: config.shop.query_names, query_always, auth_as, list and total (README, 'A real shop'). When the shop's orders carry a time of last change, name that field in config.lake.newest_by, so that a late retry cannot put old values back. The amount (config.shop.total) is kept as a number, also when the shop sends it as text; config.lake.columns names the kind of other columns, like {total_tax: number}.",
   "case_key": "=trigger.window",
   "steps": {
     "fetch": {
@@ -61,9 +61,8 @@
         "secret_key_secret": "aws_secret_key",
         "region": "=config.lake.region",
         "endpoint_url": "=config.lake.endpoint_url",
-        "columns": {
-          "total": "number"
-        }
+        "numbers": "=[coalesce(config.shop.total, 'total')]",
+        "columns": "=config.lake.columns"
       }
     },
     "tell_ops": {

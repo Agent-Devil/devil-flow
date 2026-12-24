@@ -227,8 +227,8 @@ WooCommerce:  {"orders_url": "https://<shop>/wp-json/wc/v3/orders", "auth_as": "
 
 Without `status: any` Shopify leaves out closed orders. The sync asks from two minutes before its window, because WooCommerce
 leaves out what changed exactly at the moment asked for; an order seen twice is stored once. These settings follow the shops'
-own pages and were tried on stand-ins, not yet on a real shop. WooCommerce sends amounts as text (`"10.50"`), which the version that
-saves files (`data_sync_files`) still refuses: there the case stops for a person and nothing is saved.
+own pages and were tried on stand-ins, not yet on a real shop. Both shops send amounts as text (`"10.50"`). The version that
+saves files (`data_sync_files`) keeps the field named in `total` as a number; name other amounts in `config.lake.columns`.
 
 **Posts are looked at first.** `post.check` counts the letters, hashtags and @ names of a post and opens the link to its
 picture, before anybody is asked to approve it. The writer hears in plain words what the site would refuse ("The picture is
@@ -433,6 +433,9 @@ Know this before using it:
 - Rows must be complete. A field that is missing from a changed order is emptied.
 - A column keeps the kind of value it started with. Another kind, two field names that would become one column, or a whole number
   above 64 bits goes to a person, and nothing of that batch is saved.
+- The order's amount (`config.shop.total`) is kept as a number, also when the shop sends text like `"10.50"`. Every other amount sent
+  as text stays text unless you name it before the first save: `"lake": {..., "columns": {"total_tax": "number"}}`. Text that is not
+  plainly a number (`"10,50"`, `"nan"`, an empty text) goes to a person.
 - `newest_by` must be an ISO time (`2026-12-24T10:00+05:30`; without a zone it means UTC) or a number. Other dates go to a person.
 - Times are kept as text, except `newest_by` and columns set as `time`. Lists and objects are kept as JSON text.
 - **Old versions of the files are never cleaned up**, so an hourly sync makes the bucket grow.
