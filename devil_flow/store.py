@@ -117,6 +117,7 @@ CLIENT_TABLES = {
     "story_topics": "SELECT",
     "repeats": "SELECT, INSERT, UPDATE",
     "repeat_points": "SELECT, INSERT",
+    "mornings": "SELECT, INSERT, UPDATE, DELETE",
     "listener": "SELECT",  # the owner's switch for the AI and what it was used today (listening.py)
     "looks": "SELECT",  # only Looks (looks.py) changes these two: the company's is the owner's
     "logos": "SELECT",
@@ -800,6 +801,14 @@ CREATE TABLE IF NOT EXISTS repeat_points (
     points    TEXT NOT NULL,
     photo     INTEGER NOT NULL,
     PRIMARY KEY (tenant, repeat_id)
+);
+CREATE TABLE IF NOT EXISTS mornings (
+    tenant  TEXT NOT NULL,
+    user_id TEXT NOT NULL,
+    minute  INTEGER NOT NULL,
+    week    TEXT NOT NULL,
+    next_at DOUBLE PRECISION NOT NULL,
+    PRIMARY KEY (tenant, user_id)
 );
 CREATE TABLE IF NOT EXISTS listener (
     tenant TEXT NOT NULL PRIMARY KEY,

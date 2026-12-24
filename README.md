@@ -235,8 +235,8 @@ WooCommerce:  {"orders_url": "https://<shop>/wp-json/wc/v3/orders", "auth_as": "
 
 Without `status: any` Shopify leaves out closed orders. The sync asks from two minutes before its window, because WooCommerce
 leaves out what changed exactly at the moment asked for; an order seen twice is stored once. These settings follow the shops'
-own pages and were tried on stand-ins, not yet on a real shop. WooCommerce sends amounts as text (`"10.50"`), which the version that
-saves files (`data_sync_files`) still refuses: there the case stops for a person and nothing is saved.
+own pages and were tried on stand-ins, not yet on a real shop. Both shops send amounts as text (`"10.50"`). The version that
+saves files (`data_sync_files`) keeps the field named in `total` as a number; name other amounts in `config.lake.columns`.
 
 **A real CRM.** The same for leads, in `config.crm`. `names` gives a field the CRM's name for it (`null` leaves it out), `always` adds
 fields, and `shape` puts them where the CRM wants them. Some CRMs answer "fine" to the call and refuse the lead inside the answer;
@@ -302,6 +302,10 @@ and pauses. A decision is accepted only if its signature matches, it comes from 
 (for WhatsApp, the same phone number), and it is before the deadline. One rejection rejects. If nobody
 answers, the next person is asked once, within their own limit, and as many people as before must agree. Then it hands
 the case to a person.
+
+On WhatsApp the approver gets everything they decide on. The picture (setting `picture`) and a text longer than 1,024
+letters come first, as messages of their own. A message template has room for one line only, so there the picture is
+a link, and a text that had to be cut says so and asks to open the app before answering.
 
 The validator refuses to publish a flow where any path reaches a money step without passing an approval
 gate, and the engine checks again just before paying.
@@ -460,6 +464,9 @@ Know this before using it:
 - Rows must be complete. A field that is missing from a changed order is emptied.
 - A column keeps the kind of value it started with. Another kind, two field names that would become one column, or a whole number
   above 64 bits goes to a person, and nothing of that batch is saved.
+- The order's amount (`config.shop.total`) is kept as a number, also when the shop sends text like `"10.50"`. Every other amount sent
+  as text stays text unless you name it before the first save: `"lake": {..., "columns": {"total_tax": "number"}}`. Text that is not
+  plainly a number (`"10,50"`, `"nan"`, an empty text) goes to a person.
 - `newest_by` must be an ISO time (`2026-12-24T10:00+05:30`; without a zone it means UTC) or a number. Other dates go to a person.
 - Times are kept as text, except `newest_by` and columns set as `time`. Lists and objects are kept as JSON text.
 - **Old versions of the files are never cleaned up**, so an hourly sync makes the bucket grow.

@@ -75,9 +75,15 @@ def _kind(values: list) -> str | None:
 
 
 def _as(kind: str, value, asked: bool):
-    """The value as this kind, or ValueError. asked: the flow named the kind, so a number may become text."""
+    """The value as this kind, or ValueError. asked: the flow named the kind, so a number may become text, and text
+    that is plainly a number ("10.50", as shops send amounts) that number. "10,50", "1e999", "nan" and "" are not plain."""
     if value is None:
         return None
+    if asked and kind in ("number", "whole number") and isinstance(value, str) and re.fullmatch(r"-?[0-9]+(\.[0-9]+)?", value):
+        whole, _, part = value.partition(".")
+        value = float(value) if kind == "number" or part.strip("0") else int(whole)
+        if not math.isfinite(value):
+            raise ValueError
     if kind == "time":
         return _time(value)
     if kind == "text":
@@ -104,6 +110,7 @@ def _name(field) -> str:
 class TableFilesStep(StepType):
     name = "storage.table"
     side_effect = "write"
+    usual_empty = ("columns", "endpoint_url")
     connector = "storage"
     params = {
         "url": {"type": "string", "required": True},
@@ -112,6 +119,7 @@ class TableFilesStep(StepType):
         "rows": {"type": "list", "required": True},
         "newest_by": {"type": "string"},
         "columns": {"type": "object"},
+        "numbers": {"type": "list"},
         "access_key_secret": {"type": "string"},
         "secret_key_secret": {"type": "string"},
         "region": {"type": "string"},
@@ -121,7 +129,9 @@ class TableFilesStep(StepType):
                    "stored AWS keys) or in the client's own folder. A row whose key is already there replaces it, so sending rows "
                    "again never doubles them. Rows must be complete: a field left out is emptied. Set newest_by to a field like "
                    "updated_at (an ISO time or a number) so that older values never replace newer ones. Set columns, like "
-                   "{total: number}, for a column whose first values do not show its kind (prices that happen to be whole).")
+                   "{total: number}, for a column whose first values do not show its kind (prices that happen to be whole). "
+                   "Such a column also takes numbers sent as text (\"10.50\"). numbers is a list of fields to keep as numbers, "
+                   "for a field whose name comes from config; columns goes before it.")
 
     def check(self, step, flow):
         columns = step.params.get("columns")
@@ -144,6 +154,8 @@ class TableFilesStep(StepType):
         for c, kind in (p.get("columns") or {}).items():
             if kind not in KINDS:
                 raise PermanentError(f"columns.{c}: no such kind as {kind}; use one of {', '.join(KINDS)}", not_applied=True)
+        if not all(isinstance(f, str) and f for f in p.get("numbers") or []):
+            raise PermanentError("numbers must be a list of field names", not_applied=True)
         rows, asked, repeats = self._rows(p)
         done = {"table": p["table"], "received": len(p["rows"]), "repeated": repeats}
         if not rows:
@@ -169,7 +181,7 @@ class TableFilesStep(StepType):
     def _rows(p) -> tuple[list[dict], dict, int]:
         """The rows with column names, one for each key; the kinds the flow asked for; and how many were repeats."""
         key, newest = _name(p["key"]), _name(p["newest_by"]) if p.get("newest_by") else None
-        asked = {_name(c): kind for c, kind in (p.get("columns") or {}).items()}
+        asked = {_name(c): "number" for c in p.get("numbers") or []} | {_name(c): kind for c, kind in (p.get("columns") or {}).items()}
         fields: dict[str, str] = {}  # column in small letters -> the field it came from
         rows = []
         for n, r in enumerate(p["rows"], 1):

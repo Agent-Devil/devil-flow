@@ -1,6 +1,7 @@
 """The data sync against stand-ins that are as strict as Shopify and WooCommerce about names, keys and times."""
 import base64
 import json
+import os
 import re
 from urllib.parse import parse_qs, urlsplit
 
@@ -110,3 +111,25 @@ def test_settings_most_shops_leave_empty_are_not_brought_up(engine, world):
     eng = engine.for_tenant(demo.TENANT)
     found = " ".join(t for _, t in Check(eng, eng.flow("data_sync"), demo.config(world)).run())
     assert "query_names" not in found and "auth_as" not in found and "config.shop.list" not in found
+
+
+@pytest.mark.parametrize("kind", ["shopify", "woo"])
+def test_amounts_sent_as_text_become_numbers_in_the_files(engine, world, sites, tmp_path, monkeypatch, kind):
+    deltalake = pytest.importorskip("deltalake")
+    monkeypatch.setenv("DEVIL_FLOW_FILES_DIR", str(tmp_path))
+    a, _ = sites
+    settings = {"shopify": SHOPIFY, "woo": WOO}[kind]
+    have = [{**o, "total_tax": "1.25", "phone": "0987"} for o in orders(kind, ["2026-01-01T00:10:00Z", "2026-01-01T00:20:00Z"])]
+    reply = shop(kind, have)
+    a.reply = lambda path: reply(path, a.got[-1][2])
+    engine.secrets.put(demo.TENANT, "shop_token", KEYS[kind][0])
+    with open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "flows", "data_sync_files.json"), encoding="utf-8") as fh:
+        fid, _ = engine.publish(json.load(fh))
+    config = {**demo.config(world), "shop": {"orders_url": a.url + "/orders", **settings}, "lake": {"url": "lake", "columns": {"total_tax": "number"}}}
+    cid, _ = engine.start_case(fid, {"window": "w", "since": "2026-01-01T00:00:00Z", "until": "2026-01-01T01:00:00Z"},
+                               tenant=demo.TENANT, config=config)
+    engine.run_until_idle()
+    assert engine.case(cid)["status"] == "completed"
+    rows = deltalake.DeltaTable(str(tmp_path / demo.TENANT / "lake" / "orders")).to_pyarrow_dataset().to_table().to_pylist()
+    amount = settings.get("total", "total")
+    assert sorted((r["id"], r[amount], r["total_tax"], r["phone"]) for r in rows) == [(0, 10.5, 1.25, "0987"), (1, 10.5, 1.25, "0987")]
