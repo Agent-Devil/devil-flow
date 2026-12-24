@@ -143,6 +143,14 @@ def person_route(s: Session, method: str, path: str, q: dict, body: dict) -> tup
         return 200, {"approvals": s.approvals(q.get("case"), q.get("status"))}
     if route == ("POST", "/hand-over"):
         return 200, s.hand_over(body.get("to"))
+    if route == ("GET", "/away"):
+        return 200, {"away": s.away()}
+    if route == ("POST", "/away/preview"):
+        return 200, s.preview_away(body.get("stand_in"), body.get("user_id"), body.get("limit"))
+    if route == ("POST", "/away"):
+        return 200, s.set_away(body.get("until"), body.get("stand_in"), body.get("from"), body.get("user_id"), body.get("limit"))
+    if route == ("POST", "/away/end"):
+        return 200, {"ended": s.end_away(body.get("user_id"))}
     if route == ("GET", "/news"):
         return 200, {"news": s.news(q.get("unseen") == "1")}
     if route == ("POST", "/news/seen"):

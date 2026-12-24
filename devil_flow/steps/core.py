@@ -100,7 +100,8 @@ class ApprovalGateStep(StepType):
       policy        {"bands": [{"up_to": 50000, "approvers": ["owner"], "quorum": 1},
                                {"up_to": null,  "approvers": ["owner", "partner"], "quorum": 2}]}
       timeout_hours how long before the request expires (default 24)
-      escalate_to   people asked once if the first round expires
+      escalate_to   people asked once if the first round expires, or at once when too few others may answer
+                    and the amount is within their own limit
       channel       default channel when a person has none (console, whatsapp)
 
     Approver ids are looked up in config.people: {"owner": {"address": "+9198...", "channel": "whatsapp"}}.
@@ -142,6 +143,7 @@ class ApprovalGateStep(StepType):
         return problems
 
     def run(self, ctx, p):
+        from ..away import own_limits
         amount = float(p.get("amount") or 0)
         band = next(b for b in p["policy"]["bands"] if b.get("up_to") is None or amount <= float(b["up_to"]))
         people = ctx.config.get("people") or {}
@@ -159,7 +161,7 @@ class ApprovalGateStep(StepType):
         ctx.open_approval(approvers=approvers, quorum=int(band.get("quorum", 1)),
                           timeout_s=float(p.get("timeout_hours") or 24) * 3600, message=p["message"],
                           facts={**(p.get("facts") or {}), "amount": amount}, maker=p.get("maker"), not_by=not_by,
-                          escalate_to=escalate, channel=p.get("channel") or "console")
+                          escalate_to=escalate, channel=p.get("channel") or "console", own_limits=own_limits(p["policy"]["bands"]))
         raise Suspend("waiting for approval", band=band)
 
 
