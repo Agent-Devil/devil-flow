@@ -38,10 +38,34 @@ def plain(trigger: dict) -> dict:
     return {k: v for k, v in trigger.items() if isinstance(v, (str, int, float))}
 
 
-def person(user_id: str | None, away: dict | None = None, for_: str | None = None) -> dict | None:
-    """A person as the screens get them. Name and job title stay empty until people can fill them in. `away_until` is
-    set while they are away (away.py), `for` when they answer for someone who is."""
-    return {"id": user_id, "name": None, "title": None, "away_until": ((away or {}).get(user_id) or {}).get("ends_at"), "for": for_} if user_id else None
+class Person(dict):
+    """A person as the screens get them, so that with_names() can find them again in an answer."""
+
+
+def person(user_id: str | None, away: dict | None = None, for_: str | None = None) -> Person | None:
+    """`away_until` is set while they are away (away.py), `for` when they answer for someone who is. The name and the
+    job title are filled in at the very end, by with_names()."""
+    return Person(id=user_id, name=None, title=None, away_until=((away or {}).get(user_id) or {}).get("ends_at"),
+                  for_name=None, **{"for": for_}) if user_id else None
+
+
+def with_names(store, tenant: str, answer):
+    """Fill in the name and job title of everyone in an answer that goes to a screen."""
+    found, todo = [], [answer]
+    while todo:
+        x = todo.pop()
+        if isinstance(x, Person):
+            found.append(x)
+        elif isinstance(x, dict):
+            todo.extend(x.values())
+        elif isinstance(x, (list, tuple)):
+            todo.extend(x)
+    if found:
+        names = {r["user_id"]: r for r in store.all("SELECT user_id, name, title FROM profiles WHERE tenant = ?", (tenant,))}
+        for p in found:
+            known = names.get(p["id"]) or {}
+            p.update(name=known.get("name"), title=known.get("title"), for_name=(names.get(p["for"]) or {}).get("name"))
+    return answer
 
 
 def asked_at(row: dict) -> float:

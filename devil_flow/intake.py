@@ -295,12 +295,13 @@ def who_decides(flow, asker: str, config: dict | None = None, person_field: str 
         return None
     if not isinstance(names, list) or not all(isinstance(n, str) and n for n in names):
         return None
-    names = [n for n in names if n != asker or "maker" not in gates[0].params]
+    not_by = [] if "maker" not in gates[0].params else engine.not_by(engine.tenant, [asker]) if engine else [asker]
+    names = [n for n in names if n not in not_by]
     if engine is None:
         return [person(n) for n in names] or None
     away, out, asked = Away(engine), [], set(names)
     for n in names:  # an amount can be more than the stand-in may decide, so then only say that this person is away
-        other = None if flow.private or gates[0].params.get("amount") else away.stands_in(n, 0, {}, [asker], asked)
+        other = None if flow.private or gates[0].params.get("amount") else away.stands_in(n, 0, {}, not_by or [asker], asked)
         asked.add(other or n)
         out.append(person(other, for_=n) if other else person(n, away.now()))
     return out or None
