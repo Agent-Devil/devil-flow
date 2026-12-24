@@ -30,10 +30,9 @@ import hashlib
 import re
 import secrets as random_secrets
 import uuid
-from datetime import datetime, timezone
 
-from . import expr
 from .errors import AccessDenied
+from .expr import render
 from .sight import person
 from .store import check_tenant, dumps, loads
 
@@ -243,7 +242,7 @@ def who_decides(flow, asker: str, config: dict | None = None, person_field: str 
         return None
     env = {"config": {**flow.config, **(config or {})}, "trigger": {person_field: asker}, "case": {"started_by": asker}}
     try:
-        names = expr.render(names, env, datetime.now(timezone.utc))
+        names = render(names, env)
     except Exception:  # noqa: BLE001  it needs something only a running case has, so there is no answer yet
         return None
     if not isinstance(names, list) or not all(isinstance(n, str) and n for n in names):
