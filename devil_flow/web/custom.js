@@ -4,7 +4,8 @@
 let looks = null, ownLook = {}, trying = null; // looks: what the server keeps (GET /look). trying: chosen in the open sheet, not saved
 const lookFor = which => trying && trying.which === which ? {...worn(which, {}, {}), ...trying.look} : worn(which, (looks && looks.company) || {}, which === 'personal' ? ownLook : (looks && looks.mine) || {});
 function relook() { layLook(); shown = tabsAt = ''; if ($('nav').hidden) return; draw(); if (room) showSaid(false); }
-function tookLooks(l) { if (!l || trying || JSON.stringify(l) === JSON.stringify(looks)) return; const first = !looks; looks = l; relook(); if (first && side === 'work' && view === 'work' && !room) view = lookFor('work').first; }
+const tidy = l => l && {...l, company: Object.fromEntries(Object.entries(l.company).filter(([, v]) => v !== null))};
+function tookLooks(l) { l = tidy(l); if (!l || trying || JSON.stringify(l) === JSON.stringify(looks)) return; const first = !looks; looks = l; relook(); if (first && side === 'work' && view === 'work' && !room) view = lookFor('work').first; }
 
 // ---------------------------------------------------------------- the company's name and picture above the page
 
@@ -83,10 +84,9 @@ function customise(forCompany) {
     const asked = [key, ownKey];
     save.disabled = plain.disabled = true;
     try {
-      await (which === 'personal' ? me('POST', '/look', {look}) : call('POST', forCompany ? '/look/company' : '/look', {look}));
-      const fresh = which === 'work' ? await call('GET', '/look') : null;
+      const fresh = await (which === 'personal' ? me('POST', '/look', {look}) : call('POST', forCompany ? '/look/company' : '/look', {look}));
       if (asked[0] !== key || asked[1] !== ownKey || trying !== at) return;
-      if (fresh) looks = fresh; else ownLook = look;
+      if (which === 'work') looks = tidy(fresh); else ownLook = look;
       trying = null; closeSheet(); relook(); say(Object.keys(look).length ? 'Saved.' + (now && now.personal && now.personal.made_up ? ' This is the made-up company, so it is forgotten when the server restarts.' : '') : 'Back to the ' + (which === 'work' && !forCompany && Object.keys(company).length ? 'company\'s look.' : 'template.'));
     } catch (err) { save.disabled = plain.disabled = false; wrong.replaceChildren(el('p', 'warn', icon('triangle-alert'), el('span', '', err.status ? sentence(err.message) : 'No connection. Try again.'))); }
   };
