@@ -2,13 +2,14 @@
 
 Devil Flow is Devil.ai's workflow engine: the part that connects a company's data to its systems and runs
 its operations step by step, reliably, with a record anyone can check. The same engine runs any kind of
-operation. This repo has ten example flows:
+operation. This repo has eleven example flows:
 
 | Flow | Team | What it does |
 | --- | --- | --- |
 | [flows/instagram_post.json](flows/instagram_post.json) | Marketing | Checks a draft post, sends bad drafts back to the writer, waits for the brand manager's approval, publishes to Instagram once |
 | [flows/lead_followup.json](flows/lead_followup.json) | Sales | Takes a website enquiry, stops repeat enquiries, adds the lead to the CRM once, asks a salesperson to call |
 | [flows/data_sync.json](flows/data_sync.json) | Data / ops | Every hour, copies new orders from the shop's API to the data warehouse (for example on AWS), each hour sent once |
+| [flows/data_sync_files.json](flows/data_sync_files.json) | Data / ops | The same orders, kept as a table in an S3 bucket instead: an order that changed is replaced, not doubled. Trial, see [Tables kept as files](#tables-kept-as-files) |
 | [flows/ticket_routing.json](flows/ticket_routing.json) | Support | Sends a customer ticket to the right team; asks a person when unsure and remembers the answer |
 | [flows/access_request.json](flows/access_request.json) | IT | Picks the AWS group for a new joiner, gets the system owner's approval, grants access once |
 | [flows/support_triage.json](flows/support_triage.json) | Support | Sorts a customer message by topic (keywords or Claude), asks a person when unsure, tells the right team, notes it on the CRM record once |
@@ -335,6 +336,26 @@ engine.registry.add(GstinLookup())
 ```
 
 For anything that changes another system, wrap the call: `ctx.effect("name", lambda key: call_api(..., idempotency_key=key))`.
+
+## Tables kept as files
+
+The step `storage.table` ([devil_flow/steps/table_files.py](devil_flow/steps/table_files.py)) saves rows into a Delta table, which is
+Parquet files plus a log, in an S3 bucket or in the client's own folder. It uses [deltalake](https://github.com/delta-io/delta-rs) and needs an extra
+install: `pip install "devil-flow[files]"` (about 320 MB). The Docker image and the live site do not have it, so there the step stops and says so.
+
+For the flow `data_sync_files`, store the client's two AWS keys as `aws_access_key` and `aws_secret_key`, make the bucket yourself, and set
+`"lake": {"url": "s3://bucket/folder", "region": "ap-south-1", "newest_by": "updated_at"}` in the client's config. `newest_by` is the
+field with the time of the last change; leave it out when the shop has none.
+
+Know this before using it:
+- **Tried only against a pretend S3 on the test computer (moto), never real AWS.**
+- Rows must be complete. A field that is missing from a changed order is emptied.
+- A column keeps the kind of value it started with. Another kind, two field names that would become one column, or a whole number
+  above 64 bits goes to a person, and nothing of that batch is saved.
+- `newest_by` must be an ISO time (`2026-12-24T10:00+05:30`; without a zone it means UTC) or a number. Other dates go to a person.
+- Times are kept as text, except `newest_by` and columns set as `time`. Lists and objects are kept as JSON text.
+- **Old versions of the files are never cleaned up**, so an hourly sync makes the bucket grow.
+- The Architect does not offer this step until a company profile lists it.
 
 ## What is not done yet
 
