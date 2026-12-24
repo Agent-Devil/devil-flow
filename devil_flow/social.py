@@ -1,4 +1,5 @@
-"""The routes behind the social app's tabs: rooms and chat (rooms.py), learning (lessons.py) and the days (days.py).
+"""The routes behind the social app's tabs: rooms and chat (rooms.py), learning (lessons.py), the days (days.py) and
+news from outside (stories.py).
 
 They need the same sign-in as every other page. Who may do what is decided in those files, not here.
 """
@@ -17,7 +18,7 @@ def _number(q: dict, name: str) -> int | None:
 
 def person_route(s, method: str, path: str, q: dict, body: dict) -> tuple | None:
     """None when the path is not one of these."""
-    m = re.fullmatch(r"/(rooms|messages|servers|chat-roles|learning|days)(?:/([a-z]+_[0-9a-f]+))?(?:/([a-z]+))?", path)
+    m = re.fullmatch(r"/(rooms|messages|servers|chat-roles|learning|days|stories)(?:/([a-z]+_[0-9a-f]+))?(?:/([a-z]+))?", path)
     if not m:
         return None
     what, id_, act = m.groups()
@@ -39,6 +40,8 @@ def person_route(s, method: str, path: str, q: dict, body: dict) -> tuple | None
             return 200, s.lessons.people(id_)
         if route == ("GET", "days", False, None):
             return 200, s.days.show()
+        if route == ("GET", "stories", False, None):
+            return 200, s.stories.show(q.get("topic"))
         return None
     if what == "servers" and not id_ and not act:
         return 201, s.servers.add_server(body.get("name"))
@@ -50,6 +53,9 @@ def person_route(s, method: str, path: str, q: dict, body: dict) -> tuple | None
         return 201, s.lessons.add(body.get("title"), body.get("kind"), body.get("link"), body.get("words"), body.get("file"))
     if what == "rooms" and id_ and act == "messages":
         return 201, s.rooms.send(id_, body.get("words"), body.get("send_id"), body.get("case_id"))
+    if what == "stories" and not id_ and act == "topics":
+        s.stories.choose(body.get("topics"))
+        return 200, {"ok": True}
     if not id_:
         return None
     kind = {"servers": "server", "chat-roles": "role", "rooms": "room"}.get(what)

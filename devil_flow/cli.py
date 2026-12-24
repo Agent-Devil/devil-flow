@@ -333,6 +333,10 @@ def cmd_serve(args):  # pragma: no cover
         import threading
         threading.Thread(target=_worker_loop, args=(args.db, args.poll), daemon=True, name="worker").start()
         _start_handover(args.db)
+        from .stories import Wire
+        wire = Wire.from_env(eng)
+        if wire:
+            wire.start()
         print("worker running in the same process", flush=True)
     from .demo_login import DemoLogin
     token = os.environ.get("DEVIL_FLOW_API_TOKEN")

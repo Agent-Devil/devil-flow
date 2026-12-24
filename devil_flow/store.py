@@ -23,6 +23,7 @@ business_keys  keys like (vendor GSTIN, bill no.) claimed by a case, to catch du
 users      people who can log in to one client, with their role (see access.py)
 chat_*     servers, rooms, roles and messages; messages can be erased (see rooms.py)
 lessons*   what people are given to learn, and who finished it (see lessons.py)
+stories    headlines from outside, the same for every client, and the topics each person chose (see stories.py)
 doors      ways for work to come in from a website or a form, each for one flow (see intake.py)
 
 Keeping clients apart
@@ -108,6 +109,8 @@ CLIENT_TABLES = {
     "lessons": "SELECT, INSERT, DELETE",
     "lessons_given": "SELECT, INSERT, DELETE",
     "lessons_done": "SELECT, INSERT, DELETE",
+    "stories": "SELECT",  # the same for every client, under SHARED, so a client's own role finds none (stories.py)
+    "story_topics": "SELECT",
     # signing in happens before we know the client, so only SignIn (signin.py) touches these three
     "devices": "SELECT",
     "codes": "SELECT",
@@ -616,6 +619,23 @@ CREATE TABLE IF NOT EXISTS lessons_done (
     user_id   TEXT NOT NULL,
     at        DOUBLE PRECISION NOT NULL,
     PRIMARY KEY (tenant, lesson_id, user_id)
+);
+CREATE TABLE IF NOT EXISTS stories (
+    tenant   TEXT NOT NULL,
+    story_id TEXT PRIMARY KEY,
+    title    TEXT NOT NULL,
+    source   TEXT NOT NULL,
+    link     TEXT NOT NULL,
+    at       DOUBLE PRECISION NOT NULL,
+    topic    TEXT,
+    found_at DOUBLE PRECISION NOT NULL
+);
+CREATE INDEX IF NOT EXISTS stories_newest ON stories (tenant, at);
+CREATE TABLE IF NOT EXISTS story_topics (
+    tenant  TEXT NOT NULL,
+    user_id TEXT NOT NULL,
+    topics  TEXT NOT NULL,
+    PRIMARY KEY (tenant, user_id)
 );
 CREATE TABLE IF NOT EXISTS architect_proposals (
     proposal_id TEXT PRIMARY KEY,
