@@ -173,9 +173,10 @@ class Sight:
                 until[cid] = self._only_did_a_step(cid, level)
             if until[cid] is not None and not (r["decided_at"] and r["decided_at"] <= until[cid]):
                 continue
-            r["request"] = {k: v for k, v in r["request"].items() if k in ("message", "facts", "quorum", "maker", "for")}
+            r["request"] = {k: v for k, v in r["request"].items() if k in ("message", "facts", "quorum", "maker", "for", "line", "failed")}
             if not (level == "full" or asked_me):
-                r["request"].pop("facts", None)
+                for k in ("facts", "line", "failed"):
+                    r["request"].pop(k, None)
             if not (readable[cid] or asked_me):
                 r["request"].update(message=PRIVATE_TITLE, maker=None)
                 r["note"] = None
@@ -208,7 +209,8 @@ class Sight:
         parts = self.parts(case_id)
         mine = next((r for r in rounds if r["approver"] == self.user.user_id), None)
         if rounds and (level == "full" or mine):
-            card["facts"] = (mine or rounds[0])["request"].get("facts") or {}
+            asked = (mine or rounds[0])["request"]
+            card.update(facts=asked.get("facts") or {}, line=asked.get("line"), failed=asked.get("failed") or [])
         elif level == "full" or parts & set(ASKER):
             card["facts"] = plain(case["trigger"])
         return card

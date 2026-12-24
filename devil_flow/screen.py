@@ -29,7 +29,8 @@ MAX_CASES = 100  # cases looked at for each list, oldest first; `more` says how 
 
 
 def _approval_card(r: dict) -> dict:
-    return {"message": r["request"].get("message") or "Approval", "facts": r["request"].get("facts") or {}}
+    return {"message": r["request"].get("message") or "Approval", "facts": r["request"].get("facts") or {},
+            "line": r["request"].get("line"), "failed": r["request"].get("failed") or []}
 
 
 def _stuck(session, case: dict, level: str) -> list[dict]:
@@ -203,6 +204,8 @@ function card(item) { const c = el('article', null, 'card'); c.append(el('h3', d
 
 function mineCard(a) {
   const c = card(a);
+  if (a.line) c.append(el('p', dates(a.line)));
+  for (const f of a.failed) c.append(el('p', 'Failed check: ' + f, 'failed'));
   c.append(facts(a.facts));
   if (a.approved_by.length) c.append(el('p', 'Already approved by ' + names(a.approved_by) + '.', 'soft'));
   if (a.needed > 1) c.append(el('p', a.needed + ' approvals needed.' + (a.waiting_for.length ? ' Also asked: ' + names(a.waiting_for) + '.' : ''), 'soft'));
@@ -211,8 +214,8 @@ function mineCard(a) {
   row.append(yes, no); c.append(row);
   const ask = decision => {
     busy = true; row.hidden = true;
-    const form = el('form'), id = 'note-' + a.approval_id, label = el('label', decision === 'reject' ? 'Why are you rejecting it?' : 'Note (optional)');
-    const note = el('textarea'); note.id = id; note.rows = 2; note.required = decision === 'reject'; label.htmlFor = id;
+    const form = el('form'), id = 'note-' + a.approval_id, label = el('label', decision === 'reject' ? 'Why are you rejecting it?' : a.failed.length ? 'A check failed. Why is it all right?' : 'Note (optional)');
+    const note = el('textarea'); note.id = id; note.rows = 2; note.required = decision === 'reject' || a.failed.length > 0; label.htmlFor = id;
     const send = el('button', decision === 'reject' ? 'Confirm reject' : 'Confirm approve', decision === 'reject' ? 'no' : 'go');
     const back = el('button', 'Go back'); back.type = 'button';
     const buttons = el('div', null, 'row'); buttons.append(send, back);
@@ -221,7 +224,7 @@ function mineCard(a) {
     back.onclick = () => { close(); (decision === 'reject' ? no : yes).focus(); };
     form.onsubmit = async e => {
       e.preventDefault();
-      if (decision === 'reject' && !note.value.trim()) { say('Write a reason first.', true); return; }
+      if (note.required && !note.value.trim()) { say('Write a reason first.', true); return; }
       send.disabled = back.disabled = true;
       try {
         const r = await call('POST', '/approvals/' + a.approval_id + '/decide', {decision, note: note.value.trim() || null});
