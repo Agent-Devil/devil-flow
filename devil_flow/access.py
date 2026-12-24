@@ -35,6 +35,7 @@ from .answers import News
 from .away import Away
 from .duties import Duties
 from .errors import AccessDenied
+from .questions import Questions
 from .security import client_file, sign
 from .sight import ASKER, Sight, plain
 from .store import check_tenant
@@ -134,6 +135,7 @@ class Session:
         self._engine = engine.for_tenant(user.tenant)
         self._sight = Sight(self._engine, user)
         self._news = News(self._engine, user, self._sight)
+        self._questions = Questions(self._engine, user, self._sight)
 
     def can(self, action: str) -> bool:
         return action in ROLES.get(self.user.role, set())
@@ -211,6 +213,12 @@ class Session:
     def news_seen(self, ids: list[str]) -> int:
         self._need("look")
         return self._news.seen(ids)
+
+    @property
+    def questions(self) -> Questions:
+        """Questions about work, asked and owed (questions.py). Viewers only look, so they have none."""
+        self._need("finish_task")
+        return self._questions
 
     # act
     def start_case(self, flow_id: str, trigger: dict, config: dict | None = None) -> tuple[str, bool]:
