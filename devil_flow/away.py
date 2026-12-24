@@ -79,7 +79,7 @@ class Away:
         other = rule and rule["stand_in"]
         if not other or other in not_by or other in asked or other in away or self.engine.lost_the_right(self.engine.tenant, other):
             return None
-        return other if amount <= (rule["max_amount"] or 0) or may_decide(other, amount, own_limits) else None
+        return other if abs(amount) <= (rule["max_amount"] or 0) or may_decide(other, amount, own_limits) else None
 
     # ------------------------------------------------------------------ what is waiting already
 
