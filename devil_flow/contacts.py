@@ -8,7 +8,8 @@ from __future__ import annotations
 import re
 
 # A yes is given by a person. Nobody can have one of these names, so the record never says "approved by system".
-NOT_PEOPLE = {"ai", "assistant", "auto", "automatic", "automation", "bot", "chatbot", "claude", "devilai", "devilflow", "dryrun", "engine", "robot", "system", "workflow"}
+NOT_PEOPLE = {"admin", "ai", "api", "assistant", "auto", "automatic", "automation", "bot", "chatbot", "chatgpt", "claude", "devilai", "devilflow", "dryrun", "engine",
+              "gemini", "gpt", "openai", "robot", "root", "server", "system", "workflow"}
 
 
 def not_a_person(user_id) -> bool:

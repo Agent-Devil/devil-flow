@@ -111,6 +111,7 @@ from .access import Session, Users
 from .discovery import booking, call_page
 from .discovery.sarvam import default_voice
 from .errors import AccessDenied, ApprovalError, FlowInvalid, TenantBreach
+from .flow import advice, parse_flow
 from .security import same, verify
 from .sight import with_names
 from .signin import SignIn
@@ -544,7 +545,7 @@ class Api:
                         return self._send(200, eng.storage.report())
                     if path == "/flows" and method == "POST":
                         fid, ver = insights.release(eng, body, by=body.get("_published_by"))
-                        return self._send(201, {"flow": fid, "version": ver})
+                        return self._send(201, {"flow": fid, "version": ver, "advice": advice(parse_flow(body), eng.registry)})
                     if path == "/flows/dry-run" and method == "POST":
                         return self._send(200, {"results": eng.dry_run(body["flow"], body.get("triggers") or [], config=body.get("config"))})
                     if path == "/cases" and method == "POST":
