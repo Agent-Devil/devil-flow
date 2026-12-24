@@ -11,7 +11,7 @@ import json
 import os
 import sys
 
-from . import audit, delivery, insights, schedule
+from . import audit, backup, delivery, insights, schedule
 from .channels import Dispatcher
 from .discovery import booking, handover
 from .engine import Engine
@@ -486,6 +486,7 @@ def main(argv=None):
     insights.add_commands(add, _engine)
     schedule.add_commands(add, _engine)
     delivery.add_commands(add, _engine)
+    backup.add_commands(add, _engine)
     args = p.parse_args(argv)
     args.fn(args)
 
