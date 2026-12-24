@@ -229,7 +229,7 @@ function workSlip(s) {
     action: 'Send', stamp: 'Can\'t', send: v => call('POST', step + '/cannot', v), done: 'Whoever asked for this hears it now.'}), 'I can\'t');
   return {body: [el('h2', '', titleOf(s)), s.why && el('p', '', niceDates(s.why)), proofPart(s), proofsPart(s), more(facts(s.facts)), el('p', '', whenLine(s)), org && org.colleagues.length > 1 && button('link', () => handOn(s, step), 'Give it to someone else'), talkPart(s), askLink(s),
     !simple && el('p', '', inTurn() ? 'This one needs a longer answer. Open it on your own phone.' : 'This one needs a longer answer. Open it in the full list below.')],
-  stub: [simple && button('yes', () => missing(s.proof) ? say(missing(s.proof)) : askFor({title: 'Finish this?', about: el('p', '', titleOf(s)),
+  stub: [simple && button('yes', () => missing(s.proof, sending.has(stepOf(s))) ? say(missing(s.proof, sending.has(stepOf(s)))) : askFor({title: 'Finish this?', about: el('p', '', titleOf(s)),
     fields: s.finish.fields.map(f => ({...f, label: words(f.name)})), action: 'Done', stamp: 'Done',
     send: v => call('POST', step + '/finish', {output: v}), done: 'Done. It moves on by itself.'}), 'Done'), otherDay, cannot]};
 }
@@ -369,7 +369,7 @@ function drawTabs(waits) {
   $('nav').classList.toggle('tight', [...$('tabs').querySelectorAll('.word')].some(s => s.offsetWidth > s.parentElement.clientWidth));
 }
 // Nothing of one person stays for the next one on the same phone, not even hidden in the page.
-function clearOut() { scenes.clear(); now = org = looks = trying = null; ownLook = {}; room = null; half = daysOf = 0; drafts.clear(); inServer = ''; own = null; ticks.clear(); Object.assign(sharing, freshShare()); topic = 0; side = 'work'; layLook(); view = 'work'; shown = ''; dropFiles(); closeSheet(); $('sheet').replaceChildren(); if ('speechSynthesis' in window) speechSynthesis.cancel(); }
+function clearOut() { scenes.clear(); now = org = looks = trying = null; ownLook = {}; room = null; half = daysOf = 0; drafts.clear(); inServer = ''; own = null; ticks.clear(); sending.clear(); sent.clear(); Object.assign(sharing, freshShare()); topic = 0; side = 'work'; layLook(); view = 'work'; shown = ''; dropFiles(); closeSheet(); $('sheet').replaceChildren(); if ('speechSynthesis' in window) speechSynthesis.cancel(); }
 function leave(text) { if (!ownPhone()) sessionStorage.removeItem('personal'); forget(key); key = ''; findOwn(); clearOut(); draw(); say(text); }
 async function load(days = true) {
   if (!key || atDoor) return draw();

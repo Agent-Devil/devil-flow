@@ -6,18 +6,22 @@ const pointsLeft = p => p.points.filter(x => !x.done);
 const photoLeft = p => p.photo && !p.photos.length && !p.without;
 const count = (n, one, many) => n + ' ' + (n === 1 ? one : many);
 const asksFor = r => [(r.points || []).length && count(r.points.length, 'point to tick', 'points to tick'), r.photo && 'a photo'].filter(Boolean).join(' and ');
-function missing(p) {
+function missing(p, onItsWay = false) {
   const left = p ? pointsLeft(p).length : 0;
-  return !p ? '' : left ? 'First tick what is done. ' + count(left, 'point is', 'points are') + ' left.' : photoLeft(p) ? 'Add a photo first.' : '';
+  return !p ? '' : left ? 'First tick what is done. ' + count(left, 'point is', 'points are') + ' left.' : photoLeft(p) ? onItsWay ? 'The photo is still on its way.' : 'Add a photo first.' : '';
 }
-// The page is fetched again all the time. An answer that was on its way during a tick doesn't know that tick yet.
-const ticks = new Map();
+// The page is fetched again all the time, also while a tick or a photo is on its way. An answer that was asked for before
+// the server had it doesn't know it yet, so what this phone did since is laid over it.
+const ticks = new Map(), sending = new Set(), sent = new Map(); // point -> {at, now}, at is Infinity until the server has it; steps with a photo on its way; photo -> {step, at}
+let choosing = null; // the open camera: the page behind it may be drawn anew, and the picture must still find its way
 function keepTicks(d, began) {
-  for (const s of d.stuck) for (const x of s.proof ? s.proof.points : []) {
-    const t = ticks.get(stepOf(s) + '/' + x.n);
-    if (t && t.at > began) Object.assign(x, t.now);
+  for (const s of d.stuck) if (s.proof) {
+    for (const x of s.proof.points) { const t = ticks.get(stepOf(s) + '/' + x.n); if (t && t.at > began) Object.assign(x, t.now); }
+    for (const [id, p] of sent) if (p.step === stepOf(s) && p.at > began && !s.proof.photos.includes(id)) s.proof.photos.push(id);
   }
 }
+// The same task on the page as it is now: it may have been drawn anew since the tap.
+const proofNow = s => { const t = now && now.stuck.find(x => stepOf(x) === stepOf(s)); return (t && t.proof) || s.proof; };
 
 // ---------------------------------------------------------------- for whoever does it
 
@@ -25,15 +29,20 @@ function proofPart(s) {
   const p = s.proof, box = el('div', 'proof'), room_ = el('div', 'proof'), wrong = el('div');
   if (!p) return null;
   wrong.setAttribute('role', 'alert');
+  const failed = err => { if (box.isConnected) return wrong.replaceChildren(warning(trouble(err))); shown = ''; draw(); say(trouble(err)); };
   const head = el('p', 'how-far'), far = () => { head.textContent = p.points.length - pointsLeft(p).length + ' of ' + p.points.length + ' ticked'; };
   const line = x => {
-    let busy = false;
-    const b = button('', async () => {
-      if (busy) return;
+    const id = stepOf(s) + '/' + x.n, b = button('', async () => {
+      const last = ticks.get(id), asked = key;
+      if (last && last.at === Infinity) return;
       const before = {done: x.done, by: x.by, at: x.at}, after = {done: !x.done, by: x.done ? null : {id: org && org.me.user_id, name: org && org.me.name}, at: x.done ? null : Date.now() / 1000};
-      busy = true; Object.assign(x, after); show(); wrong.replaceChildren();
-      try { await call('POST', stepOf(s) + '/tick', {n: x.n, done: after.done}); ticks.set(stepOf(s) + '/' + x.n, {at: Date.now(), now: after}); } catch (err) { Object.assign(x, before); show(); wrong.replaceChildren(warning(trouble(err))); }
-      busy = false;
+      ticks.set(id, {at: Infinity, now: after}); Object.assign(x, after); show(); wrong.replaceChildren();
+      try { await call('POST', stepOf(s) + '/tick', {n: x.n, done: after.done}); if (asked === key) ticks.set(id, {at: Date.now(), now: after}); } catch (err) {
+        if (asked !== key) return;
+        ticks.delete(id);
+        for (const p_ of [p, proofNow(s)]) Object.assign(p_.points[x.n - 1], before);
+        show(); failed(err);
+      }
     }), show = () => { b.replaceChildren(doneMark(x.done), el('span', '', el('b', '', x.text), x.done && x.by && !isMe(x.by) && el('small', '', who(x.by)))); b.setAttribute('aria-pressed', x.done); far(); };
     show();
     return el('li', '', b);
@@ -41,17 +50,25 @@ function proofPart(s) {
   const photos = () => room_.replaceChildren(...[p.photos.length && shots(p.photos, inTurn() ? null : id => takeAway(s, id)), p.without && !p.photos.length && el('p', '', who(p.without) + ' said that it goes without a photo.'), addPhoto()].filter(Boolean));
   const addPhoto = () => {
     const file = el('input'); file.type = 'file'; file.accept = 'image/*'; file.hidden = true;
-    const b = button('btn', () => file.click(), icon('camera'), p.photos.length ? 'Another photo' : 'Add a photo');
+    const b = button('btn', () => { choosing = file; file.click(); }, icon('camera'), sending.has(stepOf(s)) ? 'Sending the photo' : p.photos.length ? 'Another photo' : 'Add a photo');
+    b.disabled = sending.has(stepOf(s));
     file.onchange = async () => {
       const asked = key; wrong.replaceChildren();
       if (!file.files[0]) return;
-      b.disabled = true; b.lastChild.textContent = 'Sending the photo';
+      sending.add(stepOf(s)); b.disabled = true; b.lastChild.textContent = 'Sending the photo';
+      if (!box.isConnected) { shown = ''; draw(); }
+      let wentWrong = null;
       try {
         const content = await forSending(file.files[0]), {id} = await call('POST', '/cases/' + s.case_id + '/originals', {content});
         if (asked !== key) return;
-        p.photos.push(id); say('The photo is added.');
-      } catch (err) { if (asked === key) wrong.replaceChildren(warning(trouble(err))); }
-      photos();
+        sent.set(id, {step: stepOf(s), at: Date.now()});
+        for (const p_ of new Set([p, proofNow(s)])) if (!p_.photos.includes(id)) p_.photos.push(id);
+        say('The photo is added.');
+      } catch (err) { wentWrong = err; }
+      if (asked !== key) return;
+      sending.delete(stepOf(s));
+      if (box.isConnected) photos(); else { shown = ''; draw(); }
+      if (wentWrong) failed(wentWrong);
     };
     return el('div', '', b, file);
   };
