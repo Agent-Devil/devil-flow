@@ -522,8 +522,11 @@ class Api:
                 req = loads(row["request"])
                 if method == "GET":
                     facts = "".join(f"<tr><th>{html.escape(str(k))}</th><td>{html.escape(str(v))}</td></tr>" for k, v in (req.get("facts") or {}).items())
+                    more = f"<p><b>{html.escape(str(req['line']))}</b></p>" if req.get("line") else ""
+                    if req.get("failed"):
+                        more += f"<p><b>Failed: {html.escape('; '.join(req['failed']))}.</b> A yes needs a reason in the note.</p>"
                     page = (f"<!doctype html><meta name=viewport content='width=device-width'><title>Approval</title>"
-                            f"<h2>{html.escape(req.get('message', ''))}</h2><table>{facts}</table>"
+                            f"<h2>{html.escape(req.get('message', ''))}</h2>{more}<table>{facts}</table>"
                             f"<form method=post><input type=hidden name=id value='{html.escape(aid)}'>"
                             f"<input type=hidden name=d value='{d}'><input type=hidden name=sig value='{html.escape(sig)}'>"
                             f"<label>Note <input name=note></label> <button>Confirm: {d}</button></form>")

@@ -848,7 +848,8 @@ class Engine:
     def _open_approval(self, ctx: Ctx, approvers: list[dict], quorum: int, timeout_s: float, message: str,
                        facts: dict, maker: str | None = None, not_by: list[str] | None = None, escalate_to: list[dict] | None = None,
                        channel: str = "console", round_: int = 1, own_limits: dict | None = None,
-                       agreed: list[str] | None = None, prefix: str = "", seats: list[str] | None = None) -> None:
+                       agreed: list[str] | None = None, prefix: str = "", seats: list[str] | None = None,
+                       line: str | None = None, failed: list[str] | None = None) -> None:
         """Ask people for a yes. `quorum` is how many of them are still needed, `agreed` who said yes before, and
         `seats` for whom they said it: a stand-in's yes and that of the person they stood in for are one."""
         from .away import Away
@@ -866,7 +867,7 @@ class Engine:
         deadline = self.clock.now() + timeout_s
         request = {"quorum": quorum, "timeout_s": timeout_s, "message": message, "facts": facts, "maker": maker, "not_by": own,
                    "escalate_to": escalate_to or [], "channel": channel, "own_limits": own_limits or {},
-                   "agreed": agreed or [], "seats": seats or []}
+                   "agreed": agreed or [], "seats": seats or [], "line": line, "failed": failed or []}
         with self.store.tx():
             private = self.store.one("SELECT 1 AS x FROM private_cases WHERE case_id = ?", (ctx.case_id,)) is not None
             if not private:
@@ -883,7 +884,8 @@ class Engine:
                          {"approvers": sorted(r["approver"] for r in self.store.all(
                              "SELECT approver FROM approvals WHERE case_id = ? AND step_id = ? AND round = ? AND status = 'pending'",
                              (ctx.case_id, ctx.step_id, round_))),
-                          "quorum": quorum, "round": round_, "deadline": deadline, "facts": facts})
+                          "quorum": quorum, "round": round_, "deadline": deadline, "facts": facts,
+                          **({"failed": failed} if failed else {})})
 
     def _open_request(self, case_id: str, step_id: str, a: dict, request: dict, round_: int, deadline: float, prefix: str = "") -> None:
         """Ask one person. `request["for"]` names the person they stand in for."""
@@ -909,6 +911,8 @@ class Engine:
         body = {"kind": "approval_request", "approval_id": aid, "text": text, **({"facts": request["facts"]} if to == "console" else {}),
                 "approve": {"decision": "approve", "sig": sign(aid, "approve")},
                 "reject": {"decision": "reject", "sig": sign(aid, "reject")}}
+        if request.get("failed"):  # not a thing to say yes to from a lock screen
+            body = {k: v for k, v in body.items() if k not in ("approve", "reject")} | {"text": text + " A check failed. Open the app to read it."}
         self.enqueue_message(case_id, to, a.get("address", a["id"]), body)
 
     def _remind_approver(self, approval_id: str) -> None:
@@ -958,6 +962,8 @@ class Engine:
                 raise ApprovalError(f"this approval is already {row['status']}")
             if self.clock.now() > row["deadline"]:
                 raise ApprovalError("this approval has expired")
+            if decision == "approve" and req.get("failed") and not (isinstance(note, str) and note.strip()):
+                raise ApprovalError(f"a check failed ({'; '.join(req['failed'])}), so a yes needs a reason")
             self.store.run("UPDATE approvals SET status = ?, decision = ?, decided_at = ?, note = ? WHERE approval_id = ?",
                            ("approved" if decision == "approve" else "rejected", decision, self.clock.now(), note, approval_id))
             event = self._append(row["case_id"], "approval_given", row["step_id"],
@@ -1060,7 +1066,8 @@ class Engine:
         with self.store.tx():
             self._open_approval(ctx, people, missing, req["timeout_s"], req["message"], req["facts"], maker=req.get("maker"),
                                 not_by=req.get("not_by"), channel=req.get("channel", "console"), round_=2, own_limits=req.get("own_limits"),
-                                agreed=agreed, seats=seats, prefix="[Escalated] " if enough else "[Reminder] ")
+                                agreed=agreed, seats=seats, line=req.get("line"), failed=req.get("failed"),
+                                prefix="[Escalated] " if enough else "[Reminder] ")
             if enough:
                 self._tell(case_id, "passed_on")
             else:

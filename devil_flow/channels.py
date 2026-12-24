@@ -57,7 +57,7 @@ class WhatsAppCloud:
         text = body.get("text") or ""
         if body.get("message"):  # already in WhatsApp's shape (the interview booking bot)
             msg.update(body["message"])
-        elif body.get("kind") == "approval_request":
+        elif body.get("kind") == "approval_request" and "approve" in body:  # without buttons it is a text: open the app
             yes = approval_payload(body["approval_id"], "approve", body["approve"]["sig"])
             no = approval_payload(body["approval_id"], "reject", body["reject"]["sig"])
             if self.approval_template:
@@ -194,6 +194,7 @@ class Dispatcher:
         if b.get("kind") == "approval_request":
             for k, v in (b.get("facts") or {}).items():
                 lines.append(f"    {k}: {v}")
+        if b.get("kind") == "approval_request" and "approve" in b:
             aid = b["approval_id"]
             lines.append(f"    approve: python -m devil_flow decide {aid} approve {b['approve']['sig']}")
             lines.append(f"    reject:  python -m devil_flow decide {aid} reject {b['reject']['sig']}")
