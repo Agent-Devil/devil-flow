@@ -7,7 +7,7 @@ async function besides(d) {
   if (!id) return;
   const [q, o] = await Promise.all([call('GET', '/cases/' + id + '/questions').catch(() => null), top.kind === 'answer' ? call('GET', '/cases/' + id + '/originals').catch(() => null) : null]);
   top.x.talk = q ? q.questions.filter(x => x.state !== 'withdrawn' && x.words && x.id !== top.x.id) : [];
-  top.x.originals = o ? o.originals : [];
+  top.x.originals = o && o.originals; // null: they could not be read, so nobody can say yes for them
 }
 
 // ---------------------------------------------------------------- questions
@@ -56,29 +56,38 @@ function waitingFor(list) {
 
 // ---------------------------------------------------------------- what a request came from
 
-const files = new Map(); // id -> address of the file in this browser
+const files = new Map(), onScreen = new Set(); // id -> address of the file in this browser; the ids that were really shown
 async function fileOf(o) {
   if (!files.has(o.id)) {
-    const r = await fetch('/originals/' + o.id, {headers: {Authorization: 'Bearer ' + key}});
+    const asked = key, r = await fetch('/originals/' + o.id, {headers: {Authorization: 'Bearer ' + key}});
     if (!r.ok) throw new Error('This can\'t be shown.');
-    files.set(o.id, URL.createObjectURL(await r.blob()));
+    const file = await r.blob();
+    if (asked !== key) throw new Error('Someone else is signed in now.');
+    files.set(o.id, URL.createObjectURL(file));
   }
   return files.get(o.id);
 }
-function dropFiles() { for (const url of files.values()) URL.revokeObjectURL(url); files.clear(); }
+function dropFiles() { for (const url of files.values()) URL.revokeObjectURL(url); files.clear(); onScreen.clear(); }
 function originalsPart(list) {
+  if (list === null) return el('p', 'warn', icon('triangle-alert'), el('span', '', 'What this came from could not be loaded.'));
   if (!list || !list.length) return null;
   return el('div', 'came', el('b', '', 'What it came from'), ...list.map(o => {
     const from = who(o.by) + ', ' + since(o.at).replace('since ', '');
     if (o.erased_at) return el('p', '', 'Something from ' + who(o.by) + ' was erased' + (o.erased_by ? ' by ' + who(o.erased_by) : '') + '.');
     const box = el('figure', '', o.words && el('blockquote', '', o.words), el('figcaption', '', from)), fail = () => box.prepend(el('p', '', 'This could not be shown. Look again before you answer.'));
-    if (o.kind === 'picture') { const img = el('img'); img.alt = 'Photo from ' + who(o.by); fileOf(o).then(u => { img.src = u; box.prepend(img); }, fail); }
-    if (o.kind === 'sound') { const a = el('audio'); a.controls = true; fileOf(o).then(u => { a.src = u; box.prepend(a); }, fail); }
-    if (o.kind === 'pdf') { const a = el('a', '', 'Open the PDF'); a.download = 'from-' + who(o.by) + '.pdf'; fileOf(o).then(u => { a.href = u; box.prepend(a); }, fail); }
+    if (o.kind === 'picture') { const img = el('img'); img.alt = 'Photo from ' + who(o.by); img.onload = () => onScreen.add(o.id); img.onerror = () => { img.remove(); fail(); }; fileOf(o).then(u => { img.src = u; box.prepend(img); }, fail); }
+    if (o.kind === 'sound') { const a = el('audio'); a.controls = true; fileOf(o).then(u => { a.src = u; box.prepend(a); onScreen.add(o.id); }, fail); }
+    if (o.kind === 'pdf') { const a = el('a', '', 'Open the PDF'); a.download = 'from-' + who(o.by) + '.pdf'; fileOf(o).then(u => { a.href = u; box.prepend(a); onScreen.add(o.id); }, fail); }
     return box;
   }));
 }
 // The yes is for what was on the slip. The server refuses it when something was added or taken away since.
+// So the yes waits until everything is really there.
+function notShown(a) {
+  const missing = a.originals === null || (a.originals || []).some(o => !o.erased_at && ['picture', 'sound', 'pdf'].includes(o.kind) && !onScreen.has(o.id));
+  if (missing) { shown = ''; load(); }
+  return missing ? 'Not everything it came from is shown yet. Wait a moment, then press Yes again.' : '';
+}
 const shownOriginals = a => (a.originals || []).filter(o => !o.erased_at).map(o => o.id);
 
 // ---------------------------------------------------------------- the phone's lock

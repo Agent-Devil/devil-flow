@@ -16,6 +16,7 @@ function device() {
 // A person's own phone stays signed in. A shared one forgets when the page is closed, and so does a typed access key.
 function keep(token, onlyNow) {
   forget();
+  clearOut();
   key = token; atDoor = null;
   (onlyNow ? sessionStorage : localStorage).setItem('key', token);
 }
@@ -84,6 +85,6 @@ function atStart() {
 // A sign-in code has twelve letters and digits. Anything else that is typed is an access key.
 function typed(text) {
   if (text.replace(/[^0-9a-z]/gi, '').length === 12 && text.length < 20) return useCode(text);
-  key = text; sessionStorage.setItem('key', text);
+  keep(text, true);
   return load();
 }

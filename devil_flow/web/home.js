@@ -208,7 +208,7 @@ function answerSlip(a) {
     ...failed.map(t => el('p', 'warn', icon('triangle-alert'), el('span', '', t))), !failed.length && a.line && el('p', '', a.line),
     facts(a.facts), originalsPart(a.originals), talkPart(a), a.approved_by.length > 0 && el('p', '', people(a.approved_by) + ' already said yes.'),
     a.waiting_for.length > 0 && el('p', '', 'Also waits for ' + people(a.waiting_for) + '.'), ...(a.lock && !hasLock() ? lockNeeded() : []), askLink(a)],
-  stub: [button('', () => answer(a, false), 'No'), (!a.lock || hasLock()) && button('yes', () => answer(a, true), 'Yes')]};
+  stub: [button('', () => answer(a, false), 'No'), (!a.lock || hasLock()) && button('yes', () => { const wait = notShown(a); if (wait) say(wait); else answer(a, true); }, 'Yes')]};
 }
 // "by Friday, 26 December". The time only counts when it isn't the end of a day.
 function byWhen(due) {
@@ -325,7 +325,7 @@ function draw() {
   const inside = Boolean(key && now && !atDoor);
   $('login').hidden = inside || Boolean(atDoor); $('door').hidden = !atDoor; if (atDoor && $('door').firstChild !== atDoor) $('door').replaceChildren(atDoor); $('nav').hidden = !inside; $('leave').hidden = !inside; $('view').hidden = !inside;
   $('title').textContent = inside ? VIEWS.find(v => v[0] === view)[2] : 'Your work';
-  if (!inside) { shown = ''; return; }
+  if (!inside) { shown = ''; $('view').replaceChildren(); $('tabs').replaceChildren(); return; }
   const state = view + JSON.stringify([now, org]), waits = orgCount(org);
   if (state === shown) return;
   shown = state;
@@ -340,7 +340,9 @@ function draw() {
   $('nav').classList.remove('tight');
   $('nav').classList.toggle('tight', [...$('tabs').querySelectorAll('span')].some(s => s.offsetWidth > s.parentElement.clientWidth));
 }
-function leave(text) { dropFiles(); key = ''; now = org = null; view = 'work'; forget(); closeSheet(); draw(); say(text); }
+// Nothing of one person stays for the next one on the same phone, not even hidden in the page.
+function clearOut() { now = org = null; view = 'work'; shown = ''; dropFiles(); closeSheet(); $('sheet').replaceChildren(); if ('speechSynthesis' in window) speechSynthesis.cancel(); }
+function leave(text) { key = ''; clearOut(); forget(); draw(); say(text); }
 async function load() {
   if (!key || atDoor) return draw();
   const asked = key;
