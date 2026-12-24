@@ -49,7 +49,7 @@ def _stuck(session, case: dict) -> list[dict]:
                 "with": last.get("assignee"), "mine": last.get("assignee") == session.user.user_id,
                 "why": last.get("error") or sent.get("text") or "", "facts": _plain(eng.case(case["case_id"])["trigger"])}
         flow = eng._case_flow(case["case_id"])
-        if t["status"] == "waiting" and session.can("finish_task"):
+        if t["status"] == "waiting" and (item["mine"] or session.can("fix")) and session.can("finish_task"):
             asked = asks.fields(flow, t["step_id"], sent.get("data"))
             item["finish"] = {"fields": asked, "simple": asked is not asks.TOO_COMPLEX}
         elif t["status"] != "waiting" and session.can("fix"):

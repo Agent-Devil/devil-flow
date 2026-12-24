@@ -102,6 +102,50 @@ def test_nobody_approves_what_they_started(users, engine):
     assert {a["approver"] for a in asha.approvals(cid)} == {"ravi"}
 
 
+@pytest.mark.parametrize("name", [{"asked_by": "mira"}, {"asked_by": "ASHA"}, {"asked_by": ""}, {"asked_by": None}, {}], ids=str)
+def test_giving_another_name_or_none_does_not_let_you_approve_your_own_request(users, engine, name):
+    """The requester's name came from what the person typed, not from their login."""
+    gate = {**PAY["steps"]["gate"]["params"], "maker": "=trigger.asked_by", "timeout_hours": 1, "escalate_to": ["asha", "ravi"]}
+    engine.publish({**PAY, "flow": "ask", "steps": {"gate": {"type": "approval.gate", "params": gate}}, "edges": []})
+    asha = session(users, A, "asha", "manager")
+    cid, _ = asha.start_case("ask", {"id": "1", "amount": 50, **name})
+    engine.run_until_idle()
+    assert [a["approver"] for a in asha.approvals(cid)] == ["ravi"]
+    engine.clock.advance(2 * 3600)
+    engine.tick()  # nobody answered, so it goes to the stand-ins: still not to asha
+    assert {a["approver"] for a in asha.approvals(cid)} == {"ravi"}
+    assert len(asha.approvals(cid)) == 2
+    # and the answer itself is refused, should a request ever reach asha
+    engine.store.run("UPDATE approvals SET approver = 'asha' WHERE case_id = ? AND status = 'pending'", (cid,))
+    (mine,) = asha.approvals(cid, "pending")
+    with pytest.raises(ApprovalError, match="cannot approve"):
+        asha.decide(mine["approval_id"], "approve")
+
+
+def test_a_step_without_a_maker_lets_the_person_who_started_it_approve(users, engine):
+    gate = {k: v for k, v in PAY["steps"]["gate"]["params"].items() if k != "maker"}
+    engine.publish({**PAY, "flow": "open", "steps": {"gate": {"type": "approval.gate", "params": gate}}, "edges": []})
+    asha = session(users, A, "asha", "manager")
+    cid, _ = asha.start_case("open", {"id": "1", "amount": 50})
+    engine.run_until_idle()
+    assert {a["approver"] for a in asha.approvals(cid)} == {"asha", "ravi"}
+
+
+def test_only_the_person_with_the_task_finishes_it(users, engine):
+    x, eve = session(users, A, "x", "member"), session(users, A, "eve", "member")
+    for id_ in ("1", "2"):
+        eve.start_case("task", {"id": id_})
+    engine.run_until_idle()
+    first, second = (c["case_id"] for c in eve.cases())
+    with pytest.raises(AccessDenied, match="someone else"):
+        eve.finish_task(first, "call", {"ok": True})
+    assert engine.case(first)["status"] == "waiting"
+    x.finish_task(first, "call", {"ok": True})
+    session(users, A, "ravi", "manager").finish_task(second, "call", {"ok": True})  # a lead may step in
+    engine.run_until_idle()
+    assert [e["actor"] for c in (first, second) for e in engine.journal(c) if e["kind"] == "step_succeeded"] == ["x", "ravi"]
+
+
 @pytest.mark.parametrize("trick", ["resolve_output", "resolve_confirm", "finish", "own_config", "pay_output", "pay_confirm"])
 def test_the_approval_gate_cannot_be_talked_round(users, engine, trick):
     owner = session(users, A, "zed", "owner")
