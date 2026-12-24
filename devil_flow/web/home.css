@@ -178,3 +178,7 @@ input[type=file]{padding:.8rem;font-size:1rem}
 .month button{display:grid;justify-items:center;align-content:end;font-size:.9rem;font-weight:650;min-height:3.9rem;width:100%}
 .month .off{color:var(--mute);font-weight:500}
 .tell{min-height:2.8rem;font-weight:600}
+
+/* news */
+.story{padding:1.1rem 0;border-bottom:1px solid var(--rule);display:grid;gap:.5rem}.story h2{margin:0;font-size:1.45rem;line-height:1.14;font-weight:700;text-wrap:balance}.story:first-of-type h2{font-size:min(2rem,9vw)}
+.story a{color:inherit;text-decoration-thickness:1px;text-decoration-color:var(--link)}.story~.btn{width:100%;margin-top:1.25rem}

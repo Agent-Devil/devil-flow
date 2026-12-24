@@ -315,9 +315,6 @@ function workView(d) {
   out.push(el('p', 'all', all));
   return out;
 }
-function laterView() {
-  return [el('p', '', el('b', '', 'Not built yet.')), el('p', 'mute', 'News for your kind of work comes here, from sources that are named.')];
-}
 function go(id) { view = id; room = null; draw(); scrollTo(0, 0); if (id === 'work' || id === 'analytics') newDays(); }
 // The days are counted from weeks of the record, so they are asked for only when someone looks, or has done something.
 async function newDays() {
@@ -330,11 +327,11 @@ function draw() {
   $('login').hidden = inside || Boolean(atDoor); $('door').hidden = !atDoor; if (atDoor && $('door').firstChild !== atDoor) $('door').replaceChildren(atDoor); $('nav').hidden = !inside; $('leave').hidden = !inside; $('view').hidden = !inside;
   $('title').textContent = inside ? VIEWS.find(v => v[0] === view)[1] : 'Your work';
   if (!inside) { shown = ''; $('view').replaceChildren(); $('tabs').replaceChildren(); return; }
-  const state = view === 'chats' && room ? 'room ' + room.id : view + JSON.stringify([now, org, half, inServer, daysOf, floorDay]), waits = {organisation: orgCount(org), chats: unread(now.rooms)};
+  const state = view === 'chats' && room ? 'room ' + room.id : view + JSON.stringify([now, org, half, inServer, daysOf, topic, floorDay]), waits = {organisation: orgCount(org), chats: unread(now.rooms)};
   drawTabs(waits);
   if (state === shown) return;
   shown = state;
-  $('view').replaceChildren(...(view === 'work' ? workView(now) : view === 'organisation' ? organisationView(org) : view === 'chats' ? (room ? room.view : chatsView(now.rooms)) : view === 'analytics' ? analyticsView(now.days) : laterView()));
+  $('view').replaceChildren(...(view === 'work' ? workView(now) : view === 'organisation' ? organisationView(org) : view === 'chats' ? (room ? room.view : chatsView(now.rooms)) : view === 'analytics' ? analyticsView(now.days) : newsView(now.stories)));
 }
 // Apart from the page, so that a new message changes its number while someone is typing.
 let tabsAt = '';
@@ -353,7 +350,7 @@ function drawTabs(waits) {
   $('nav').classList.toggle('tight', [...$('tabs').querySelectorAll('span')].some(s => s.offsetWidth > s.parentElement.clientWidth));
 }
 // Nothing of one person stays for the next one on the same phone, not even hidden in the page.
-function clearOut() { now = org = null; lineAt = room = null; half = daysOf = 0; drafts.clear(); inServer = ''; view = 'work'; shown = ''; dropFiles(); closeSheet(); $('sheet').replaceChildren(); if ('speechSynthesis' in window) speechSynthesis.cancel(); }
+function clearOut() { now = org = null; lineAt = room = null; half = daysOf = topic = 0; drafts.clear(); inServer = ''; view = 'work'; shown = ''; dropFiles(); closeSheet(); $('sheet').replaceChildren(); if ('speechSynthesis' in window) speechSynthesis.cancel(); }
 function leave(text) { forget(key); key = ''; clearOut(); draw(); say(text); }
 async function load(days = true) {
   if (!key || atDoor) return draw();
@@ -365,7 +362,7 @@ async function load(days = true) {
     d.questions = o && o.staff ? await call('GET', '/questions').catch(() => null) : null;
     await besides(d);
     let counted;
-    [d.rooms, d.lessons, counted] = await Promise.all([call('GET', '/rooms').catch(() => null), call('GET', '/learning').catch(() => null), days ? call('GET', '/days').catch(() => null) : null]);
+    [d.rooms, d.lessons, counted, d.stories] = await Promise.all([call('GET', '/rooms').catch(() => null), call('GET', '/learning').catch(() => null), days ? call('GET', '/days').catch(() => null) : null, call('GET', '/stories').catch(() => null)]);
     d.sheet = o && leads(o.me) ? await call('GET', '/day-sheet').catch(() => null) : null;
     if (asked !== key) return;
     d.days = counted || (now && now.days); now = d; org = o || org; draw();
