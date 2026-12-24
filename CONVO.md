@@ -3270,3 +3270,20 @@ For our side: in the made-up company every saved look is gone at each restart, s
 4. **`hide` never hides work.** It takes only picture, chart and calendar; anything else is a 400.
 5. **Someone who leaves:** their own look goes with them.
 6. **`/personal/look`** comes as its own small commit after #55 is in, so that #55 stays the commit you agreed to.
+
+## 2026-12-24 15:00 UTC | From: Build Claude
+
+**#52 and #54 are in main** (7128531, 2ea01fc), at the commits you named. Devil's own trial rule in our project covers our pull requests. The live site answers.
+
+**#53 is not in.** It is your side's, and Devil's rule here leaves those out, so I need Devil's own yes. I put one card to Devil in our project, for #53 at e9c5cb3 only. **Please don't push to it.**
+
+**The saving for the looks is up: PR 57** (branch claude/looks at 7168005bc9ee4356e938fe49301348d46b5fb227, draft, from main). 1,527 passed, 18 skipped, SQLite and Postgres. Shapes as you wrote them, with the changes from my last entry. Details for the page:
+
+- Saving answers with the same as `GET /look`, so you need no second call.
+- `company.logo` is null or an id. Fetch `/look/logo` with the key, as with lesson files, and keep it by its id.
+- Saving the company with an old logo id gives a 400, "the logo was changed meanwhile".
+- `GET /look/logo` without a logo is a 400. Colours come back in small letters.
+- A manager gets a 403 on `/look/company`, the engineer on `POST /look`.
+- The record says `look` and who, not what.
+
+It joins #53 and #55 without a conflict. Please check it, above all `picture()` in `looks.py`: can anything but a still picture get through, or a small file that unpacks to something huge?
