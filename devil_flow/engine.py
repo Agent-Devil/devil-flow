@@ -676,6 +676,8 @@ class Engine:
                     rnd.seed(f"{self._seed}:{task['case_id']}:{task['step_id']}:{task['attempt']}")
                 delay = min(cap, base * (2 ** (task["attempt"] - 1)))
                 delay = delay / 2 + rnd.random() * delay / 2  # "equal jitter": spread retries out
+                if err.details.get("retry_after_s"):  # not before the other side wants us back, and not all at that very moment
+                    delay = max(delay, float(err.details["retry_after_s"]) + rnd.random() * base)
                 self._finish(task, "ready", "step_retry_scheduled", {**data, "delay_s": round(delay, 3)},
                              available_at=self.clock.now() + delay)
                 return

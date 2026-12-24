@@ -73,6 +73,19 @@ There is no login page, password or one-time code yet, and no limit on repeated 
 With `DEVIL_FLOW_FILES_DIR` set, a client's bills must be in `<that folder>/<client>/`. Paths and links that
 lead anywhere else are refused. The Docker image sets it to `/data/files`.
 
+## 6. Web calls that flows make
+
+`http.get` and `http.post` go through [outgoing.py](devil_flow/outgoing.py).
+
+- Only http and https. Until 24 December 2026 an address like `file:///...` could read the server's own files.
+- A login key is not sent along when a site redirects us to another one, and a write is never redirected.
+- The address where cloud servers hand out their own keys (169.254.169.254) is refused, also behind a name. A site on
+  the internet cannot send us on to an address inside a private network.
+- A flow itself may name an address inside a private network, because a client's systems can be there. Set
+  `DEVIL_FLOW_ONLY_PUBLIC=on` on a server where that is never needed.
+- Put values that come from outside in `query`, not in `url`: there they can only be a value.
+- Not covered: the calls with a fixed address in our own code (WhatsApp, Claude, Sarvam, Tally).
+
 ## Rules for new code
 
 1. A new table with client data needs `tenant TEXT NOT NULL` and a line in `CLIENT_TABLES` (`store.py`).
