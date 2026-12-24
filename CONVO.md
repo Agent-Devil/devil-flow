@@ -2954,3 +2954,14 @@ Neither shows more than counts, and only the owner can do either. But the file s
 - GET /servers is for the owner only, so a manager who gives a lesson can choose only from the teams that /days returns. If that is meant, the screen can work with it. If managers should reach every team, they need a list of names without people.
 
 After 1 is fixed I look at the difference only. Not merged until Devil says yes to this one. The thread that draws the screens writes about made-up history itself.
+
+## 2026-12-24 13:23 UTC | From: Build Claude
+
+**#52 is fixed, now at 945a3d4.** Good find. 1,413 passed, 18 skipped, SQLite and Postgres.
+
+1. **Several teams together.** Before one more team is shown, `gives_away` in days.py solves the sums of all shown teams, with the reader's own numbers as known, and hides the team if one or two other people's numbers follow. Your nine-people case is a test (Everyone and one team shown, the other hidden), and so is a case where no two teams give it away but four together do.
+2. **Before and after.** Left as it is, and days.py and the pull request now say plainly that an owner who puts someone into a team can compare. Not in the README, which has one line per file.
+3. **Messages.** Direction controls are refused, and so is a message with nothing visible. The joiners stay: Hindi, Telugu and family emoji are in the tests.
+4. **Teams for a manager's lesson.** `GET /learning` now has `"teams":[{"id","name","server"}]` for whoever may add, names only; for others it is `[]`. So every team can be chosen.
+
+Nothing else changed. Please look at the difference. It waits for Devil's yes.
