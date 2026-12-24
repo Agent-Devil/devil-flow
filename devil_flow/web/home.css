@@ -107,3 +107,14 @@ nav button[aria-current]{color:var(--ink);font-weight:700}
 nav .mid svg{background:var(--gold);color:#000;border-radius:3px;width:min(3.4rem,100%);height:min(2rem,36px);padding:4px 0}
 nav.tight button:not([aria-current]) span{display:none}
 @media(min-width:60rem){main{padding-top:1.5rem}}
+
+/* coming in, and the people here */
+.check{display:flex;align-items:center;gap:.75rem;font-weight:500;min-height:3rem}.check input{width:1.75rem;height:1.75rem;min-height:0;flex:none;accent-color:#000}
+#door .top{min-height:0;font-weight:500}#door h2{font-size:1.8rem;line-height:1.05;margin:0}
+.rows{list-style:none;margin:.5rem 0 1rem;padding:0}.rows li{display:flex;flex-wrap:wrap;align-items:center;gap:.5rem 1rem;border-bottom:1px solid var(--rule);min-height:4rem;padding:.4rem 0}
+.rows li>div{flex:1 1 9rem}.rows b,.rows span{display:block}.rows span{color:var(--mute)}.rows .btn{flex:0 1 auto;min-height:3rem;font-size:1.05rem}
+.person{flex:1;text-align:start;min-height:3.2rem}section>.btn{width:100%}
+.notice{border:2px solid var(--ink);border-radius:3px;padding:1rem;display:grid;gap:.6rem;margin-top:1rem}
+.qr{stroke:none;display:block;width:min(100%,17rem);height:auto;margin:0 auto}.code{font-size:min(1.8rem,8vw);font-weight:700;text-align:center;letter-spacing:.04em}
+nav button{position:relative}nav i{position:absolute;top:.1rem;left:calc(50% + .5rem);min-width:1.35rem;height:1.35rem;border-radius:1rem;background:var(--gold);color:#000;font:700 .85rem/1.45rem Anek,sans-serif;text-align:center}
+#view>section:first-child>h2{margin-top:.75rem}section>.mute+.btn{margin-top:.75rem}

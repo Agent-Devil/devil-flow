@@ -14,7 +14,7 @@ const ICONS = { // Lucide, ISC licence
 const $ = id => document.getElementById(id);
 const VIEWS = [['chats', 'message-circle', 'Chats'], ['analytics', 'chart-column', 'Analytics'], ['work', 'briefcase', 'Work'],
   ['news', 'newspaper', 'News'], ['organisation', 'building-2', 'Organisation']];
-let key = sessionStorage.getItem('key') || '', view = 'work', now = null, shown = '', sayTimer = 0;
+let key = sessionStorage.getItem('key') || localStorage.getItem('key') || '', view = 'work', now = null, org = null, shown = '', sayTimer = 0;
 
 // ---------------------------------------------------------------- small helpers
 
@@ -102,6 +102,7 @@ function field(f, n) {
     input = el('input');
     input.type = {email: 'email', url: 'url', phone: 'tel', date: 'date'}[f.kind] || 'text';
     if (f.kind === 'money' || f.kind === 'number') input.inputMode = 'decimal';
+    if (f.kind === 'digits') input.inputMode = 'numeric';
     input.autocomplete = 'off';
   }
   input.id = 'field-' + n;
@@ -123,7 +124,7 @@ function field(f, n) {
 }
 
 // One form for every question on this page. `send` gets the values and an id that stays the same when they press again.
-function askFor({title, about, fields, action, send, done, stamp: mark}) {
+function askFor({title, about, fields, action, send, done, stamp: mark, after}) {
   const inputs = fields.map(field), wrong = el('div', '', ''), once = crypto.randomUUID ? crypto.randomUUID() : Date.now() + '-' + Math.random().toString(36).slice(2);
   const go = el('button', 'btn main', action), back = button('btn', closeSheet, 'Go back'), form = el('form', '', ...inputs.map(i => i.box), wrong, el('div', 'row', back, go));
   let sure = false;
@@ -150,6 +151,7 @@ function askFor({title, about, fields, action, send, done, stamp: mark}) {
     try {
       const answer = await send(values, once);
       closeSheet();
+      if (after) return after();
       if (mark) await stamp(mark);
       await load();
       say(typeof done === 'function' ? done(answer) : done);
@@ -308,48 +310,41 @@ function workView(d) {
 }
 function laterView() {
   const text = {chats: 'Talk about the work comes here: one place for every request and task, and one room per team.',
-    analytics: 'What is stuck, what was decided and what got better comes here.', news: 'Notices and what changed for you come here.',
-    organisation: 'People, stand-ins and who may say yes come here.'}[view];
+    analytics: 'What is stuck, what was decided and what got better comes here.', news: 'Notices and what changed for you come here.'}[view];
   return [el('p', '', el('b', '', 'Not built yet.')), el('p', 'mute', text)];
 }
 function draw() {
-  const inside = Boolean(key && now);
-  $('login').hidden = inside; $('nav').hidden = !inside; $('leave').hidden = !inside; $('view').hidden = !inside;
+  const inside = Boolean(key && now && !atDoor);
+  $('login').hidden = inside || Boolean(atDoor); $('door').hidden = !atDoor; if (atDoor && $('door').firstChild !== atDoor) $('door').replaceChildren(atDoor); $('nav').hidden = !inside; $('leave').hidden = !inside; $('view').hidden = !inside;
   $('title').textContent = inside ? VIEWS.find(v => v[0] === view)[2] : 'Your work';
   if (!inside) { shown = ''; return; }
-  const state = view + JSON.stringify(now);
+  const state = view + JSON.stringify([now, org]), waits = orgCount(org);
   if (state === shown) return;
   shown = state;
-  $('view').replaceChildren(...(view === 'work' ? workView(now) : laterView()));
+  $('view').replaceChildren(...(view === 'work' ? workView(now) : view === 'organisation' ? organisationView(org) : laterView()));
   $('tabs').replaceChildren(...VIEWS.map(([id, pic, name]) => {
-    const b = button(id === 'work' ? 'mid' : '', () => { view = id; draw(); scrollTo(0, 0); }, icon(pic), el('span', '', name));
+    const b = button(id === 'work' ? 'mid' : '', () => { view = id; draw(); scrollTo(0, 0); }, icon(pic), id === 'organisation' && waits > 0 && el('i', '', waits), el('span', '', name));
     if (id === view) b.setAttribute('aria-current', 'page');
-    b.setAttribute('aria-label', name);
+    b.setAttribute('aria-label', name + (id === 'organisation' && waits ? ', ' + waits + ' waiting' : ''));
     return b;
   }));
   // With very large text the five words do not fit, so only the button you are on keeps its word.
   $('nav').classList.remove('tight');
   $('nav').classList.toggle('tight', [...$('tabs').querySelectorAll('span')].some(s => s.offsetWidth > s.parentElement.clientWidth));
 }
-function leave(text) { key = ''; now = null; view = 'work'; sessionStorage.removeItem('key'); closeSheet(); draw(); say(text); }
+function leave(text) { key = ''; now = org = null; view = 'work'; forget(); closeSheet(); draw(); say(text); }
 async function load() {
-  if (!key) return draw();
+  if (!key || atDoor) return draw();
   const asked = key;
   try {
-    const [d, back] = await Promise.all([call('GET', '/app/data'), call('GET', '/news?unseen=1').catch(() => ({news: []}))]);
+    const [d, back, o] = await Promise.all([call('GET', '/app/data'), call('GET', '/news?unseen=1').catch(() => ({news: []})), organisation().catch(() => null)]);
     d.news = back.news;
     if (asked !== key) return;
-    now = d; sessionStorage.setItem('key', key); draw();
+    now = d; org = o || org; draw();
   } catch (err) {
     if (asked !== key) return;
-    if (err.status === 401) leave('That key does not work. Check it, or ask for a new one.');
+    if (err.status === 401) leave('That doesn\'t sign you in any more. Ask for a new code.');
     else say(err.status ? err.message : 'No connection. This may be out of date.');
     if (!now) draw();
   }
 }
-$('login').onsubmit = e => { e.preventDefault(); key = $('key').value.trim(); $('key').value = ''; load(); };
-$('leave').onclick = () => leave('You are signed out.');
-$('sheet').onclick = e => { if (e.target === $('sheet') && !$('sheet').querySelector('input,textarea,select')) closeSheet(); };
-setInterval(() => { if (!document.hidden && key && !$('sheet').open) load(); }, 15000);
-document.addEventListener('visibilitychange', () => { if (!document.hidden && key && !$('sheet').open) load(); });
-load();
