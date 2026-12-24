@@ -138,6 +138,7 @@ maps how the company works and ranks its problems by cost. It is tested with a s
 | [devil_flow/agents/](devil_flow/agents/README.md) | Each AI agent as three files: who it is, its rules, and its skill (in [devil_flow/skills/](devil_flow/skills)) |
 | [devil_flow/tech.py](devil_flow/tech.py) | What a company runs on: tools, where the data is kept, what is connected, what it costs. Asked at the start |
 | [devil_flow/architect/](devil_flow/architect) | The Architect: a job in plain words becomes a checked draft flow, questions, or a list of what is missing. A person approves before it goes live ([docs/architect.md](docs/architect.md)) |
+| [devil_flow/designer/](devil_flow/designer) | The Designer: a brief becomes a page, a screen, a film or a post, checked by code and by a critic. `designer check` works without a key ([docs/designer.md](docs/designer.md)) |
 
 ## How the engine works
 
@@ -338,7 +339,7 @@ For anything that changes another system, wrap the call: `ctx.effect("name", lam
 - **No AI writer connected** to the savings report yet; it uses fixed sentences.
 - **No loops** inside a flow: start one case per item instead.
 - **The Architect's drafting is untested with real Claude** (no API key yet). The code around it is tested with a
-  stand-in; see [docs/architect.md](docs/architect.md).
+  stand-in; see [docs/architect.md](docs/architect.md). The same goes for the Designer ([docs/designer.md](docs/designer.md)).
 - **Leases are fixed**: a step that runs longer than its lease (`lease_s`) may be taken over; set
   `lease_s` on slow steps. There is no heartbeat yet.
 - Expressions are checked for syntax and for which steps they read, not yet for types.

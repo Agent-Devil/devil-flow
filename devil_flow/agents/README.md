@@ -18,10 +18,15 @@ To change how an agent behaves, edit its rules. To teach it something, edit or a
 | [Diagnoser](diagnoser/AGENT.md) | Judge what is fit for automation, and the risk | judging-automation-fit |
 | [Classifier](classifier/AGENT.md) | Sort one item into one of the labels a flow gives it | sorting-items |
 | [Architect](architect/AGENT.md) | Work out what to build, how and why, and design it | building-flows |
+| [Designer](designer/AGENT.md) | Find one idea that belongs to the subject, and make it | finding-a-design-idea, moving-with-purpose |
+| [Design Critic](design-critic/AGENT.md) | Judge a finished design it did not make | judging-design |
 
 **Field skills** hold what is known about one kind of work. No agent carries them. The Architect sees a list of names and
-descriptions, and reads one when a job calls for it. Today there is one:
-[content-production](../skills/content-production/SKILL.md).
+descriptions, and reads one when a job calls for it. Today there are two:
+[content-production](../skills/content-production/SKILL.md) and [connecting-apps](../skills/connecting-apps/SKILL.md).
+
+**Guides** belong to one agent (`for: designer` at the top) and are given to it only for the kind of job they are about. The
+Designer has four: pages, screens, films, and posts and print. See [docs/designer.md](../../docs/designer.md).
 
 ## Adding one
 
