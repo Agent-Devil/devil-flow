@@ -23,7 +23,7 @@ import time
 import urllib.error
 import urllib.request
 from email.utils import parsedate_to_datetime
-from urllib.parse import parse_qsl, urlencode, urljoin, urlsplit, urlunsplit
+from urllib.parse import parse_qsl, quote, urlencode, urljoin, urlsplit, urlunsplit
 
 BIGGEST = 20_000_000  # bytes of one answer
 LONGEST_ANSWER = 300  # seconds for one answer to come in
@@ -47,8 +47,8 @@ def _origin(url: str) -> tuple:
 class _Trail:
     """The connections of one call: the first, and one more for each redirect."""
 
-    def __init__(self):
-        self.began_outside = os.environ.get("DEVIL_FLOW_ONLY_PUBLIC") == "on"
+    def __init__(self, public: bool = False):
+        self.began_outside = public or os.environ.get("DEVIL_FLOW_ONLY_PUBLIC") == "on"
 
     def check(self, sock) -> None:
         try:
@@ -105,9 +105,9 @@ class _Redirect(urllib.request.HTTPRedirectHandler):
         return new
 
 
-def _opener() -> urllib.request.OpenerDirector:
+def _opener(public: bool = False) -> urllib.request.OpenerDirector:
     o = urllib.request.OpenerDirector()  # not build_opener(): it adds handlers for files and ftp
-    trail = _Trail()
+    trail = _Trail(public)
     for h in (urllib.request.ProxyHandler(), urllib.request.UnknownHandler(), _HttpHandler(trail), _HttpsHandler(trail), _Redirect(),
               urllib.request.HTTPDefaultErrorHandler(), urllib.request.HTTPErrorProcessor()):
         o.add_handler(h)
@@ -180,16 +180,51 @@ def usable(url: str) -> None:
     try:
         ip = ipaddress.ip_address(p.hostname)
     except ValueError:
+        try:
+            p.hostname.encode("idna")
+        except UnicodeError:
+            raise NotAllowed("it is not a valid address (the name of the site can't be written like that)") from None
         return  # a name
     if ip.is_link_local or ip in CLOUD_KEYS:
         raise NotAllowed(f"{ip} is the inside of the server's own network")
 
 
-def fetch(method: str, url: str, headers: dict, data: bytes | None, timeout: float):
-    """(status, headers, body). Raises HTTPError for 3xx, 4xx and 5xx, NotAllowed, TooBig, or OSError when it can't connect."""
+def written(url: str) -> str:
+    """`url` with letters outside English as the web writes them: /चाय.jpg becomes /%E0%A4%9A.... Raises NotAllowed for a host that can't be."""
     usable(url)
+    if url.isascii():
+        return url
+    p = urlsplit(url)
+    host = p.hostname
+    if not host.isascii():
+        host = host.encode("idna").decode()
+    at = p.netloc.rpartition("@")[0]
+    place = (f"{quote(at, safe=':%')}@" if at else "") + (f"[{host}]" if ":" in host else host) + (f":{p.port}" if p.port else "")
+    path, query, mark = (quote(part, safe="!$&'()*+,;=:@/?%~[]|") for part in (p.path, p.query, p.fragment))
+    return urlunsplit((p.scheme, place, path, query, mark))
+
+
+def said(e: urllib.error.HTTPError, most: int) -> bytes:
+    """What the other side wrote with its refusal. Nothing, when it stopped in the middle of that too."""
+    try:
+        return e.read(most)
+    except (OSError, http.client.HTTPException):
+        return b""
+
+
+def fetch(method: str, url: str, headers: dict, data: bytes | None, timeout: float, public: bool = False):
+    """(status, headers, body). `public`: the address must be on the internet, for a link that somebody typed in. Behind a
+    proxy that is left to the proxy, because the open connection leads only there. Raises HTTPError for 3xx, 4xx and 5xx, NotAllowed, TooBig, or OSError when it can't connect."""
+    url = written(url)
+    try:
+        return _fetch(method, url, headers, data, timeout, public)
+    except http.client.HTTPException as e:  # nonsense, or it stopped in the middle
+        raise ConnectionError(f"the answer could not be read ({type(e).__name__})") from None
+
+
+def _fetch(method, url, headers, data, timeout, public):
     req = urllib.request.Request(url, data=data, headers=headers, method=method)
-    with _opener().open(req, timeout=timeout) as resp:
+    with _opener(public and urlsplit(url).scheme not in urllib.request.getproxies()).open(req, timeout=timeout) as resp:
         body, end = bytearray(), time.monotonic() + max(timeout, LONGEST_ANSWER)
         while chunk := resp.read1(65536):
             body += chunk

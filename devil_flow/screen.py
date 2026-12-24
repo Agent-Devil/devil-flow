@@ -574,7 +574,8 @@ def send(handler, body: bytes, headers: dict) -> None:
     for k, v in {**headers, "Content-Length": str(len(body))}.items():
         handler.send_header(k, v)
     handler.end_headers()
-    handler.wfile.write(body)
+    if handler.command != "HEAD":
+        handler.wfile.write(body)
 
 
 def send_page(handler) -> None:

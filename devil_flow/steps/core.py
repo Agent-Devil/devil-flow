@@ -312,7 +312,7 @@ class _Http(StepType):
                 raise DataError(f"{e}. Ask for less at a time")
             status, got, raw = 200, {}, b""  # the write went through; only its answer is of no use
         except urllib.error.HTTPError as e:
-            whole = ctx.scrub(e.read(20_000).decode("utf-8", "replace"))  # before anything is cut off
+            whole = ctx.scrub(outgoing.said(e, 20_000).decode("utf-8", "replace"))  # before anything is cut off
             body, (why, passing) = whole[:500], _reason(whole)
             wait = {k: v for k, v in {"retry_after_s": outgoing.wait_asked(e.headers, ctx.now.timestamp())}.items() if v}
             if 300 <= e.code < 400:  # only a write gets here. After 302 and 303 the other system may well have done it

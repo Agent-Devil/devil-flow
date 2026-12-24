@@ -1,0 +1,178 @@
+"""A post is looked at before anybody is asked to approve it (post.check)."""
+import socket
+import ssl
+import struct
+import threading
+import urllib.error
+
+import pytest
+from test_first_flows import Runner, post, world  # noqa: F401 - world is a fixture
+from test_pages import out
+from test_outgoing import last_error, run, sites  # noqa: F401 - sites is a fixture
+
+from devil_flow import outgoing
+from devil_flow.steps.posts import look_at
+
+RULES = {"most_letters": 2200, "most_hashtags": 30, "most_names": 20, "kinds": ["JPEG"], "most_mb": 8, "narrowest": 0.8, "widest": 1.91}
+
+
+def jpeg(wide, high, before=b"\xff\xe0\x00\x10" + b"JFIF\0" + bytes(9), size=0):
+    frame = b"\xff\xc2\x00\x11\x08" + struct.pack(">HH", high, wide) + b"\x03" + bytes(9)
+    return b"\xff\xd8" + before + frame + b"\xff\xd9" + bytes(size)
+
+
+def png(wide, high):
+    return b"\x89PNG\r\n\x1a\n" + struct.pack(">I", 13) + b"IHDR" + struct.pack(">II", wide, high) + bytes(9)
+
+
+@pytest.fixture
+def pictures(sites, monkeypatch):  # noqa: F811
+    """https://pics.shop.in is a server of this test."""
+    site, real = sites[0], outgoing.fetch
+
+    def fetch(method, url, headers, data, timeout, public=False):
+        if url.startswith("https://pics.shop.in"):
+            assert public  # a link that somebody typed in may not lead into the server's own network
+            return real(method, site.url + url[len("https://pics.shop.in"):], headers, data, timeout)
+        return real(method, url, headers, data, timeout, public)
+    monkeypatch.setattr(outgoing, "fetch", fetch)
+    return site
+
+
+def check(engine, key="1", **p):
+    cid = run(engine, "post.check", {"rules": RULES, **p}, key)
+    return out(engine, cid)
+
+
+@pytest.mark.parametrize("raw, seen", [
+    (jpeg(1080, 1350), ("JPEG", 1080, 1350)),
+    (jpeg(640, 480, before=b"\xff\xff\xe1\x00\x04ab\xff\xc4\x00\x03x\xff\x01"), ("JPEG", 640, 480)),
+    (jpeg(5, 6)[:12], ("JPEG", 0, 0)), (b"\xff\xd8\xff\xe0\x00\x00" * 9, ("JPEG", 0, 0)),
+    (png(300, 200), ("PNG", 300, 200)), (b"GIF89a" + struct.pack("<HH", 7, 8), ("GIF", 7, 8)),
+    (b"RIFF\0\0\0\0WEBPVP8 ", ("WebP", 0, 0)), (b"\0\0\0\x18ftypheic", ("HEIC", 0, 0)),
+    (b"<!doctype html>", (None, 0, 0)), (b"", (None, 0, 0))])
+def test_the_kind_and_size_are_read_from_the_file(raw, seen):
+    assert look_at(raw) == seen
+
+
+@pytest.mark.parametrize("raw, problem", [
+    (jpeg(1080, 1350), None), (jpeg(1200, 628), None), (jpeg(320, 320), None),
+    (jpeg(1152, 2496), "The picture is too tall (1152 x 2496). For this width it may be at most 1440 high."),
+    (jpeg(2000, 1000), "The picture is too wide (2000 x 1000). For this height it may be at most 1910 wide."),
+    (png(1080, 1080), "The picture is a PNG file; it must be JPEG."),
+    (b"\0\0\0\x18ftypheic", "The picture is a HEIC file; it must be JPEG."),
+    (jpeg(900, 900, size=8_100_000), "The picture has 8.1 MB; at most 8 are allowed."),
+    (jpeg(900, 900)[:12], "The picture file is broken."),
+    (b"some words", "The link does not lead to a picture.")])
+def test_a_picture_the_site_would_refuse_is_named(engine, pictures, raw, problem):
+    pictures.reply = (200, {"Content-Type": "image/jpeg"}, raw)
+    got = check(engine, picture="https://pics.shop.in/a.jpg")
+    assert got["problems"] == ([problem] if problem else []) and got["ok"] is (problem is None)
+
+
+@pytest.mark.parametrize("reply, problem", [
+    ((200, {"Content-Type": "text/html; charset=utf-8"}, b"<html>Sign in"), "The link opens a web page, not the picture itself."),
+    ((404, {}, b""), "There is no picture at this link (HTTP 404).")])
+def test_a_link_that_leads_elsewhere(engine, pictures, reply, problem):
+    pictures.reply = reply
+    assert check(engine, picture="https://pics.shop.in/a.jpg")["problems"] == [problem]
+
+
+def test_a_site_that_only_refuses_us_does_not_stop_the_post(engine, pictures):
+    pictures.reply = (403, {}, b"")
+    got = check(engine, picture="https://pics.shop.in/a.jpg")
+    assert got == {"ok": True, "problems": [], "picture": "could not be looked at: its site answered HTTP 403", "link": "https://pics.shop.in/a.jpg"}
+
+
+def test_a_site_that_is_away_is_asked_again(engine, pictures):
+    pictures.reply = (503, {}, b"")
+    assert engine.case(run(engine, "post.check", {"rules": RULES, "picture": "https://pics.shop.in/a.jpg"}))["status"] == "running"
+
+
+def test_a_site_that_does_not_exist(engine, monkeypatch):
+    def fetch(*a, **k):
+        raise urllib.error.URLError(socket.gaierror(socket.EAI_NONAME, "Name or service not known"))
+    monkeypatch.setattr(outgoing, "fetch", fetch)
+    assert check(engine, picture="https://pisc.shop.in/a.jpg")["problems"] == ["The link to the picture names a site that does not exist."]
+
+
+@pytest.mark.parametrize("link, asked", [("https://pics.shop.in/फोटो 1.jpg?v=é&w=%20a", "/%E0%A4%AB%E0%A5%8B%E0%A4%9F%E0%A5%8B%201.jpg?v=%C3%A9&w=%20a"),
+                                         ("https://pics.shop.in/a b.jpg", "/a%20b.jpg")])
+def test_letters_outside_english_and_spaces(engine, pictures, link, asked):
+    pictures.reply = (200, {}, jpeg(900, 900))
+    got = check(engine, picture=link)
+    assert got["ok"] and pictures.got[0][1] == asked and got["link"] == "https://pics.shop.in" + asked
+
+
+@pytest.mark.parametrize("url, as_written", [
+    ("https://x.in/a?b=[1]#c", None), ("https://दुकान.भारत:8443/चाय", "https://xn--11b7ah1gn.xn--h2brj9c:8443/%E0%A4%9A%E0%A4%BE%E0%A4%AF"),
+    ("http://ü:p%40@x.in/é", "http://%C3%BC:p%40@x.in/%C3%A9")])
+def test_addresses_as_the_web_writes_them(url, as_written):
+    assert outgoing.written(url) == (as_written or url)
+
+
+@pytest.mark.parametrize("link", ["https://" + "क" * 70 + ".in/a.jpg", "https://क..in/a.jpg", "https://pics.shop.in/a\n.jpg", "https://"])
+def test_a_link_that_can_not_be_one(engine, link):
+    got = check(engine, picture=link)
+    assert not got["ok"] and "can't be used" in got["problems"][0]
+
+
+@pytest.mark.parametrize("answer", [b"what?\r\n\r\n", b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\nff\r\nabc", b"HTTP/1.1 200 OK\r\nContent-Length: 99\r\n\r\nabc", b""])
+@pytest.mark.parametrize("step", ["http.get", "post.check"])
+def test_nonsense_or_half_an_answer_is_asked_again(engine, monkeypatch, answer, step):
+    door, real = socket.create_server(("127.0.0.1", 0)), outgoing.fetch
+    monkeypatch.setattr(outgoing, "fetch", lambda m, u, h, d, t, public=False: real(m, url, h, d, t))
+    url = f"http://127.0.0.1:{door.getsockname()[1]}/"
+
+    def once():
+        c, _ = door.accept()
+        c.recv(9999)
+        c.sendall(answer)
+        c.close()
+    threading.Thread(target=once, daemon=True).start()
+    cid = run(engine, step, {"url": url} if step == "http.get" else {"rules": RULES, "picture": "https://pics.shop.in/a.jpg"})
+    door.close()
+    assert engine.case(cid)["status"] == "running"
+
+
+def test_an_expired_certificate_goes_to_the_writer(engine, monkeypatch):
+    def fetch(*a, **k):
+        raise urllib.error.URLError(ssl.SSLCertVerificationError(1, "certificate has expired"))
+    monkeypatch.setattr(outgoing, "fetch", fetch)
+    assert "certificate" in check(engine, picture="https://pics.shop.in/a.jpg")["problems"][0]
+
+
+def test_a_link_into_our_own_network_is_not_followed(sites, monkeypatch):  # noqa: F811
+    monkeypatch.setattr(outgoing.urllib.request, "getproxies", dict)
+    with pytest.raises(outgoing.NotAllowed):
+        outgoing.fetch("GET", sites[0].url, {}, None, 5, public=True)
+    assert sites[0].got == [] and outgoing.fetch("GET", sites[0].url, {}, None, 5)[0] == 200
+
+
+@pytest.mark.parametrize("text, problem", [
+    ("Tea #1 at 5, write to us@shop.in " + "#चाय " * 30, None),
+    ("#a" * 31, "The text has 31 hashtags; at most 30 are allowed."),
+    ("@shop.one " * 21, "The text has 21 @ names; at most 20 are allowed."),
+    ("x" * 2201, "The text has 2,201 letters, spaces included; at most 2,200 are allowed."),
+    (" \n", "The text is missing."), ("=trigger.nothing", "The text is missing.")])
+def test_the_text(engine, text, problem):
+    assert check(engine, text=text)["problems"] == ([problem] if problem else [])
+
+
+@pytest.mark.parametrize("rules, said", [({"most_words": 5}, "unknown rule"), ({"most_mb": "8"}, "must be a number"), ({"kinds": "JPEG"}, "must be a list")])
+def test_rules_with_a_mistake_are_not_published(engine, rules, said):
+    with pytest.raises(Exception, match=said):
+        run(engine, "post.check", {"text": "x", "rules": rules})
+
+
+def test_the_writer_hears_about_the_picture_before_the_approver_is_asked(engine, clock, world, pictures):  # noqa: F811
+    r = Runner(engine, clock, world)
+    pictures.reply = lambda path: (200, {}, jpeg(1152, 2496) if path == "/tall.jpg" else jpeg(1080, 1350))
+    cid = r.start("instagram_post", post(image_url="https://pics.shop.in/tall.jpg"))
+    assert r.steps(cid)["fix"] == "waiting" and r.engine.approvals(cid) == []
+    assert "at most 1440 high" in r.texts("human_task")[0]
+    r.engine.complete_human(cid, "fix", {"image_url": "https://pics.shop.in/good.jpg"}, actor="asha")
+    r.run()
+    assert r.engine.approvals(cid)[0]["request"]["facts"]["picture"] == "JPEG, 1080 x 1350"
+    r.decide(cid)
+    assert r.live()[0]["media_url"] == "https://pics.shop.in/good.jpg"

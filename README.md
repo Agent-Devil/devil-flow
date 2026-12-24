@@ -178,7 +178,10 @@ so many workers can run side by side and never take the same step (a test runs 6
 to check this). The worker gets a **lease** (default 5 minutes) and renews it while the step runs.
 If it dies, the lease runs out and another worker takes the step over. After an hour a step counts as stuck and its
 lease is no longer renewed. A step in which a worker stopped three times goes to a person. When the worker inside the
-web service no longer goes round, `/health` answers 503, so that the host starts the service again.
+web service no longer goes round, `/health` answers 503, so that the host starts the service again. The web service lets go
+of a caller who is silent for 30 seconds, refuses a body that did not arrive whole, and gives an answer (500, with the reason
+in the log only) when something breaks on our side. At a deploy the host sends a stop signal: the running step is finished,
+no other is begun, and the process ends within 25 seconds (Render allows 30).
 
 ### 3. Running it
 The step's params are filled in from earlier steps' results with expressions like `=read.amounts.total`
@@ -208,6 +211,12 @@ and every step gets the key of the moment ([renewed.py](devil_flow/renewed.py)):
 python -m devil_flow secret kaveri crm_token < zoho.json
 {"renew_at": "https://accounts.zoho.in/oauth/v2/token", "send": {"grant_type": "refresh_token", "client_id": "...", "client_secret": "...", "refresh_token": "..."}}
 ```
+
+**Posts are looked at first.** `post.check` counts the letters, hashtags and @ names of a post and opens the link to its
+picture, before anybody is asked to approve it. The writer hears in plain words what the site would refuse ("The picture is
+too tall ..."). The limits stand in the flow, so each site has its own. The Instagram flow uses Meta's: JPEG, 8 MB, 4:5 to
+1.91:1, 30 hashtags, 20 @ names. Instagram said in December 2025 that it is going down to 5 hashtags, while Meta's page for
+programs still says 30; `config.instagram.most_hashtags` sets another number.
 
 **Lists that come in pages.** Shops and CRMs give a long list one page at a time (Shopify 50 orders, WooCommerce 10).
 `http.get` with `"pages": {"list": "orders"}` reads them all, by the answer's `Link` header or by a field (`next`, `as`).

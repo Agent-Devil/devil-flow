@@ -187,6 +187,8 @@ class Dispatcher:
         sent = failed = 0
         post = Deliveries(self.engine)
         for m in post.due(limit):
+            if self.engine.leaving.is_set():
+                break  # the next worker sends the rest
             turn = post.take(m)
             if turn is None:
                 continue
