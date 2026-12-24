@@ -25,6 +25,7 @@ CHOICES = {"style": ("network", "signal", "core"), "light": ("auto", "light", "d
 COLOURS = ("ocean", "violet", "emerald", "amber", "orchid", "graphite")
 TABS = ("chats", "analytics", "news", "organisation")
 MIDDLE = "work"
+OWN = ("style", "colour")  # what a company can keep people from changing
 HIDDEN = ("picture", "chart", "calendar")
 LOGO_BYTES, LOGO_SIDE = 100_000, 256
 COMPANY = ""  # the company's own row; nobody's user_id is empty
@@ -143,7 +144,7 @@ class Looks:
         company, logo = self._read(COMPANY), self._logo()
         mine = {} if self.user.role == "engineer" else self._read(self.user.user_id)
         if company.get("own_colours") is False:  # kept, so that they are back when the company allows it again
-            mine = {k: v for k, v in mine.items() if k not in ("style", "colour")}
+            mine = {k: v for k, v in mine.items() if k not in OWN}
         return {"company": {**company, "logo": logo["logo_id"] if logo else None}, "mine": mine, "may_set": self.user.role == "owner"}
 
     def logo(self) -> tuple[bytes, str]:
@@ -156,7 +157,12 @@ class Looks:
         """This person's own view, the whole of it. {} goes back to the company's."""
         if self.user.role == "engineer":
             raise AccessDenied("this is for the people of the company")
-        self._write(self.user.user_id, check(look))
+        look = check(look)
+        with self.store.tx():
+            if self._read(COMPANY).get("own_colours") is False:  # the page didn't get these two, so it can't send them back
+                kept = {k: v for k, v in self._read(self.user.user_id).items() if k in OWN}
+                look = {**{k: v for k, v in look.items() if k not in OWN}, **kept}
+            self._write(self.user.user_id, look)
 
     def save_company(self, look) -> None:
         """The company's, the whole of it. `logo` is a new picture, or the id of the one that is there to keep it."""

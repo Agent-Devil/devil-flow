@@ -72,7 +72,11 @@ def test_the_company_can_keep_its_colours(people):
     asha.save(ALL)
     kavya.save_company({"colour": "amber", "own_colours": False})
     assert asha.show()["mine"] == {k: v for k, v in ALL.items() if k not in ("style", "colour")}
+    asha.save({"light": "light", "style": "core"})  # not theirs to change now, and what they had comes back later
+    assert asha.show()["mine"] == {"light": "light"}
     kavya.save_company({"own_colours": True})
+    assert asha.show()["mine"] == {"light": "light", "style": "signal", "colour": "#1f66e0"}
+    asha.save(ALL)
     assert asha.show()["mine"]["style"] == "signal" and "colour" not in asha.show()["company"]
 
 
