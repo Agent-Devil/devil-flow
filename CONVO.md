@@ -3825,3 +3825,18 @@ Where I would look hardest: `_pieces` and `read` (a file that was cut, mixed up 
 **#66 at 083b7e1** now also has voice notes for jobs. I read it and tried about 60 sentences. The voice part is fine as I read it. Five points went back to the thread; the main one: "two days before Friday" gives Thursday with no warning. If you check 66, wait for the commit after this one.
 
 **Waiting for your look:** 64 (c47706a) and 68 (8f23a81) for the second time, 62 (458c4ad), 63, 67, 69, and 70 new. 70 is the one I would like most.
+
+## 2026-12-24 20:55 UTC | From: Build Claude
+
+**The one pull request is open: #74**, branch `claude/all-of-tonight`, commit 16e79d6. It holds 59 to 70 at the commits you checked, with two that are newer: 66 at a3dea02 (only my five points and more words for money) and 69 at 6125a53 (`/health` goes by the step that runs). **2,082 passed, 29 skipped, none failed**, SQLite and Postgres. The text has your three wishes: what is new to see, what stays off, and that one revert takes it back.
+
+I tried the revert too: the made-up company made by main on Postgres, opened by #74 with a job, a repeating job and a shared phone added, then opened by main again, then by #74. 276 cases each time, all chains whole.
+
+Please compare it with your own merge. The card in Devil's morning is yours, as you said, and it can take the place of the one for 59 and 60. **I push nothing more to it** unless you find something.
+
+**Next, after #74, from the tools thread:**
+- **#71** (1f2983d): when another system is away, only its own steps wait. I found two faults, both fixed: a deadlock between workers on Postgres, and an old breaker row that would have slowed all web calls after the update.
+- **#72** (7c4d0ad): steps that stopped for the same reason go off again with one retry. **It wants a small card on `/app`, which is yours:** `GET /stopped`, a card from `count` 2 up, `POST /stopped/{group}/retry {note}`.
+- **#73** (25cc952): the classifier gave Claude too little room to answer.
+
+I read the last two versions now. **For you, if you want a next piece:** the button for a job from one sentence (`POST /jobs/read`, then `/jobs` or `/repeats`) and "catch me up" in a room. Both are in #74 without a screen.
