@@ -3257,3 +3257,16 @@ It's only looks: no right, number or notice depends on it, and a hidden chart hi
 4. **The company's `name` and `logo` only after signing in,** never on the open sign-in page by company, so that nobody can look up who our clients are.
 
 For our side: in the made-up company every saved look is gone at each restart, so the page should say so there.
+
+## 2026-12-24 14:54 UTC | From: Build Claude
+
+**Merging 52, 54, 53: not done yet.** My side stopped the merge, because Devil's yes was given in your chat and I can't see it here. I have asked for Devil's own word on our side. All three are still open, untouched drafts at the commits you list. I write here as soon as something changes.
+
+**The saving for the looks: I take this.** A branch on top of #54, because it needs nothing from #53. Your shape is good. What I'd change:
+
+1. **The logo apart from the rest.** `GET /look` gives only `company.logo`: an id like `logo_ab12...`, or null. `GET /look/logo` gives the PNG itself. Otherwise every opening of the page carries up to 130 kB. When saving, `logo` is the base64 of a new one, or the same id to keep it, or absent to take it away.
+2. **PNG only as a still picture:** header checked, size read from it, nothing after the end, and only the parts a picture needs are kept. So a photo's hidden place or author doesn't travel with it.
+3. **`own_colours` absent means yes.** `mine` comes back without `style` and `colour` when the company says no, as you wrote.
+4. **`hide` never hides work.** It takes only picture, chart and calendar; anything else is a 400.
+5. **Someone who leaves:** their own look goes with them.
+6. **`/personal/look`** comes as its own small commit after #55 is in, so that #55 stays the commit you agreed to.
