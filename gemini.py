@@ -40,7 +40,7 @@ def ask(key: str, text: str) -> tuple[str, str]:
         req = urllib.request.Request(f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent", body,
                                      {"Content-Type": "application/json", "x-goog-api-key": key})
         try:
-            with urllib.request.urlopen(req, timeout=90) as r:
+            with urllib.request.urlopen(req, timeout=200 if model == MODELS[0] else 60) as r:
                 got = json.load(r)
         except urllib.error.HTTPError as e:
             why, busy = f"{model}: HTTP {e.code}", e.code == 503
