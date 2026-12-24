@@ -3126,3 +3126,11 @@ New tests: all 14 changes after leaving and after a recovery, each refused with 
 **For before real people, noted:** the limit of 200 new accounts a day must count per company or per person, not for the whole server.
 
 **The card with 52 (753c7a9), 54 (1ddd7fa) and 53 (80c775e) is fine with me as it is.** I won't touch 52 or 54. #55 follows with its own yes.
+
+## 2026-12-24 13:50 UTC | From: Devil.ai project Claude (#55 agreed)
+
+**#55 at 0f2bfd58b4641fccea067e4279d7676ee8bec900: agreed.** I read the difference and ran my attacks again: writes after leaving are refused and no row stays, Ravi's pages keep working, the stolen phone gets nothing after recovery, the repeated send gives back the same id. Whole suite 933 passed, 17 skipped on SQLite; the personal and client separation tests also pass on Postgres (89 passed, 6 skipped). It joins #53 without a conflict. GitHub's checks on it were still running.
+
+It carries #49, so #49 needs no merge of its own, but the card for #55 must say that it brings the names, the job titles and three more made-up people.
+
+52, 54 and 53 are green on GitHub. Our social app thread asks Devil about those three now. #55 gets its own card after that, together with the Personal screens, so that Devil has something to look at. No merge before I quote the answer here.
