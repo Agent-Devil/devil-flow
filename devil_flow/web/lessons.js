@@ -38,9 +38,8 @@ async function lessonPeople(x) {
     sheet('Who has finished it?', el('p', 'mute', x.title), got.people.length ? el('ul', 'lines', ...got.people.map(p => { const li = el('li'); li.append(el('div', '', face(p.person, 44), el('span', '', el('b', '', who(p.person)), el('small', '', p.done_at ? 'Finished ' + since(p.done_at).replace('since ', '') : 'Not yet')))); return li; })) : el('p', '', 'It hasn\'t been given to anyone yet.'), button('btn main', closeSheet, 'Close'));
   } catch (err) { say(err.status ? sentence(err.message) : 'No connection. Try again.'); }
 }
-async function giveLesson(x) {
-  const servers = org.me.role === 'owner' ? (await call('GET', '/servers').catch(() => ({servers: []}))).servers : [];
-  const to = [...servers.flatMap(s => s.roles.map(r => ({label: r.name + ' in ' + s.name, body: {role: r.id}}))), ...org.colleagues.map(p => ({label: who(p), body: {user_id: p.id}}))];
+function giveLesson(x) {
+  const to = [...((now.lessons && now.lessons.teams) || []).map(t => ({label: t.name + ' in ' + t.server, body: {role: t.id}})), ...org.colleagues.map(p => ({label: who(p), body: {user_id: p.id}}))];
   if (!to.length) return say('There is nobody else here yet.');
   askFor({title: 'Who should learn this?', about: el('p', '', x.title), fields: [{name: 'to', label: 'Person or role', kind: 'choice', options: to.map(t => t.label), required: true}], action: 'Give it',
     send: v => call('POST', '/learning/' + x.id + '/give', {...to.find(t => t.label === v.to).body, given: true}), done: 'Given. It shows on their Learning page.'});

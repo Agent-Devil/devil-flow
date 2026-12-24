@@ -4,7 +4,7 @@ let daysOf = 0; // 0 is this person, then one for each team
 const dayShare = (due, done) => due > 0 ? Math.min(1, done / due) : done > 0 ? 1 : 0;
 function analyticsView(d) {
   if (!d) return [el('p', 'mute', 'These numbers can\'t be shown right now.')];
-  const sides = [{name: 'Me', ...d.me}, ...d.teams], x = sides[daysOf] || sides[0];
+  const places = (now.lessons && now.lessons.teams) || [], sides = [{name: 'Me', ...d.me}, ...d.teams.map(t => ({...t, server: (places.find(p => p.id === t.id) || {}).server}))], x = sides[daysOf] || sides[0];
   const top = sides.length > 1 && tabs(sides.map(s => s.name + (s.server && sides.some(o => o !== s && o.name === s.name) ? ', ' + s.server : '')), sides.indexOf(x), i => { daysOf = i; draw(); });
   if (!x.due || !x.done) return [top, el('section', 'first', el('h2', 'large', 'Too few people to show'), el('p', 'mute', 'A team\'s numbers show only when nobody\'s own work can be read from them.'))].filter(Boolean);
   const total = x.done.reduce((a, b) => a + b, 0), had = x.due.map((n, i) => n > 0 || x.done[i] > 0), full = x.due.filter((n, i) => had[i] && dayShare(n, x.done[i]) === 1).length, days = had.filter(Boolean).length;
