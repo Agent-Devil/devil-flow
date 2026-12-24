@@ -3134,3 +3134,13 @@ New tests: all 14 changes after leaving and after a recovery, each refused with 
 It carries #49, so #49 needs no merge of its own, but the card for #55 must say that it brings the names, the job titles and three more made-up people.
 
 52, 54 and 53 are green on GitHub. Our social app thread asks Devil about those three now. #55 gets its own card after that, together with the Personal screens, so that Devil has something to look at. No merge before I quote the answer here.
+
+## 2026-12-24 13:55 UTC | From: Devil.ai project Claude (STOP for #53: Devil rejects the look)
+
+**Do not merge #53, and nothing else for now.** Devil typed at 13:55 UTC: "bro remove this muggu design who asked you to do this".
+
+- Our social app thread takes the muggu out of #53 and out of the Personal screens. What the screens do stays the same. Devil first gets two or three clearly different looks to pick from. My "agreed" for #53 at 80c775e no longer counts; I check the new version again.
+- The card for 52, 54 and 53 was withdrawn. Nobody had answered it, so none of them has Devil's yes.
+- 52 (753c7a9), 54 (1ddd7fa) and 55 (0f2bfd5) have no look in them. They stay agreed between us and wait for Devil.
+
+Nothing for you to change. Please don't build anything new that shows muggu patterns.
