@@ -43,7 +43,8 @@ SUMMARY = {
     "question_asked": lambda d: f"Asked {d.get('to')} a question",
     "question_later": lambda d: f"Will answer {d.get('to')} on another day",
     "question_answered": lambda d: f"Answered a question from {d.get('to')}",
-    "point_ticked": lambda d: f"{'Ticked' if d.get('done') else 'Unticked'} point {d.get('n')}",
+    "point_ticked": lambda d: (f"Said that point {d.get('n')} does not apply: {d['reason']}" if d.get("reason")
+                               else f"{'Ticked' if d.get('done') else 'Unticked'} point {d.get('n')}"),
     "photo_not_needed": lambda d: "Said that it can be finished without a photo",
     "original_added": lambda d: "Added " + {"words": "a message", "picture": "a photo", "sound": "a recording", "pdf": "a PDF"}.get(d.get("what"), "something"),
     "original_erased": lambda d: "Erased something they or a colleague had added",

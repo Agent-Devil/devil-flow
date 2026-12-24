@@ -1,6 +1,7 @@
 """Points to tick and a photo, before a task can be finished.
 
-    POST /cases/{id}/steps/{step}/tick       {n, done}   whoever has the task; `n` counts from 1
+    POST /cases/{id}/steps/{step}/tick       {n, done, reason?}   whoever has the task; `n` counts from 1.
+                                                         {n, done: false, reason} says that it does not apply
     POST /cases/{id}/steps/{step}/no-photo               whoever asked, or may fix it: it can be finished without one
 
 A `human.task` can carry `points` (a list of short sentences) and `photo: true`. Then "Done" is refused until every point
@@ -9,6 +10,9 @@ ticked what and when, and which photos came with it. The points are the company'
 
 * Ticks are kept in the request's record as they are made, so a long list can be done over a day, on more than one phone,
   and a task that is handed on keeps what was already ticked.
+* A point that doesn't apply today is settled with a reason, so that nobody ticks what they did not do. Whoever asked reads
+  the reason at the last look, and it stays on record.
+* What is still missing is said in the answer itself: `missing` in every proof, and in the refusal to finish.
 * The photo is an ordinary original (originals.py): the same limits, and it can be erased. An erased one doesn't count.
 * A photo shows that somebody took a photo. Nobody and nothing here judges it but the person who has the last look.
 * Sometimes no photo can be added: the storage is full, or the camera is broken. Then whoever asked lets it go without
@@ -26,6 +30,14 @@ from .sight import person
 MANY = 20
 LONGEST = 200
 _BULLET = re.compile(r"^\s*(?:[-*•–]|\[ ?\]|\d{1,2}[.)])\s+(?=\S)")
+
+
+class NotReady(ValueError):
+    """`missing` is {points: [their numbers], photo: true or false}."""
+
+    def __init__(self, message: str, missing: dict):
+        super().__init__(message)
+        self.missing = missing
 
 
 def checked(points) -> list[str]:
@@ -66,8 +78,8 @@ def asked(events: list[dict], step_id: str) -> dict | None:
 
 
 def proof(engine, case_id: str, step_id: str, events: list[dict] | None = None, also: str | None = None) -> dict | None:
-    """How far it is: {step, points: [{n, text, done, by, at}], photo, photos: [ids of the originals],
-    without: who let it go without a photo}. None when the step
+    """How far it is: {step, points: [{n, text, done, not_needed, by, at}], photo, photos: [ids of the originals],
+    without: who let it go without a photo, missing: {points: [n], photo}}. `not_needed` is the reason why a point does not apply. None when the step
     asks for neither. Photos count from whoever has or had the task, whoever finished it, and `also`."""
     events = engine.journal(case_id) if events is None else events
     want = asked(events, step_id)
@@ -79,7 +91,7 @@ def proof(engine, case_id: str, step_id: str, events: list[dict] | None = None, 
     ticks, added, without = {}, [], None
     for e in events:
         if e["kind"] == "point_ticked" and e["step_id"] == step_id:
-            ticks[e["data"]["n"]] = e if e["data"]["done"] else None
+            ticks[e["data"]["n"]] = e if e["data"]["done"] or e["data"].get("reason") else None
         elif e["kind"] == "photo_not_needed" and e["step_id"] == step_id:
             without = e["actor"]
         elif e["kind"] == "original_added" and e["n"] > given[0]["n"] and e["actor"] in holders and e["data"].get("what") == "picture":
@@ -95,8 +107,10 @@ def proof(engine, case_id: str, step_id: str, events: list[dict] | None = None, 
     points = []
     for n, words in enumerate(want.get("points") or [], 1):
         t = ticks.get(n)
-        points.append({"n": n, "text": words, "done": t is not None, "by": person(t and t["actor"]), "at": t and t["ts"]})
-    return {"step": step_id, "points": points, "photo": bool(want.get("photo")), "photos": added, "without": person(without)}
+        points.append({"n": n, "text": words, "done": t is not None and t["data"]["done"], "not_needed": t and t["data"].get("reason"), "by": person(t and t["actor"]), "at": t and t["ts"]})
+    photo = bool(want.get("photo"))
+    return {"step": step_id, "points": points, "photo": photo, "photos": added, "without": person(without),
+            "missing": {"points": [x["n"] for x in points if not x["by"]], "photo": photo and not added and not without}}
 
 
 def wants_photo(engine, case_id: str, user_id: str) -> bool:
@@ -110,11 +124,11 @@ def need(engine, case_id: str, step_id: str, actor: str) -> None:
     p = proof(engine, case_id, step_id, also=actor)
     if p is None:
         return
-    left = sum(not x["done"] for x in p["points"])
+    left = len(p["missing"]["points"])
     if left:
-        raise ValueError(f"tick every point first; {left} {'is' if left == 1 else 'are'} left")
-    if p["photo"] and not p["photos"] and not p["without"]:
-        raise ValueError("add a photo of the work first. If that can't be done, whoever asked for this can let it go without one")
+        raise NotReady(f"tick every point first, or say why it doesn't apply; {left} {'is' if left == 1 else 'are'} left", p["missing"])
+    if p["missing"]["photo"]:
+        raise NotReady("add a photo of the work first. If that can't be done, whoever asked for this can let it go without one", p["missing"])
 
 
 def no_photo(engine, case_id: str, step_id: str, by: str) -> None:
@@ -136,10 +150,14 @@ def under_way(engine, case_id: str) -> list[dict]:
     return [p for p in found if p]
 
 
-def tick(engine, case_id: str, step_id: str, n, done, by: str) -> None:
+def tick(engine, case_id: str, step_id: str, n, done, by: str, reason=None) -> None:
     """The caller checks that `by` may."""
     if type(n) is not int or not isinstance(done, bool):
         raise ValueError("say which point, and whether it is done")
+    if reason is not None:
+        if done:
+            raise ValueError("a point is done, or it doesn't apply")
+        reason = " ".join(text(reason, LONGEST).split())
     with engine.store.tx():
         engine.store.one(engine.store.lock_case_sql(), (case_id,))
         task = engine.store.one("SELECT status FROM tasks WHERE case_id = ? AND step_id = ?", (case_id, step_id))
@@ -148,5 +166,6 @@ def tick(engine, case_id: str, step_id: str, n, done, by: str) -> None:
             raise ValueError("this task has no points to tick now")
         if not 1 <= n <= len(p["points"]):
             raise ValueError("there is no such point")
-        if p["points"][n - 1]["done"] != done:
-            engine._append(case_id, "point_ticked", step_id, {"n": n, "done": done}, by)
+        now = p["points"][n - 1]
+        if (now["done"], now["not_needed"]) != (done, reason):
+            engine._append(case_id, "point_ticked", step_id, {"n": n, "done": done, **({"reason": reason} if reason else {})}, by)

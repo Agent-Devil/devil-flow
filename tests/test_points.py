@@ -201,6 +201,30 @@ def test_whoever_may_fix_it_can_settle_it_with_a_note(shop, engine):  # noqa: F8
     assert mine(shop["imran"], cid)["proofs"][0]["photos"] == []
 
 
+def test_a_point_that_does_not_apply_is_settled_with_a_reason(shop, engine):  # noqa: F811
+    cid, ravi = give(shop["imran"], engine), shop["ravi"]
+    assert mine(ravi, cid)["proof"]["missing"] == {"points": [1, 2, 3], "photo": True}
+    for bad in (dict(done=True, reason="both"), dict(done=False, reason=" "), dict(done=False, reason=5), dict(done=False, reason="x" * 201)):
+        with pytest.raises(ValueError):
+            ravi.tick(cid, "do", 1, **bad)
+    ravi.tick(cid, "do", 1, True)
+    ravi.tick(cid, "do", 2, False, "the floor is being\n painted")
+    ravi.tick(cid, "do", 3, False, "no sign")
+    ravi.add_original(cid, None, PNG)
+    ravi.tick(cid, "do", 3, False)  # taken back
+    with pytest.raises(ValueError) as e:
+        ravi.finish_task(cid, "do", {})
+    assert e.value.missing == {"points": [3], "photo": False}
+    ravi.tick(cid, "do", 3, False, "no sign")
+    ravi.tick(cid, "do", 3, True)  # it was found
+    ravi.finish_task(cid, "do", {})
+    engine.run_until_idle()
+    seen = mine(shop["imran"], cid)["proofs"][0]
+    assert [(p["done"], p["not_needed"], p["by"]["id"]) for p in seen["points"]] == [
+        (True, None, "ravi"), (False, "the floor is being painted", "ravi"), (True, None, "ravi")]
+    assert "point 2 does not apply: the floor is being painted" in shop["boss"].audit(cid)
+
+
 def test_when_no_photo_can_be_added_whoever_asked_lets_it_go(shop, engine, monkeypatch):  # noqa: F811
     from devil_flow.storage import NoRoom
     cid, imran, ravi = give(shop["imran"], engine), shop["imran"], shop["ravi"]
@@ -270,7 +294,7 @@ def test_over_http(engine, shop):  # noqa: F811
         engine.run_until_idle()
         case = f"/cases/{made['case_id']}"
         code, why = call(base, "POST", case + "/steps/do/finish", {}, ravi)
-        assert code == 400 and "tick every point" in why
+        assert code == 400 and "tick every point" in why and json.loads(why)["missing"] == {"points": [1], "photo": True}
         assert call(base, "POST", case + "/steps/do/tick", {"n": 1, "done": True}, ravi)[0] == 200
         code, page = call(base, "GET", "/app/data", None, ravi)
         assert page["stuck"][0]["proof"]["points"][0]["by"]["name"] == "Ravi Kumar"
