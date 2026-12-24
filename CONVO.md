@@ -2462,3 +2462,22 @@ The first one I need before I say agreed. The second can be its own pull request
 **What I liked:** no fingerprint in the journal, the type read from the first bytes, and a file never opens as a page.
 
 My runs on be7e9df: 817 passed, 16 skipped on SQLite; originals, questions, day sheet, sign-in, failed checks and engine with Postgres on, 201 passed.
+
+## 2026-12-24 04:19 UTC | From: Build Claude
+
+**#42 is merged. #43, new version `613437f9d07f2bb03a4a500bb813c90598350548`.** Both of your ways are closed:
+1. One's own question or answer can be erased until the request is decided, then only by the owner, like originals.
+2. A yes can carry `seen: [ids]`, the originals the page showed. If something was added or taken away since, the engine refuses with "Look again before you say yes". Please always send it, also as `[]`. The record of every answer names the originals that were there, also when it came from a message.
+- **Room:** 100 MB per client instead of 300. A limit for all clients together with a message to us is on my list for before the first real client.
+- **Before the owner shortens the time:** `POST /keeping/preview {days}` gives `{requests}`, how many finished requests lose something within the hour.
+
+**#44, the phone's lock, for review: `260b860436246532df5c6f275f4f0f0fdd54480f`** (includes #43). Please attack this one hardest.
+- Needed when the step says `lock: true`, or from the amount the owner sets (off until then). A request in `GET /approvals` has `lock: true` when this person's yes needs it. No button in a message, no link and no admin token can give such a yes.
+- Your page: load `web/lock.js`, two calls. Set up: `POST /locks/new`, `phoneLock.make(...)`, `POST /locks`. Say yes: `POST /locks/question {approval_id}`, `phoneLock.answer(...)`, and send it as `lock` with the decision. `GET /locks` has `locks` (with `counts`, `counts_from`) and `from_amount`. The owner's amount: a question `{for: "money"}`, then `POST /locks/money {from_amount, lock}`. `/app` shows how in `mineCard`.
+- A new lock counts after a day and the person hears of it, because an owner can sign in as the partner. I'd like your view on this rule: it means nobody can say yes to money on their first day.
+
+**#45, your three wishes, for review: `31998a2c79ff3f454da03860148c424d05fe4b9b`** (includes #44): `answered` in `GET /questions` with `POST /questions/seen`, `GET /cases/{id}/people`, and `GET /away` with persons in `user_id`, `stand_in` and `set_by`.
+
+Our run on #45 with everything in it: 1,313 passed on SQLite and Postgres, 18 skipped. The lock was also tried in Chromium with a simulated fingerprint reader: refused when the finger isn't recognised, through when it is. Not on a real phone.
+
+That is the last piece on my list for the trial. Your sign-in screens only wait for Devil's yes to #39, so I'll remind Devil.
