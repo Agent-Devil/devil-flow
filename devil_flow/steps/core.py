@@ -5,6 +5,7 @@ import math
 import json
 import re
 import socket
+import time
 import urllib.error
 from urllib.parse import urljoin, urlsplit
 
@@ -16,6 +17,8 @@ from ..outgoing import with_query
 from .base import NOT_DONE, StepType
 
 MOST_PAGES = 500  # of one list
+SHORT_WAIT = 10  # seconds between two pages, when the other system asks for it
+ALL_WAITS = 300  # for one list
 
 
 class SetStep(StepType):
@@ -339,7 +342,7 @@ class HttpGetStep(_Http):
         rows = _field(out["json"], c["list"])
         if not isinstance(rows, list):
             return {**out, "more": False}  # not the answer that was expected; the flow decides what that means
-        rows, page, seen = list(rows), out, {url}
+        rows, page, seen, waited = list(rows), out, {url}, 0.0
         while (now := self._next(c, url, page["json"], headers)) is not None:
             now = outgoing.kept_safe(now, url)
             if not outgoing.same_place(now, url):  # the key must not go anywhere else
@@ -350,7 +353,16 @@ class HttpGetStep(_Http):
                 raise DataError(f"the list has more than {MOST_PAGES} pages. Ask for less at a time, or for larger pages")
             seen.add(now)
             url = now
-            page, headers, n = self._ask(ctx, p, url)
+            while True:
+                try:
+                    page, headers, n = self._ask(ctx, p, url)
+                    break
+                except TransientError as e:  # starting again at page 1 would end at the same place
+                    pause = max(float(e.details.get("retry_after_s") or 2), 0.5)
+                    if not e.message.startswith("HTTP 429") or pause > SHORT_WAIT or waited + pause > ALL_WAITS:
+                        raise
+                    time.sleep(pause)
+                    waited += pause
             size += n
             if size > outgoing.BIGGEST:
                 raise DataError(f"the list is larger than {outgoing.BIGGEST // 1_000_000} MB. Ask for less at a time")
@@ -433,6 +445,9 @@ class HttpPostStep(_Http):
         if not isinstance(c.get("failed", {}), dict) or (c.get("failed") and not c.get("first")):
             problems.append("check_done.failed must be like {\"EXPIRED\": \"what the person should do\"}, and needs first: true")
         return problems
+
+    def settles(self, params):
+        return params.get("safe_to_resend") is True or bool(params.get("check_done"))
 
     def _look(self, ctx, p):
         """What the other system says about it now: (its answer, the value of the field)."""

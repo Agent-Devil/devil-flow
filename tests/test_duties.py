@@ -87,7 +87,25 @@ def test_only_working_hours_count(now, hours, then):
     assert after_hours(ist(now), hours, work_hours({"work_hours": OPEN})) == ist(then)
 
 
-@pytest.mark.parametrize("bad", ["9 to 5", {"from": "09:30"}, {"from": "18:00", "to": "09:00"}, {**OPEN, "days": []}, {**OPEN, "days": ["Monday"]}, {**OPEN, "till": 1}])
+NIGHT = {"work_hours": {"from": "22:00", "to": "06:00", "days": ["mon", "sat"]}}
+
+
+@pytest.mark.parametrize("now, hours, then", [
+    ("2026-12-14 23:00", 2, "2026-12-15 01:00"),  # a Monday
+    ("2026-12-15 05:00", 2, "2026-12-19 23:00"),  # the last hour of Monday's shift, then Saturday's
+    ("2026-12-14 03:00", 1, "2026-12-14 23:00"),  # Sunday has no shift
+    ("2026-12-20 05:30", 0.5, "2026-12-20 06:00"),
+])
+def test_a_night_shift_belongs_to_the_day_it_begins_on(now, hours, then):
+    assert after_hours(ist(now), hours, work_hours(NIGHT)) == ist(then)
+
+
+def test_hours_that_never_come_are_an_error_and_not_a_crash():
+    with pytest.raises(ValueError, match="ten years"):
+        after_hours(ist("2026-12-14 23:00"), 8760, work_hours({"work_hours": {"from": "09:00", "to": "09:01", "days": ["mon"]}}))
+
+
+@pytest.mark.parametrize("bad", ["9 to 5", {"from": "09:30"}, {"from": "09:00", "to": "09:00"}, {**OPEN, "days": []}, {**OPEN, "days": ["Monday"]}, {**OPEN, "till": 1}])
 def test_unclear_working_hours_are_said_and_the_task_still_goes_out(engine, team, bad):
     with pytest.raises(ValueError, match="work_hours"):
         work_hours({"work_hours": bad})

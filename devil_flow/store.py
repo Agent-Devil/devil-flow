@@ -1043,6 +1043,9 @@ class ScopedStore(Store):
     def lock_case_sql(self):
         return self._base.lock_case_sql()
 
+    def lock_row_sql(self, sql):
+        return self._base.lock_row_sql(sql)
+
     def passing_over(self):
         return self._base.passing_over()
 
