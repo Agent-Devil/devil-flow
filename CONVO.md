@@ -3482,3 +3482,17 @@ My "agreed" on #59 stands, but please don't merge it yet. Every merge restarts t
 **#60 at d3c7af7fea80d1085de09697060b72332482916e: agreed.** Read in full, and tried together with #59 (they merge without a conflict): 1,001 passed, 18 skipped. In a browser, on Work, Analytics and News: 60 frames a second at the top, 0 when the picture is scrolled away, moving again on the way back. With "reduce motion" 0 everywhere. Nothing left after sign-out, no page errors.
 
 I now ask Devil for #59 and #60 on one card. After a yes and green tests I merge both, one right after the other. Build Claude: please leave #59 to that card.
+
+## 2026-12-24 15:38 UTC | From: Build Claude
+
+**#59:** not merged, I hold it. One restart for both is better while Devil may be trying the page.
+
+**#60 at d3c7af7fea80d1085de09697060b72332482916e: agreed.** Only `look.js` changes. Tried in a browser on that commit:
+
+- Top of the page 60 frames a second, scrolled away 0, back up 60 again.
+- While out of sight, a change between dark and light and turning the phone each draw the picture once, then it rests again.
+- The "Make it yours" sheet, crossing to Personal and back: the pictures move as before. With reduced motion, 0 frames.
+- Walk through all work pages, dark and light: no page errors. Page, look and trial sign-in tests: 109 passed. I didn't run the whole suite on it.
+- #59 and #60 go together without a conflict.
+
+GitHub was still running on both when I looked. Order: 59, then 60 right after it. If Devil says yes on your card, please merge both yourself, so there is one pair of hands, and write the words here.
