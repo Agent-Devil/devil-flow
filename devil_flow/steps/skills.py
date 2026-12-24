@@ -14,10 +14,10 @@ import io
 import json
 import re
 import urllib.error
-import urllib.request
 
+from .. import outgoing
 from ..agents import instructions
-from ..errors import DataError, PermanentError, TransientError
+from ..errors import DataError, PermanentError, StepError, TransientError
 from ..expr import _format_inr
 from .base import StepType
 
@@ -47,27 +47,48 @@ def _labels(raw) -> list[dict]:
 
 # ---------------------------------------------------------------------- Classify
 
-def call_claude(ctx, model: str, system: str, user: str, max_tokens: int = 300) -> dict:
-    """One call to the Claude Messages API (or the practice stand-in, via config.claude.api_base).
-    Sends the text as it is: only call this inside ctx.ask_model, which masks private details first."""
+NO_EFFORT = ("claude-haiku-4", "claude-sonnet-4-5", "claude-3")  # models that refuse a request with an effort in it
+_CUT_SHORT = {"max_tokens": "the answer was cut off", "model_context_window_exceeded": "the text is too long",
+              "refusal": "Claude declined to answer this one", "schema_enforcement_failed": "the answer had the wrong form"}
+
+
+def call_claude(ctx, model: str, system: str, user: str, schema: dict, max_tokens: int = 4000) -> dict:
+    """One question to the Claude Messages API (or the practice stand-in, via config.claude.api_base), answered as JSON in
+    the form of `schema`. Sends the text as it is: only call this inside ctx.ask_model, which masks private details first.
+
+    `max_tokens` also has to hold what the model thinks before it answers, which current models do unasked."""
     base = ((ctx.config.get("claude") or {}).get("api_base") or "https://api.anthropic.com").rstrip("/")
-    body = {"model": model, "max_tokens": max_tokens, "system": system,
+    out: dict = {"format": {"type": "json_schema", "schema": schema}}
+    if not model.startswith(NO_EFFORT):
+        out["effort"] = "low"
+    body = {"model": model, "max_tokens": max_tokens, "system": system, "output_config": out,
             "messages": [{"role": "user", "content": user}]}
-    req = urllib.request.Request(base + "/v1/messages", data=json.dumps(body).encode(), method="POST", headers={
-        "x-api-key": ctx.secret("anthropic_api_key"), "anthropic-version": "2023-06-01",
-        "content-type": "application/json"})
+    headers = {"x-api-key": ctx.secret("anthropic_api_key"), "anthropic-version": "2023-06-01", "content-type": "application/json"}
     try:
-        with urllib.request.urlopen(req, timeout=60) as resp:
-            return json.loads(resp.read().decode())
+        _, raw = outgoing.call("POST", base + "/v1/messages", headers, json.dumps(body).encode(), 120)
+        return json.loads(raw.decode())
+    except outgoing.NotAllowed as e:
+        raise PermanentError(f"Claude's address can't be used: {e}")
     except urllib.error.HTTPError as e:
-        msg = e.read().decode("utf-8", "replace")[:300]
-        if e.code in (401, 403):
-            raise PermanentError(f"Claude refused the key (HTTP {e.code})", body=msg)
-        if e.code in (429, 500, 502, 503, 529):
-            raise TransientError(f"Claude is busy (HTTP {e.code})", body=msg, not_applied=True)
-        raise DataError(f"Claude rejected the request (HTTP {e.code})", body=msg)
+        raise _refused(ctx, model, e) from None
     except (urllib.error.URLError, TimeoutError, ConnectionError) as e:
-        raise TransientError(f"could not reach Claude: {e}", not_applied=True)
+        raise TransientError(f"could not reach Claude: {e}", away=True)
+    except (outgoing.TooBig, ValueError) as e:
+        raise TransientError(f"Claude's answer could not be read: {e}")
+
+
+def _refused(ctx, model: str, e: urllib.error.HTTPError) -> StepError:
+    msg = e.read(2000).decode("utf-8", "replace")[:300]
+    if e.code in (401, 403):
+        return PermanentError(f"Claude refused the key (HTTP {e.code})", body=msg, answered=True)
+    if e.code == 402 or (e.code in (400, 429) and re.search(r"credit balance|spend(ing)? limit|usage limit", msg, re.I)):
+        return PermanentError("the account for Claude has no credit left, or has reached its spending limit", body=msg, answered=True)
+    if e.code == 404:
+        return PermanentError(f"Claude has no model called {model}", body=msg, answered=True)
+    if e.code in (408, 409, 429) or (e.code >= 500 and e.headers.get("x-should-retry") != "false"):
+        wait = outgoing.wait_asked(e.headers, ctx.now.timestamp())
+        return TransientError(f"Claude is busy (HTTP {e.code})", body=msg, away=e.code in (502, 503, 504, 529), **({"retry_after_s": wait} if wait else {}))
+    return DataError(f"Claude rejected the request (HTTP {e.code})", body=msg, answered=e.code < 500)
 
 
 class ClassifyStep(StepType):
@@ -95,6 +116,9 @@ class ClassifyStep(StepType):
             if not all(names) or len(set(names)) != len(names):
                 return ["every label needs a unique name"]
         return []
+
+    def line(self, p):
+        return "claude" if p.get("engine") == "claude" else None
 
     def run(self, ctx, p):
         labels = _labels(p["labels"])
@@ -129,7 +153,13 @@ class ClassifyStep(StepType):
         def call(masked):
             user = ((masked["instructions"] or "") + "\n<labels>" + _boxed(json.dumps(masked["labels"], ensure_ascii=False))
                     + "</labels>\n<item>" + _boxed(_as_text(masked["item"])) + "</item>")
-            res = call_claude(ctx, model, system, user)
+            form = {"type": "object", "additionalProperties": False, "required": ["label", "confidence", "reason"], "properties": {
+                "label": {"anyOf": [{"type": "string", "enum": [lab["label"] for lab in masked["labels"]]}, {"type": "null"}]},
+                "confidence": {"type": "number"}, "reason": {"type": "string"}}}
+            res = call_claude(ctx, model, system, user, form)
+            stopped = res.get("stop_reason")
+            if stopped != "end_turn":  # what there is of an answer is not to be trusted
+                return {"ans": {}, "reply": _CUT_SHORT.get(stopped, f"no answer ({stopped})"), "model": res.get("model", model), "usage": res.get("usage")}
             reply = "".join(b.get("text", "") for b in res.get("content") or [] if b.get("type") == "text")
             m = re.search(r"\{.*\}", reply, re.S)
             try:
