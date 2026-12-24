@@ -137,7 +137,7 @@ from .signin import SignIn
 from .store import loads
 
 SILENCE = 30  # seconds a caller may send nothing
-LONGEST_BODY = 120  # seconds for a whole body to come in
+LONGEST_BODY = 300  # seconds for a whole body to come in: 5 MB over a slow mobile line takes two minutes
 LONGEST_SEND = 300  # seconds for our answer to go out, to a slow phone too
 
 
