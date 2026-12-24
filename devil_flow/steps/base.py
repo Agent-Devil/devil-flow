@@ -74,6 +74,10 @@ class Registry:
     def names(self) -> list[str]:
         return sorted(self._types)
 
+    def found_later(self) -> set[str]:
+        """Connectors that say little about the system: which one it is comes from the params (StepType.line)."""
+        return {t.connector for t in self._types.values() if type(t).line is not StepType.line and t.connector}
+
     def describe(self) -> list[dict]:
         return [
             {"type": t.name, "version": t.version, "side_effect": t.side_effect, "connector": t.connector,
