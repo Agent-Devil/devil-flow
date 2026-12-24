@@ -230,7 +230,7 @@ class SecretStore:
         if self.store.tenant is not None:
             raise TenantBreach("changing the master key works across all clients")
         with self.store.tx():
-            rows = self.store.all("SELECT * FROM secrets")
+            rows = self.store.all(self.store.lock_row_sql("SELECT * FROM secrets"))  # held, or a refresh token that comes in now would be lost
             for r in rows:
                 value = self._open(r["tenant"], r["name"], r["ciphertext"])
                 self.store.run("UPDATE secrets SET ciphertext = ? WHERE tenant = ? AND name = ?",

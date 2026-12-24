@@ -26,7 +26,9 @@ from .errors import PermanentError, TransientError
 
 OPEN = {"grant_type", "scope", "client_id", "redirect_uri", "audience", "resource", "account_id"}  # parts that are no secret
 UNSAID = 3000  # seconds a key is taken to last when the answer doesn't say
-FETCHING = 45  # seconds one worker has for it, before another may try
+FETCHING = 90  # seconds one worker has for it, before another may try. More than a fetch can take, or two would send the same refresh token
+ANSWER = 50  # seconds from the first contact until the whole answer is in, give or take one wait of 30
+PATIENCE = 45  # seconds the others wait for that worker
 YOUNG = 60  # a key younger than this that is refused will not get better by a new one
 
 
@@ -69,7 +71,7 @@ def parts(value: str) -> set[str]:
 
 def current(secrets, tenant: str, name: str) -> tuple[str, set[str]] | None:
     """(the key to send now, everything that must not be seen). None when there is no such secret."""
-    value, patience = secrets.get(tenant, name), time.monotonic() + FETCHING
+    value, patience = secrets.get(tenant, name), time.monotonic() + PATIENCE
     if read(value) is None:
         return None if value is None else (value, {value})
     while True:
@@ -126,7 +128,7 @@ def _fetch(doc: dict, name: str, secrets) -> dict:
     what = f"could not renew the key '{name}' at {where}"
     try:
         _, raw = outgoing.call("POST", doc["renew_at"], {"Content-Type": "application/x-www-form-urlencoded", "Accept": "application/json"},
-                               urlencode(doc["send"]).encode(), 30)
+                               urlencode(doc["send"]).encode(), 30, longest=ANSWER)
     except urllib.error.HTTPError as e:
         said = scrub(outgoing.said(e, 20_000).decode("utf-8", "replace"), hide)[:300]
         if e.code in (408, 429) or e.code >= 500:

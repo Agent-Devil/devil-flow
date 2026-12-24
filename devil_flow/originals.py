@@ -261,7 +261,9 @@ def seal_again(store) -> int:
     """After a change of the master key. One at a time, because they can be large."""
     n = 0
     for key in store.all("SELECT tenant, original_id FROM originals WHERE erased_at IS NULL"):
-        row = store.one("SELECT words, content FROM originals WHERE original_id = ?", (key["original_id"],))
+        row = store.one(store.lock_row_sql("SELECT words, content FROM originals WHERE original_id = ? AND erased_at IS NULL"), (key["original_id"],))
+        if row is None:
+            continue  # erased since the list was made: it must not come back
         new = {part: None if row[part] is None else seal(_info(key, part), _bytes(key, part, row[part])) for part in ("words", "content")}
         store.run("UPDATE originals SET words = ?, content = ? WHERE original_id = ?", (new["words"], new["content"], key["original_id"]))
         n += 1

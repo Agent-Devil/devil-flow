@@ -377,6 +377,7 @@ python -m devil_flow --db postgresql://... restore devil-2026-12-25.backup   # o
 
 The file opens only with the same `DEVIL_FLOW_MASTER_KEY`, so keep that key somewhere else than the file. To move, stop
 the old server first and add `--moved` to the second command. A backup still holds what was erased later: delete old ones.
+It also holds the refresh tokens of its day: an app that gives a new one each time must be connected again after a restore.
 
 ## Results
 

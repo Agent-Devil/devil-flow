@@ -171,9 +171,9 @@ def same_place(a: str, b: str) -> bool:
         return False
 
 
-def call(method: str, url: str, headers: dict, data: bytes | None, timeout: float) -> tuple[int, bytes]:
+def call(method: str, url: str, headers: dict, data: bytes | None, timeout: float, longest: float | None = None) -> tuple[int, bytes]:
     """`fetch` for callers that need only (status, body)."""
-    status, _, body = fetch(method, url, headers, data, timeout)
+    status, _, body = fetch(method, url, headers, data, timeout, longest=longest)
     return status, body
 
 
@@ -223,20 +223,22 @@ def said(e: urllib.error.HTTPError, most: int) -> bytes:
         return b""
 
 
-def fetch(method: str, url: str, headers: dict, data: bytes | None, timeout: float, public: bool = False):
-    """(status, headers, body). `public`: the address must be on the internet, for a link that somebody typed in. Raises
+def fetch(method: str, url: str, headers: dict, data: bytes | None, timeout: float, public: bool = False, longest: float | None = None):
+    """(status, headers, body). `public`: the address must be on the internet, for a link that somebody typed in.
+    `longest`: seconds for the whole of it, instead of LONGEST_ANSWER for the answer. Raises
     HTTPError for 3xx, 4xx and 5xx, NotAllowed, TooBig, or OSError when it can't connect."""
     url = written(url)
     try:
-        return _fetch(method, url, headers, data, timeout, public)
+        return _fetch(method, url, headers, data, timeout, public, longest)
     except http.client.HTTPException as e:  # nonsense, or it stopped in the middle
         raise ConnectionError(f"the answer could not be read ({type(e).__name__})") from None
 
 
-def _fetch(method, url, headers, data, timeout, public):
+def _fetch(method, url, headers, data, timeout, public, longest):
+    began = time.monotonic()
     req = urllib.request.Request(url, data=data, headers=headers, method=method)
     with _opener(public).open(req, timeout=timeout) as resp:
-        body, end = bytearray(), time.monotonic() + max(timeout, LONGEST_ANSWER)
+        body, end = bytearray(), began + longest if longest else time.monotonic() + max(timeout, LONGEST_ANSWER)
         while chunk := resp.read1(65536):
             body += chunk
             if len(body) > BIGGEST:
