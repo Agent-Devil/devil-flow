@@ -8,7 +8,9 @@
 Someone who only did a step keeps seeing that step. An answer given after they were done with it is not shown to them.
 
 A private flow ("private": true) cannot be opened to anyone. Only the owner has `full`, and someone who does a step
-sees that step but not the request. A case keeps the setting it started with.
+sees that step but not the request. A name typed as the one who asks gives that person no view of it; only the login
+that started it does. A case keeps the setting it started with. Our engineer writes the flows, so this protects the
+requests that exist, not the ones made after somebody changes the flow.
 
 The engine notes who is involved in `case_people` as it happens. The rule is part of the database query, so a list
 that stops at 100 rows stops at 100 rows this person may see.
@@ -116,10 +118,13 @@ class Sight:
         return sql, params
 
     def cases(self, status=None, flow_id=None, limit: int = 100, parts: tuple = (), oldest_first: bool = False) -> list[dict]:
-        """`parts`: only cases where this person has one of these parts (started, asked, decides, does)."""
+        """`parts`: only cases where this person has one of these parts (started, asked, decides, does).
+        The case key can hold anything from the request, so below `full` it is left out."""
         sql, params = self._where(status, flow_id, parts)
         order = "c.created_at, c.case_id" if oldest_first else "c.created_at DESC, c.case_id"
-        return self.store.all(f"SELECT {_COLUMNS} {sql} ORDER BY {order} LIMIT ?", (*params, limit))
+        rows = self.store.all(f"SELECT {_COLUMNS} {sql} ORDER BY {order} LIMIT ?", (*params, limit))
+        levels = self.levels(r["case_id"] for r in rows)
+        return [r if levels.get(r["case_id"]) == "full" else {**r, "case_key": None} for r in rows]
 
     def count(self, status=None, flow_id=None, parts: tuple = ()) -> int:
         sql, params = self._where(status, flow_id, parts)

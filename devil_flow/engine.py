@@ -828,7 +828,8 @@ class Engine:
         request = {"quorum": quorum, "timeout_s": timeout_s, "message": message, "facts": facts, "maker": maker, "not_by": own,
                    "escalate_to": escalate_to or [], "channel": channel}
         with self.store.tx():
-            self._involve(ctx.case_id, maker, "asked")
+            if not self.store.one("SELECT 1 AS x FROM private_cases WHERE case_id = ?", (ctx.case_id,)):
+                self._involve(ctx.case_id, maker, "asked")  # can be a typed name, so it opens nothing private
             for a in eligible:
                 self._involve(ctx.case_id, a["id"], "decides", ctx.step_id)
                 aid = new_id("apr")

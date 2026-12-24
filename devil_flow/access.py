@@ -67,7 +67,8 @@ class Users:
         self.store = engine.store
 
     def add(self, tenant: str, user_id: str, role: str, valid_days: float = 30) -> str:
-        """Add a person, or give an existing one a new role and token (their old token stops working)."""
+        """Add a person, or give an existing one a new role and token (their old token stops working).
+        The id of someone who was removed is never given out again: the record and their requests keep that name."""
         check_tenant(tenant)
         if role not in ROLES:
             raise ValueError(f"role must be one of {', '.join(ROLES)}")
@@ -76,6 +77,8 @@ class Users:
         token = "dfu_" + random_secrets.token_urlsafe(32)
         now = self.engine.clock.now()
         with self.store.tx():
+            if self.store.one("SELECT 1 AS x FROM former_users WHERE tenant = ? AND user_id = ?", (tenant, user_id)):
+                raise ValueError(f"'{user_id}' belonged to someone who was removed; choose another id")
             self.store.run("DELETE FROM users WHERE tenant = ? AND user_id = ?", (tenant, user_id))
             self.store.run("INSERT INTO users (tenant, user_id, role, token_hash, created_at, expires_at) VALUES (?, ?, ?, ?, ?, ?)",
                            (tenant, user_id, role, _hash(token), now, now + valid_days * 86400))
@@ -84,7 +87,11 @@ class Users:
     def remove(self, tenant: str, user_id: str) -> bool:
         with self.store.tx():
             self.store.run("DELETE FROM flow_openings WHERE tenant = ? AND user_id = ?", (tenant, user_id))
-            return self.store.run("DELETE FROM users WHERE tenant = ? AND user_id = ?", (tenant, user_id)) > 0
+            gone = self.store.run("DELETE FROM users WHERE tenant = ? AND user_id = ?", (tenant, user_id)) > 0
+            if gone:
+                self.store.run("INSERT INTO former_users (tenant, user_id, removed_at) VALUES (?, ?, ?) ON CONFLICT DO NOTHING",
+                               (tenant, user_id, self.engine.clock.now()))
+            return gone
 
     def open_flow(self, tenant: str, flow_id: str, user_id: str, by: str) -> None:
         """Let a person see every case of one flow. Not possible for a private flow."""
@@ -238,8 +245,18 @@ class Session:
     # set up
     def publish(self, doc: dict) -> tuple[str, int]:
         """Refused if the flow gets a past correction of this client wrong."""
-        from .learning import release
-        return release(self.engine_for("build"), doc, by=self.user.user_id)
+        from .learning import ReleaseBlocked, release
+        try:
+            return release(self.engine_for("build"), doc, by=self.user.user_id)
+        except ReleaseBlocked as e:
+            raise ReleaseBlocked(self.readable_report(e.report)) from None
+
+    def readable_report(self, report: dict) -> dict:
+        """A check of a new version replays every past correction, also those of private cases. About a case this
+        person does not see in full they hear only whether it passed."""
+        levels = self._sight.levels(t["case_id"] for t in report["tests"])
+        hidden = {"correction_id": None, "case_id": None, "reason": "a correction from a case you can't see"}
+        return {**report, "tests": [t if levels.get(t["case_id"]) == "full" else {**hidden, "ok": t["ok"]} for t in report["tests"]]}
 
     def dry_run(self, doc: dict, triggers: list[dict], config: dict | None = None) -> list[dict]:
         self._need("build")

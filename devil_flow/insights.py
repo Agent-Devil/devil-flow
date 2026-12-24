@@ -73,6 +73,8 @@ def person_route(session, method: str, path: str, q: dict, body: dict):
         if row:
             session.need_full(row["case_id"])
     answer = route(eng, method, path, {**q, **me}, body)
+    if path == "/flows/check":  # it replays private cases too; about those a person hears only whether they passed
+        return answer[0], session.readable_report(answer[1]), *answer[2:]
     if action == "fix" and not fixing:
         rows = answer[1]["corrections"]
         levels = session.sight.levels(r["case_id"] for r in rows)
