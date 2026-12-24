@@ -3,12 +3,6 @@
 let inServer = '', room = null; // room: the open one, with its messages
 const drafts = new Map(); // what this person is writing, by room, until it is sent
 
-const face = (p, size) => { // a person's own pattern, from their id
-  const id = String((p && p.id) || p), r = Muggu.rng(id), shape = ['plus', 'oblong', 'bow', 'tall', 'step', 'hut', 'nine', 'four'][r() * 8 | 0], a = r() * 4 | 0, b = (a + 1 + (r() * 3 | 0)) % 4;
-  return drawn(size, {shape, seed: id, dot: floor.page, width: Math.max(1, size * .022), pad: 2, fills: Muggu.make(shape, id).cells.map((c, i) => floor.spices[i % 2 ? b : a])});
-};
-const SERVER_LINES = ['star', 'lamp', 'small', 'star'];
-const serverPicture = (s, i, size) => drawn(size, {shape: SERVER_LINES[i % 4], seed: s.id, line: floor.spices[i % 4], dot: floor.line});
 const unreadIn = r => r.unread > 0 ? r.unread : 0;
 const unread = d => d ? d.servers.reduce((n, s) => n + s.rooms.reduce((m, r) => m + unreadIn(r), 0), 0) : 0;
 const clock = at => new Date(at * 1000).toLocaleTimeString('en-IN', {hour: 'numeric', minute: '2-digit'}).replace(/\s/g, '\u00a0');
@@ -20,11 +14,11 @@ function chatsView(d) {
   if (!d) return [el('p', 'mute', 'Chats can\'t be shown right now.')];
   const setUp = boss && button('btn', serversSheet, d.servers.length ? 'Set up servers, rooms and roles' : 'Make the first server');
   if (!d.servers.length) return [el('section', '', el('h2', '', 'No rooms yet'), el('p', 'mute', boss ? 'A server is a place for a team, with rooms inside it. Make one, and choose who sees what.' : 'Your company\'s owner makes the rooms. Yours show here.'), setUp)];
-  const s = d.servers.find(x => x.id === inServer) || d.servers[0], at = d.servers.indexOf(s);
-  const rail = el('div', 'rail', ...d.servers.map((x, i) => { const b = button('', () => { inServer = x.id; draw(); }, serverPicture(x, i, 84), el('span', '', x.name), unread({servers: [x]}) > 0 && x !== s && el('span', 'mute', unread({servers: [x]}) + ' new')); b.setAttribute('aria-pressed', x === s); return b; }));
-  return [d.servers.length > 1 ? rail : el('div', 'only', serverPicture(s, at, 150)), el('section', 'first', el('h2', 'large', s.name), !s.rooms.length && el('p', 'mute', 'No room here is open to you.'), el('ul', 'lines', ...s.rooms.map(r => {
+  const s = d.servers.find(x => x.id === inServer) || d.servers[0];
+  const rail = el('div', 'rail', ...d.servers.map((x, i) => { const b = button('', () => { inServer = x.id; draw(); }, serverPicture(x, i, 58), el('span', '', x.name), unread({servers: [x]}) > 0 && x !== s && el('span', 'mute', unread({servers: [x]}) + ' new')); b.setAttribute('aria-pressed', x === s); return b; }));
+  return [d.servers.length > 1 && rail, el('section', 'first', el('h2', 'large', s.name), !s.rooms.length && el('p', 'mute', 'No room here is open to you.'), el('ul', 'lines', ...s.rooms.map(r => {
     const li = el('li'), last = r.last, n = unreadIn(r), said = !last ? 'Nothing said yet' : who(last.by) + ': ' + (last.words || 'sent a request');
-    li.append(button('', () => openRoom(r, s), drawn(44, {shape: 'four', seed: r.id, line: n ? floor.spices[at % 4] : floor.line, width: 1.5, pad: 3}),
+    li.append(button('', () => openRoom(r, s), lightMark(n > 0),
       el('span', '', el('b', '', r.name), el('small', '', said)), el('span', 'side', n > 0 && el('b', '', n + ' new'), last && el('small', '', whenSaid(last.at)))));
     return li;
   }))), setUp].filter(Boolean);
@@ -33,7 +27,7 @@ function chatsView(d) {
 // ---------------------------------------------------------------- one room
 
 function openRoom(r, s) {
-  const list = el('div', 'said'), words = el('textarea'), send = el('button', 'btn main', 'Send'), form = el('form', 'write'), older = button('link', () => earlier(), 'Show what was said before'), note = el('p', 'mute');
+  const list = el('div', 'said'), words = el('textarea'), send = el('button', 'btn main', icon('send')), form = el('form', 'write'), older = button('link', () => earlier(), 'Show what was said before'), note = el('p', 'mute');
   const draft = drafts.get(r.id) || {words: '', sendId: '', about: null}; drafts.set(r.id, draft);
   room = {id: r.id, name: r.name, server: s.name, may: r.may_write, all: new Map(), last: 0, list, words, draft, older, note, mine: key};
   words.rows = 1; words.maxLength = 2000; words.value = draft.words; words.placeholder = 'Message'; words.setAttribute('aria-label', 'Your message');
@@ -42,7 +36,7 @@ function openRoom(r, s) {
   words.onkeydown = e => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && matchMedia('(hover:hover)').matches) { e.preventDefault(); form.requestSubmit(); } };
   const chosen = el('p', 'chosen'); chosen.hidden = true; room.chosen = chosen;
   const link = button('plus', pickRequest, '+'); link.setAttribute('aria-label', 'Add one of your requests');
-  form.append(chosen, el('div', 'row', link, words, send)); older.hidden = true;
+  send.setAttribute('aria-label', 'Send'); form.append(chosen, el('div', 'row', link, words, send)); older.hidden = true;
   form.onsubmit = async e => {
     e.preventDefault();
     const here = room, text = words.value.trim();
@@ -53,7 +47,7 @@ function openRoom(r, s) {
       await call('POST', '/rooms/' + here.id + '/messages', {words: text || 'Please look at this.', send_id: sent, ...(draft.about ? {case_id: draft.about.case_id} : {})});
       if (draft.sendId === sent) { Object.assign(draft, {words: '', sendId: '', about: null}); if (room && room.draft === draft) { room.words.value = ''; room.words.style.height = 'auto'; showChosen(); } }
       if (room !== here) return;
-      const at = send.getBoundingClientRect(); puff(at.left + at.width / 2, at.top + 10, Muggu.shades(floor.gold), 90, 2.6);
+      sparkFrom(send, 12, 70);
       await listen(true);
     } catch (err) { say(err.status ? sentence(err.message) : 'No connection. Press Send again, it will not arrive twice.'); } finally { send.disabled = false; }
   };
@@ -64,14 +58,13 @@ function choose(x) { room.draft.about = x; room.draft.sendId = ''; showChosen();
 function showChosen() { const x = room.draft.about; room.chosen.hidden = !x; room.chosen.replaceChildren(...(x ? [el('span', '', 'With: ' + titleOf(x)), button('link', () => choose(null), 'Take it off')] : [])); }
 function pickRequest() {
   const seen = new Set(), all = [...now.mine, ...now.stuck, ...(now.asked || [])].filter(x => x.case_id && !seen.has(x.case_id) && seen.add(x.case_id)).slice(0, 30);
-  sheet('Which request?', el('p', 'mute', 'Everyone in the room sees that you talk about one. Only those who may see it can read what it is.'), all.length ? el('ul', 'lines', ...all.map(x => { const li = el('li'); li.append(button('', () => { choose(x); closeSheet(); }, loopPicture(44, false), el('span', '', el('b', '', titleOf(x))))); return li; })) : el('p', '', 'You have no requests now.'), button('btn', closeSheet, 'Close'));
+  sheet('Which request?', el('p', 'mute', 'Everyone in the room sees that you talk about one. Only those who may see it can read what it is.'), all.length ? el('ul', 'lines', ...all.map(x => { const li = el('li'); li.append(button('', () => { choose(x); closeSheet(); }, lightMark(false), el('span', '', el('b', '', titleOf(x))))); return li; })) : el('p', '', 'You have no requests now.'), button('btn', closeSheet, 'Close'));
 }
-const loopPicture = (size, done) => drawn(size, {shape: 'one', seed: 'loop', line: done ? floor.spices[0] : floor.line, dot: floor.line, width: 2, pad: size * .2, fills: done ? [floor.spices[0]] : null});
 
 const STATES = {waiting: 'Waiting for an answer', approved: 'Approved', refused: 'Refused', finished: 'Done', working: 'On its way', stuck: 'Held up', cancelled: 'Stopped'};
 function aboutPart(a) {
   const mine = now.mine.find(x => x.case_id === a.case_id) || now.stuck.find(x => x.mine && x.case_id === a.case_id), state = STATES[a.state] || words(a.state || 'not known');
-  return el('div', 'about', loopPicture(40, ['approved', 'finished'].includes(a.state)), el('div', '', el('b', '', a.title ? niceDates(a.title) : 'A request'), el('span', '', a.title ? state : 'You can\'t see what it is.'), mine && button('link', () => { room = null; go('work'); }, 'It waits for you')));
+  return el('div', 'about', doneMark(['approved', 'finished'].includes(a.state)), el('div', '', el('b', '', a.title ? niceDates(a.title) : 'A request'), el('span', '', a.title ? state : 'You can\'t see what it is.'), mine && button('link', () => { room = null; go('work'); }, 'It waits for you')));
 }
 function messageLine(m, before) {
   const box = [], next = !before || dayName(before.at) !== dayName(m.at);
@@ -156,7 +149,7 @@ async function serversSheet() {
     const {servers} = await call('GET', '/servers');
     if (asked !== key) return;
     sheet('Your servers', el('p', 'mute', 'A server is a place for a team. Its rooms are where people talk, and its roles say who sees which room.'),
-      el('ul', 'lines', ...servers.map((s, i) => line(s.name, s.rooms.length + (s.rooms.length === 1 ? ' room, ' : ' rooms, ') + s.roles.length + (s.roles.length === 1 ? ' role' : ' roles'), () => serverSheet(s.id), serverPicture(s, i, 56)))),
+      el('ul', 'lines', ...servers.map((s, i) => line(s.name, s.rooms.length + (s.rooms.length === 1 ? ' room, ' : ' rooms, ') + s.roles.length + (s.roles.length === 1 ? ' role' : ' roles'), () => serverSheet(s.id), serverPicture(s, i, 44)))),
       button('btn main', () => nameIt('Name the new server', '/servers', '', () => serversSheet()), 'Make a server'), button('btn', () => { closeSheet(); load(); }, 'Close'));
   } catch (err) { say(err.status ? sentence(err.message) : 'No connection. Try again.'); }
 }

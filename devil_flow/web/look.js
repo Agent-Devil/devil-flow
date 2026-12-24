@@ -1,109 +1,153 @@
-// The look: a floor whose colours belong to the day of the week, and powder on it. The buttons that say yes, the
-// pictures in the bottom bar and the day's line are drawn here. Everything works and can be read without it.
+// The look: deep blue, cards like glass, and light that runs along the lines of a network.
+// Everything works and can be read without the moving pictures, and they stand still for someone who asked for less motion.
 //
-// d and l are the dark and the light floor: near the light, away from it, the powder of the line, and four spices.
-const FLOORS = [
-  {d: ['#4a1c4e', '#1b0a22', '#fbeede', ['#f6b73c', '#7fd0a0', '#f59ac0', '#8cc4f2']], l: ['#f7e6f3', '#e3c6de', '#5a1660', ['#b86e00', '#1f7a50', '#b0306f', '#2463a8']]},
-  {d: ['#5c3410', '#241204', '#fff0d6', ['#ffc24a', '#9ad67c', '#f7a7b8', '#8fd0ea']], l: ['#fdeccd', '#f0cf98', '#6a3a05', ['#a35c00', '#3d7419', '#a83160', '#1f6a94']]},
-  {d: ['#1e2a78', '#0a0f35', '#eef0ff', ['#ffd057', '#7fe0c0', '#ff9fc8', '#9bb8ff']], l: ['#e4e8ff', '#c2caf4', '#1c2a86', ['#a06400', '#12745a', '#b02a72', '#3350c4']]},
-  {d: ['#2f4a16', '#101c06', '#f8f6dc', ['#ffd23f', '#a8e06a', '#ffa3b5', '#86d3e8']], l: ['#eaf4d4', '#c9dfa2', '#33560c', ['#966400', '#3a7a10', '#ab2f63', '#1c6d86']]},
-  {d: ['#0b5560', '#04202b', '#f5efdf', ['#ffc53d', '#6fd6a4', '#ff9cb8', '#7cc9f5']], l: ['#d8f1ef', '#a3d6d6', '#07505c', ['#955a00', '#0e7350', '#ad2b63', '#17629c']]},
-  {d: ['#6a2348', '#2a0819', '#fff0ee', ['#ffc657', '#8fdcae', '#ffb0d0', '#9ccbff']], l: ['#fde4ee', '#f2bcd2', '#771b4b', ['#9c5a00', '#1d7549', '#ad2470', '#285fa8']]},
-  {d: ['#36393f', '#101216', '#f6f1e4', ['#ffcb45', '#8ad99c', '#f9a3c4', '#8fc6f0']], l: ['#eceae4', '#cfccc2', '#2d2f36', ['#935c00', '#22724a', '#a72e67', '#22629a']]},
-];
+// Five colours for a dark and for a light phone: where light starts, where it ends, words, ground, and the fill under white words.
+const LOOKS = {
+  work: {dark: [[62, 140, 255], [86, 240, 205], [236, 244, 255], [8, 16, 34], [31, 102, 224]], light: [[24, 100, 235], [0, 135, 112], [10, 25, 52], [232, 240, 252], [24, 92, 220]]},
+};
 const darkPhone = matchMedia('(prefers-color-scheme:dark)'), calmPhone = matchMedia('(prefers-reduced-motion:reduce)');
-let floor = null, floorDay = -1;
-function layFloor() {
-  const day = new Date().getDay(), dark = darkPhone.matches, [hi, lo, line, spices] = FLOORS[day][dark ? 'd' : 'l'], rgb = [1, 3, 5].map(i => parseInt(line.slice(i, i + 2), 16)).join(' ');
-  floor = {hi, page: lo, line, spices, gold: dark ? spices[0] : '#f4b52a'}; floorDay = day;
-  const set = (k, v) => document.documentElement.style.setProperty('--' + k, v);
-  set('hi', hi); set('page', lo); set('ink', dark ? line : Muggu.mix(line, -.35)); set('gold', floor.gold); set('on-gold', dark ? lo : Muggu.mix(line, -.45)); set('link', spices[0]);
-  set('mute', 'color-mix(in srgb,' + line + (dark ? ' 80%,' + hi : ' 88%,' + lo) + ')'); set('rule', 'rgb(' + rgb + '/.24)'); set('wash', 'rgb(' + rgb + '/.09)');
+let side = 'work', hue = null, drawnDay = -1;
+const hueFor = which => { const [a, b, ink, page, fill] = LOOKS[which][darkPhone.matches ? 'dark' : 'light']; return {a, b, ink, page, fill}; };
+function layLook() { drawnDay = new Date().getDay(); hue = hueFor(side); paint(document.documentElement, hue); }
+function paint(on, colours) { for (const k in colours) on.style.setProperty('--' + k, colours[k].join(' ')); }
+const rgb = (c, a = 1) => 'rgb(' + c.join(' ') + '/' + a + ')', between = (a, b, k) => a + (b - a) * k, blend = (a, b, k) => a.map((v, i) => Math.round(between(v, b[i], k)));
+
+Object.assign(ICONS, { // drawn for this page
+  chats: '<path d="M4 5.5h16v11H11l-4.5 4v-4H4z"/>', analytics: '<path d="M4 20V10M10 20V4M16 20v-7M21 20H3"/>', work: '<path d="M4 8h16v11H4zM9 8V5h6v3M4 13h16"/>', news: '<path d="M4 5h12v14H6a2 2 0 0 1-2-2zM16 9h4v8a2 2 0 0 1-4 0M7 9h6M7 13h6"/>',
+  organisation: '<path d="M9 4h6v5H9zM3 15h6v5H3zM15 15h6v5h-6zM12 9v3M6 15v-3h12v3"/>', check: '<path d="M5 12.5l4.500 4.500L19 7.500"/>', send: '<path d="M4 12h15M13 6l6 6-6 6"/>',
+});
+
+// ---------------------------------------------------------------- small pictures
+
+const TINTS = [205, 165, 255, 38, 285, 190];
+const tile = (cls, letters, tint, size) => { const t = el('i', cls, letters), s = t.style; t.setAttribute('aria-hidden', 'true'); s.setProperty('--tint', tint); s.width = s.height = size / 16 + 'rem'; s.fontSize = size * .36 / 16 + 'rem'; return t; };
+const letters = name => { const w = String(name).trim().split(/\s+/); return (w.length > 1 ? [...w[0]][0] + [...w.at(-1)][0] : [...w[0]].slice(0, 2).join('')).toUpperCase(); };
+// A person has the same colour everywhere, from their id.
+const face = (p, size) => tile('face', letters(who(p) || '?'), TINTS[seedOf((p && p.id) || p) % TINTS.length], size);
+const serverPicture = (s, i, size) => tile('server', letters(s.name), [212, 262, 165, 38][i % 4], size);
+const doneMark = done => { const t = el('i', 'box' + (done ? ' on' : ''), icon('check')); t.setAttribute('aria-hidden', 'true'); return t; };
+const lightMark = on => { const t = el('i', 'light' + (on ? ' on' : '')); t.setAttribute('aria-hidden', 'true'); return t; };
+
+// ---------------------------------------------------------------- moving pictures
+
+const scenes = new Set();
+let lastFrame = 0, ticking = 0;
+function tick(at) {
+  ticking = 0;
+  for (const s of scenes) if (!s.c.isConnected) scenes.delete(s);
+  if (!scenes.size || document.hidden) return;
+  if (at - lastFrame > 30) { lastFrame = at; for (const s of scenes) show(s, at / 1000); }
+  if (!calmPhone.matches || [...scenes].some(s => !s.c.width || !s.drawn)) ticking = requestAnimationFrame(tick);
 }
-// Specks of stone, drawn once. The policy of this page allows blob pictures only.
-function layStone() {
-  const c = el('canvas'), g = c.getContext('2d'), r = Muggu.rng('stone');
-  c.width = c.height = 220;
-  for (let i = 0; i < 5200; i++) { g.fillStyle = r() < .5 ? 'rgb(255 255 255/' + r() * .075 + ')' : 'rgb(0 0 0/' + r() * .13 + ')'; const s = r() < .985 ? 1 : 2; g.fillRect(r() * 220, r() * 220, s, s); }
-  c.toBlob(b => b && document.documentElement.style.setProperty('--stone', 'url(' + URL.createObjectURL(b) + ')'));
+const wake = () => { if (!ticking) ticking = requestAnimationFrame(tick); };
+document.addEventListener('visibilitychange', wake); calmPhone.addEventListener('change', wake);
+addEventListener('resize', () => { for (const s of scenes) s.drawn = false; wake(); });
+function show(s, t) {
+  const {c} = s, w = c.clientWidth, h = c.clientHeight, box = c.getBoundingClientRect(), d = Math.min(2, devicePixelRatio);
+  if (!w || !h || (s.drawn && (box.bottom < 0 || box.top > innerHeight))) return;
+  if (c.width !== Math.round(w * d) || c.height !== Math.round(h * d)) { c.width = Math.round(w * d); c.height = Math.round(h * d); }
+  const g = c.getContext('2d'); g.setTransform(d, 0, 0, d, 0, 0); g.clearRect(0, 0, w, h);
+  s.drawn = true; s.draw(g, w, h, calmPhone.matches ? 3 : t);
 }
-function drawn(size, options, upto = 1) {
-  const c = el('canvas'); c.setAttribute('aria-hidden', 'true');
-  c.floor = new Muggu.Floor(c, {line: floor.line, dot: floor.spices[0], ...options, size});
-  c.floor.pour(0, upto);
+function scene(cls, label, draw) {
+  const c = el('canvas', cls), s = {c, draw, drawn: false};
+  if (label) { c.setAttribute('role', 'img'); c.setAttribute('aria-label', label); } else c.setAttribute('aria-hidden', 'true');
+  scenes.add(s); c.again = () => { s.drawn = false; wake(); }; requestAnimationFrame(wake);
   return c;
 }
-// Where each button of the bottom bar gets its picture: the same one line, round fewer dots.
-const NAV_LINE = {chats: 'two', analytics: 'pair', work: 'plus', news: 'tall', organisation: 'four'};
-const navPicture = (id, on) => drawn(id === 'work' ? 60 : 32, {shape: NAV_LINE[id], seed: id, line: on ? floor.spices[0] : floor.line, dot: on ? floor.line : floor.spices[0], width: id === 'work' ? 2.2 : 1.6, pad: id === 'work' ? 4 : 3});
+function glow(g, x, y, r, c, a) { const l = g.createRadialGradient(x, y, 0, x, y, r); l.addColorStop(0, rgb(c, a)); l.addColorStop(1, rgb(c, 0)); g.fillStyle = l; g.fillRect(x - r, y - r, r * 2, r * 2); }
+function dot(g, x, y, r, c) { g.fillStyle = c; g.beginPath(); g.arc(x, y, r, 0, 7); g.fill(); }
 
-// A heap: powder pressed into the shape of the button it lies under, loose at the edge.
-function heap(b) {
-  const W = b.offsetWidth, H = b.offsetHeight, look = [W, H, floor.gold].join();
-  if (!W || b.dataset.heap === look) return;
-  b.dataset.heap = look;
-  const old = b.querySelector(':scope>canvas.heap'), c = el('canvas', 'heap'), g = c.getContext('2d'), d = Math.min(2, devicePixelRatio), r = Muggu.rng(look), cols = Muggu.shades(floor.gold), R = Math.min(24, H / 2);
-  c.setAttribute('aria-hidden', 'true');
-  c.width = (W + 14) * d; c.height = (H + 14) * d; c.style.width = W + 14 + 'px'; c.style.height = H + 14 + 'px'; g.scale(d, d); g.translate(7, 7);
-  const light = g.createLinearGradient(0, 0, W * .3, H);
-  light.addColorStop(0, Muggu.mix(floor.gold, .14)); light.addColorStop(1, Muggu.mix(floor.gold, -.1));
-  g.fillStyle = light; g.beginPath(); g.roundRect(0, 0, W, H, R); g.fill();
-  const around = 2 * (W + H);
-  for (let i = 0; i < around * 5; i++) {
-    let t = r() * around, x = 0, y = 0;
-    if (t < W) x = t; else if ((t -= W) < H) { x = W; y = t; } else if ((t -= H) < W) { x = t; y = H; } else y = t - W;
-    const cx = Math.max(R, Math.min(W - R, x)), cy = Math.max(R, Math.min(H - R, y)), far = Math.hypot(x - cx, y - cy);
-    if (far > R) { x = cx + (x - cx) * R / far; y = cy + (y - cy) * R / far; }
-    const s = .5 + r() * 1.1; g.fillStyle = cols[r() * 6 | 0]; g.fillRect(x + (r() + r() - 1) * 4.6, y + (r() + r() - 1) * 4.6, s, s);
-  }
-  const soft = [Muggu.mix(floor.gold, .12), Muggu.mix(floor.gold, -.06)];
-  for (let i = 0; i < W * H / 14; i++) { const s = .5 + r() * .8; g.fillStyle = soft[r() * 2 | 0]; g.fillRect(2 + r() * (W - 4), 2 + r() * (H - 4), s, s); }
-  if (old) old.replaceWith(c); else b.prepend(c);
+// The network. It turns slowly, a finger turns it too, and light runs in to the middle from wherever something waits.
+let turned = 0, answeredAt = -9; // answeredAt: a wave goes out through the net when this person has answered
+function network({nodes, links}, label, middle = .6) {
+  const up = new Map(links.map(([a, b]) => [b, a]).reverse());
+  const c = scene('web', label, (g, w, h, t) => {
+    const {a, b, ink, page} = hue, turn = t * .1 + turned, cx = w * middle, cy = h * .47, size = Math.min(w * .22, h * .4), cos = Math.cos(turn), sin = Math.sin(turn);
+    glow(g, cx, cy, Math.max(w, h) * .55, a, .2);
+    const at = nodes.map(({p: [x, y, z]}) => { const X = x * cos - z * sin, Z = x * sin + z * cos, k = 3.6 / (3.6 + Z); return [cx + X * size * k, cy + (y * .94 + Z * .2) * size * k * 1.05, Math.max(.1, Math.min(1, (1.7 - Z) / 3.4)), k]; });
+    g.lineCap = 'round';
+    for (const [i, j] of links) { const p = at[i], q = at[j], near = (p[2] + q[2]) / 2; g.strokeStyle = rgb(blend(a, ink, .25), .12 + .42 * near); g.lineWidth = .6 + near; g.beginPath(); g.moveTo(p[0], p[1]); g.lineTo(q[0], q[1]); g.stroke(); }
+    const run = (p, q, k, col, r) => { for (let j = 0; j < 7; j++) { const u = k - j * .03; if (u > 0) dot(g, between(p[0], q[0], u), between(p[1], q[1], u), r * (1 - j / 9), rgb(col, (1 - j / 7) * .9)); } };
+    links.forEach(([i, j], n) => {
+      const lit = nodes[j].lit; if (!lit && n % 3) return;
+      const k = (t * (lit ? .42 : .2) + n * .37) % 1; run(at[j], at[i], k, lit ? b : a, lit ? 2.6 : 1.5);
+      if (lit && i && up.has(i)) run(at[i], at[up.get(i)], (k + .5) % 1, b, 2.6);
+    });
+    const ring = (performance.now() / 1000 - answeredAt) / 1.2;
+    if (ring < 1 && !calmPhone.matches) { const e = 1 - (1 - ring) ** 3; g.strokeStyle = rgb(b, 1 - ring); g.lineWidth = 2; g.beginPath(); g.arc(cx, cy, 12 + e * size * 1.9, 0, 7); g.stroke(); }
+    nodes.map((n, i) => [n, at[i]]).sort((p, q) => p[1][2] - q[1][2]).forEach(([n, [x, y, near, k]]) => {
+      const r = n.r * k; if (n.me || n.lit) glow(g, x, y, r * (3.4 + Math.sin(t * 3) * .4), n.lit ? b : a, .5);
+      dot(g, x, y, r, n.me ? rgb(ink) : rgb(n.lit ? b : n.hub ? a : blend(a, ink, .4), Math.min(1, near + .2)));
+      if (n.me || n.hub) { g.strokeStyle = rgb(n.me ? a : ink, .7 * near); g.lineWidth = 1.5; g.beginPath(); g.arc(x, y, r + 4, 0, 7); g.stroke(); }
+      if (!n.name || !(n.hub || n.lit) || near < .36 || x < w * .26 || x > w - 34) return;
+      const text = n.name.length > 14 ? n.name.slice(0, 13) + '\u2026' : n.name, below = n.hub ? y + r + 18 : y - r - 9;
+      g.font = (n.lit ? 650 : 550) + ' 13px Instrument,Anek,sans-serif'; g.textAlign = 'center'; g.lineWidth = 4; g.lineJoin = 'round'; g.strokeStyle = rgb(page, .85); g.strokeText(text, x, below); g.fillStyle = rgb(ink, .6 + .4 * near); g.fillText(text, x, below);
+    });
+  });
+  let from = null;
+  c.onpointerdown = e => { from = e.clientX; c.setPointerCapture(e.pointerId); };
+  c.onpointermove = e => { if (from !== null) { turned -= (e.clientX - from) * .008; from = e.clientX; c.again(); } };
+  c.onpointerup = c.onpointercancel = () => { from = null; };
+  return c;
 }
-const HEAPS = '.main,.yes,nav i';
-const sizes = new ResizeObserver(list => { for (const x of list) heap(x.target); });
-let sweeping = 0;
-function sweep() { sweeping = 0; sizes.disconnect(); for (const b of document.querySelectorAll(HEAPS)) sizes.observe(b); }
-new MutationObserver(list => { if (!sweeping && list.some(m => [...m.addedNodes].some(n => n.nodeType === 1 && !n.classList.contains('heap')))) sweeping = requestAnimationFrame(sweep); }).observe(document.body, {childList: true, subtree: true});
 
-// Powder in the air, when some of it is poured.
-let motes = [];
-function puff(x, y, cols, n, power) {
+// A field of points with a wave running through it, over the first story. Each story has its own.
+function wave(seed) {
+  const n = seedOf(seed), f = [1 + n % 5 * .22, 1.4 + n % 7 * .2, n % 11];
+  return scene('field', '', (g, w, h, t) => {
+    const {a, b} = hue, step = 13; glow(g, w * (.25 + n % 6 * .1), h * .4, w * .5, a, .5); glow(g, w * (.9 - n % 5 * .1), h * .8, w * .35, b, .3);
+    for (let x = step / 2; x < w; x += step) for (let y = step / 2; y < h; y += step) { const v = Math.sin(x / w * 6 * f[0] + t * .7 + f[2]) + Math.sin(y / h * 3 * f[1] - t * .5 + x / w * 4), k = (v + 2) / 4; dot(g, x, y + v * 3, .7 + k * k * 3.4, rgb(blend(a, b, k), .25 + k * .75)); }
+  });
+}
+
+// Finished work over the days as a line of light, and what had to be ready as a line of dots.
+function daysChart(days, due, done, label) {
+  const top = Math.max(2, ...due, ...done), born = performance.now() / 1000;
+  return scene('chart', label, (g, w, h, t) => {
+    const {a, b, ink} = hue, X = i => 7 + i * (w - 14) / Math.max(1, days.length - 1), Y = v => h - 26 - v / top * (h - 46), grown = calmPhone.matches ? 1 : Math.min(1, Math.max(0, 1 - (1 - (performance.now() / 1000 - born) / 1.1) ** 3)), last = grown * (days.length - 1);
+    const path = list => { g.beginPath(); g.moveTo(X(0), Y(list[0])); for (let i = 1; i <= last; i++) { const m = (X(i - 1) + X(i)) / 2; g.bezierCurveTo(m, Y(list[i - 1]), m, Y(list[i]), X(i), Y(list[i])); } };
+    g.font = '550 13px Instrument,Anek,sans-serif'; g.lineCap = 'round';
+    for (const v of [0, Math.round(top / 2), top]) { g.fillStyle = rgb(ink, .13); g.fillRect(0, Y(v), w, 1); if (v) { g.fillStyle = rgb(ink, .7); g.textAlign = 'left'; g.fillText(v, 0, Y(v) - 4); } }
+    path(done); g.lineTo(X(Math.floor(last)), Y(0)); g.lineTo(X(0), Y(0)); const f = g.createLinearGradient(0, 0, 0, h); f.addColorStop(0, rgb(a, .5)); f.addColorStop(1, rgb(a, 0)); g.fillStyle = f; g.fill();
+    path(due); g.setLineDash([1, 6]); g.strokeStyle = rgb(ink, .75); g.lineWidth = 2; g.stroke(); g.setLineDash([]);
+    path(done); const l = g.createLinearGradient(0, 0, w, 0); l.addColorStop(0, rgb(a)); l.addColorStop(1, rgb(b)); g.strokeStyle = l; g.lineWidth = 3; g.stroke();
+    const u = t * .14 % 1 * (days.length - 1), i = Math.floor(u), k = u - i, y = between(Y(done[i]), Y(done[Math.min(i + 1, days.length - 1)]), k * k * (3 - 2 * k)), x = between(X(i), X(Math.min(i + 1, days.length - 1)), k);
+    if (u < last && !calmPhone.matches) { glow(g, x, y, 18, b, .8); dot(g, x, y, 3.5, rgb(ink)); }
+    const name = d => new Date(d + 'T12:00:00').toLocaleDateString('en-IN', {day: 'numeric', month: 'long'}); g.fillStyle = rgb(ink, .75); g.textAlign = 'left'; g.fillText(name(days[0]), 0, h - 5); g.textAlign = 'right'; g.fillText(name(days.at(-1)), w, h - 5);
+  });
+}
+
+// Signals that leave a point: they run straight, turn once, as on a circuit, and go out.
+let signals = [];
+function spark(x, y, n = 14, far = 90, colours = hue) {
   if (calmPhone.matches) return;
-  const still = !motes.length;
-  for (let i = 0; i < n && motes.length < 1500; i++) { const a = Math.random() * 6.283, v = Math.random() * power; motes.push([x, y, Math.cos(a) * v, Math.sin(a) * v - .5 * power, 1, cols[Math.random() * cols.length | 0], .6 + Math.random() * 1.5]); }
+  const still = !signals.length, at = performance.now();
+  for (let i = 0; i < n; i++) { const way = i % 8 * Math.PI / 4, off = (Math.random() - .5) * 22; signals.push({x: x + (i % 4 ? off : 0), y: y + (i % 4 === 0 ? off : 0), way, turn: way + (Math.random() < .5 ? 1 : -1) * Math.PI / 4, far: far * (.5 + Math.random() * .6), at: at + Math.random() * 90, c: i % 2 ? colours.a : colours.b}); }
   if (still) requestAnimationFrame(fly);
 }
-function fly() {
+function fly(now_) {
   const c = $('air'), g = c.getContext('2d'), d = Math.min(2, devicePixelRatio);
   if (c.width !== Math.round(innerWidth * d) || c.height !== Math.round(innerHeight * d)) { c.width = Math.round(innerWidth * d); c.height = Math.round(innerHeight * d); }
-  g.setTransform(d, 0, 0, d, 0, 0); g.clearRect(0, 0, innerWidth, innerHeight);
-  motes = motes.filter(m => { m[0] += m[2]; m[1] += m[3]; m[3] += .14; m[2] *= .985; m[4] -= .02; if (m[4] <= 0) return false; g.globalAlpha = m[4]; g.fillStyle = m[5]; g.fillRect(m[0], m[1], m[6], m[6]); return true; });
-  g.globalAlpha = 1;
-  if (motes.length) requestAnimationFrame(fly);
-}
-
-// ---------------------------------------------------------------- the day's line
-
-// What this person finished today is powder on the floor; what still waits for them is the rest of the line. When nothing
-// waits, the line meets itself.
-let lineAt = null; // what the line showed last, so that only the new part is poured
-function dayLine(day) {
-  if (!day || !(day.done + day.left > 0)) return null;
-  const {done, left} = day, share = done / (done + left), size = Math.min(360, Math.max(230, innerHeight * .4));
-  const from = calmPhone.matches ? share : lineAt && lineAt.day === floorDay && lineAt.share <= share ? lineAt.share : 0;
-  const c = drawn(size, {shape: 'lamp', seed: 'day' + floorDay + ((org && org.me.id) || '')}, from);
-  c.floor.trace(); lineAt = {day: floorDay, share};
-  const box = el('section', 'day' + (left ? '' : ' closed'), c, left ? el('p', '', el('b', '', String(done)), el('span', '', 'done today'), el('span', 'mute', left + ' waiting for you'))
-    : el('p', '', el('strong', '', 'The line is closed'), el('span', 'mute', done === 1 ? 'You finished the one thing for today.' : 'You finished all ' + done + ' things for today.')));
-  if (left) box.style.minHeight = size * .96 + 'px';
-  if (from < share) requestAnimationFrame(() => {
-    const cols = Muggu.shades(floor.line), at = () => c.getBoundingClientRect();
-    c.floor.run(share, 500 + 1300 * (share - from), (x, y) => { const r = at(); if (r.bottom > 0) puff(r.left + x, r.top + y, cols, 4, 1.1); })
-      .then(() => { const r = at(); if (!left && from > 0) puff(r.left + r.width / 2, r.top + r.height / 2, floor.spices.concat(floor.line), 600, 7); });
+  g.setTransform(d, 0, 0, d, 0, 0); g.clearRect(0, 0, innerWidth, innerHeight); g.lineCap = g.lineJoin = 'round'; g.lineWidth = 2;
+  signals = signals.filter(s => {
+    const k = (now_ - s.at) / 620; if (k >= 1) return false; if (k < 0) return true;
+    const e = 1 - (1 - k) ** 2, go_ = u => { const v = Math.max(0, u) * s.far, one = Math.min(v, s.far * .45), two = v - one; return [s.x + Math.cos(s.way) * one + Math.cos(s.turn) * two, s.y + Math.sin(s.way) * one + Math.sin(s.turn) * two]; };
+    g.strokeStyle = rgb(s.c, 1 - k); g.beginPath(); for (let j = 0; j <= 4; j++) { const [x, y] = go_(e - .3 + j * .075); if (j) g.lineTo(x, y); else g.moveTo(x, y); } g.stroke(); const [x, y] = go_(e); dot(g, x, y, 2.6, rgb(s.c, 1 - k)); return true;
   });
-  return box;
+  if (signals.length) requestAnimationFrame(fly);
 }
+const sparkFrom = (e, ...more) => { const r = e.getBoundingClientRect(); spark(r.left + r.width / 2, Math.max(0, Math.min(innerHeight, r.top + r.height / 2)), ...more); };
 
-layFloor(); layStone();
-darkPhone.addEventListener('change', () => { layFloor(); shown = ''; draw(); sweep(); });
+// ---------------------------------------------------------------- the top of the Work page
+
+// How many small lamps show a day's work: one for each thing, or a share of forty when there are more.
+function meter(done, all) {
+  const n = Math.min(40, all), on = all > 40 ? Math.floor(done / all * 40) : done;
+  const box = el('div', 'meter', ...Array.from({length: n}, (_, i) => { const lamp = el('i', i < on ? 'on' : ''); lamp.style.setProperty('--n', i / n); return lamp; })); box.setAttribute('aria-hidden', 'true'); return box;
+}
+function onTop(web, label, big, text, small) { return el('section', 'top-web', network(web, label), el('p', '', big && el('b', /^\d+$/.test(big) ? '' : 'words', big), text && el('span', '', text), small && el('span', 'mute', small))); }
+function workTop(d) {
+  const line = queue(d), left = line.length, done = d.days ? d.days.me.done.at(-1) : 0, web = workWeb((d.rooms && d.rooms.servers) || [], line.map(({kind, x}) => ({name: kind === 'question' ? who(x.asker) : ''})));
+  return el('div', 'today-web', onTop(web, 'Your servers and rooms as a network. ' + (left ? things(left) + ' waiting for you.' : 'Nothing waits for you.'), left ? String(left) : done ? 'All done' : 'All clear', left ? left === 1 ? 'needs you' : 'need you' : '', done || (d.days && left) ? done + ' of ' + (done + left) + ' done today' : ''), done + left > 0 && d.days && meter(done, done + left));
+}
