@@ -434,6 +434,9 @@ class HttpPostStep(_Http):
             problems.append("check_done.failed must be like {\"EXPIRED\": \"what the person should do\"}, and needs first: true")
         return problems
 
+    def settles(self, params):
+        return params.get("safe_to_resend") is True or bool(params.get("check_done"))
+
     def _look(self, ctx, p):
         """What the other system says about it now: (its answer, the value of the field)."""
         c = p["check_done"]
