@@ -12,7 +12,7 @@ async function organisation() {
   return {me, joining: door.joining, people: list.people, devices: mine.devices, colleagues: with_.colleagues, away: gone.away, locks, staff};
 }
 // How many things wait on the Organisation page, for the number on its button.
-const orgCount = o => !o ? 0 : o.joining.length + o.people.filter(p => p.let_in_by).length + o.me.new_devices.length;
+const orgCount = o => !o ? 0 : o.joining.length + o.people.filter(p => p.let_in_by).length + o.me.new_devices.length + unheard(o).length;
 
 async function act(send, done) {
   try { const out = await send(); await load(); if (done) say(done); return out; } catch (err) { say(err.status ? sentence(err.message) : 'No connection. Try again.'); }
@@ -71,6 +71,7 @@ function organisationView(o) {
   if (o.joining.length) out.push(doorSlip(o));
   for (const d of o.me.new_devices) out.push(el('div', 'notice', el('p', '', el('b', '', 'A new phone was signed in as you.')), el('p', '', d.name + ', let in by ' + who(d.let_in_by) + ', ' + since(d.created_at).replace('since ', '') + '.'),
     button('btn', () => act(() => call('POST', '/sign-out', {device: d.id}), 'That phone is signed out.'), 'That wasn\'t me, sign it out')));
+  out.push(...unheard(o).map(k => lockNotice(k, o)));
   if (unknown.length) out.push(el('section', '', el('h2', '', 'Do you know them?'), el('p', 'mute', 'Whoever let them in can\'t answer their requests until you say so.'),
     el('ul', 'rows', ...unknown.map(p => row(name(p), 'Let in by ' + who(p.let_in_by), button('btn', () => act(() => call('POST', '/people/' + p.user_id + '/known'), 'Good. ' + name(p) + ' is known here.'), 'I know them'))))));
   if (boss) out.push(el('section', '', el('h2', '', 'People'), el('ul', 'rows', ...o.people.map(p => {

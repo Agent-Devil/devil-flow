@@ -95,8 +95,31 @@ async function makeLock() {
     const made = await phoneLock.make(await call('POST', '/locks/new', {})), proof = hasLock() ? await openLock({for: 'older'}) : undefined;
     await call('POST', '/locks', {...made, proof});
     await load();
+    hush(false);
     say(proof ? 'This phone\'s lock is set up.' : 'Set up. It counts from tomorrow.');
   } catch (err) { say(err.status ? sentence(err.message) : err.told || 'The lock was not set up. Please try again.'); }
+}
+// A lock made or removed in this person's name. Each device keeps for itself what was tapped away on it: whoever is
+// signed in as them somewhere else can't make this disappear here.
+function heard() { try { return JSON.parse(localStorage.getItem('locks')) || []; } catch (err) { return []; } }
+const unheard = o => (o.me.new_locks || []).filter(k => !heard().includes(k.id));
+function hear(k) { if (k) localStorage.setItem('locks', JSON.stringify([...heard(), k.id].slice(-50))); shown = ''; draw(); }
+// What was just done on this device itself is no news here.
+const hush = removed => hear(unheard(org).find(k => k.removed === removed));
+function lockNotice(k, o) {
+  // The notice comes from the log, which doesn't say which lock it was. The name and the moment do.
+  const lock = k.removed ? null : o.locks.locks.filter(x => x.name === k.name && Math.abs(x.created_at - k.at) < 5)[0];
+  const next = o.devices.some(d => !d.this) ? 'Sign out the phones below that aren\'t yours.' : 'Tell the owner that somebody else can sign in as you.';
+  return el('div', 'notice', el('p', '', el('b', '', k.removed ? 'A phone\'s lock was removed.' : 'A phone\'s lock was set up in your name.')),
+    el('p', '', words(k.name || 'a phone') + ', ' + since(k.at).replace('since ', '') + '.' + (lock ? ' It can say yes to money for you.' : '')),
+    el('div', 'row', button('btn', async () => {
+      if (lock) {
+        try { await call('POST', '/locks/' + lock.id + '/remove'); await load(); } catch (err) { return say(err.status ? sentence(err.message) : 'No connection. Try again.'); }
+        hush(true);
+      }
+      hear(k);
+      say((lock ? 'That lock is gone. ' : '') + next);
+    }, 'That wasn\'t me'), button('btn', () => hear(k), 'That was me')));
 }
 function lockNeeded() {
   const soon = org && org.locks.locks[0];
@@ -108,7 +131,7 @@ function lockPart(o) {
   const {locks, from_amount: from} = o.locks, boss = o.me.role === 'owner';
   return el('section', '', el('h2', '', 'Your phone\'s lock'), el('p', 'mute', from ? 'A yes to ' + rupees(from) + ' or more asks for your fingerprint, face or PIN.' : 'Asks for your fingerprint, face or PIN when a yes needs it.'),
     el('ul', 'rows', ...locks.map(k => row(words(k.name || 'a phone'), k.counts ? 'Set up' : 'Counts from ' + dayOf(k.counts_from),
-      button('btn', () => askFor({title: 'Remove this lock?', about: el('p', '', 'You need another one before you can say yes to money again.'), fields: [], action: 'Remove', send: () => call('POST', '/locks/' + k.id + '/remove'), done: 'Removed.'}), 'Remove')))),
+      button('btn', () => askFor({title: 'Remove this lock?', about: el('p', '', 'You need another one before you can say yes to money again.'), fields: [], action: 'Remove', send: () => call('POST', '/locks/' + k.id + '/remove'), after: async () => { await load(); hush(true); say('Removed.'); }}), 'Remove')))),
     button('btn', makeLock, locks.length ? 'Set up another lock' : 'Set up this phone\'s lock'),
     boss && button('btn', hasLock() ? () => askFor({title: 'From which amount?', about: el('p', '', 'From here on every yes in your company asks for the phone\'s lock. Leave it empty to switch this off.'),
       fields: [{name: 'amount', label: 'Amount in rupees', kind: 'money', value: from}], action: 'Save',
