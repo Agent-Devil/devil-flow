@@ -17,6 +17,7 @@ that stops at 100 rows stops at 100 rows this person may see.
 """
 from __future__ import annotations
 
+from .away import Away
 from .store import loads
 
 PRIVATE_TITLE = "A private request"
@@ -37,9 +38,34 @@ def plain(trigger: dict) -> dict:
     return {k: v for k, v in trigger.items() if isinstance(v, (str, int, float))}
 
 
-def person(user_id: str | None) -> dict | None:
-    """A person as the screens get them. Name and job title stay empty until people can fill them in."""
-    return {"id": user_id, "name": None, "title": None} if user_id else None
+class Person(dict):
+    """A person as the screens get them, so that with_names() can find them again in an answer."""
+
+
+def person(user_id: str | None, away: dict | None = None, for_: str | None = None) -> Person | None:
+    """`away_until` is set while they are away (away.py), `for` when they answer for someone who is. The name and the
+    job title are filled in at the very end, by with_names()."""
+    return Person(id=user_id, name=None, title=None, away_until=((away or {}).get(user_id) or {}).get("ends_at"),
+                  for_name=None, **{"for": for_}) if user_id else None
+
+
+def with_names(store, tenant: str, answer):
+    """Fill in the name and job title of everyone in an answer that goes to a screen."""
+    found, todo = [], [answer]
+    while todo:
+        x = todo.pop()
+        if isinstance(x, Person):
+            found.append(x)
+        elif isinstance(x, dict):
+            todo.extend(x.values())
+        elif isinstance(x, (list, tuple)):
+            todo.extend(x)
+    if found:
+        names = {r["user_id"]: r for r in store.all("SELECT user_id, name, title FROM profiles WHERE tenant = ?", (tenant,))}
+        for p in found:
+            known = names.get(p["id"]) or {}
+            p.update(name=known.get("name"), title=known.get("title"), for_name=(names.get(p["for"]) or {}).get("name"))
+    return answer
 
 
 def asked_at(row: dict) -> float:
@@ -147,9 +173,10 @@ class Sight:
                 until[cid] = self._only_did_a_step(cid, level)
             if until[cid] is not None and not (r["decided_at"] and r["decided_at"] <= until[cid]):
                 continue
-            r["request"] = {k: v for k, v in r["request"].items() if k in ("message", "facts", "quorum", "maker")}
+            r["request"] = {k: v for k, v in r["request"].items() if k in ("message", "facts", "quorum", "maker", "for", "line", "failed")}
             if not (level == "full" or asked_me):
-                r["request"].pop("facts", None)
+                for k in ("facts", "line", "failed"):
+                    r["request"].pop(k, None)
             if not (readable[cid] or asked_me):
                 r["request"].update(message=PRIVATE_TITLE, maker=None)
                 r["note"] = None
@@ -172,15 +199,18 @@ class Sight:
         if answer and until is not None and answer["at"] > until:
             answer = None
         waiting = self._with(case_id, rounds)
+        away = Away(self.engine).now() if waiting else {}
+        stands_for = {r["approver"]: r["request"].get("for") for r in rounds}
         asker = self.store.one("SELECT user_id FROM case_people WHERE case_id = ? AND part = 'started'", (case_id,))
         card = {"case_id": case_id, "sees": level, "state": state, "private": self.private(case_id), "title": self.title(case_id, level),
                 "flow": case["flow_id"], "asked_by": person(asker["user_id"]) if asker and reads else None, "asked_at": case["created_at"],
-                "updated_at": case["updated_at"], "with": [person(who) for who in waiting],
+                "updated_at": case["updated_at"], "with": [person(who, away, stands_for.get(who)) for who in waiting],
                 "since": min(waiting.values()) if waiting else None, "answer": answer, "due": self._due(case_id, waiting)}
         parts = self.parts(case_id)
         mine = next((r for r in rounds if r["approver"] == self.user.user_id), None)
         if rounds and (level == "full" or mine):
-            card["facts"] = (mine or rounds[0])["request"].get("facts") or {}
+            asked = (mine or rounds[0])["request"]
+            card.update(facts=asked.get("facts") or {}, line=asked.get("line"), failed=asked.get("failed") or [])
         elif level == "full" or parts & set(ASKER):
             card["facts"] = plain(case["trigger"])
         return card
@@ -232,7 +262,7 @@ def _answer(rounds: list[dict]) -> dict | None:
     if not given:
         return None
     r = next((r for r in given if r["status"] == "rejected"), None) or max(given, key=lambda r: r["decided_at"])
-    return {"by": person(r["approver"]), "yes": r["status"] == "approved", "note": r["note"], "at": r["decided_at"]}
+    return {"by": person(r["approver"], for_=r["request"].get("for")), "yes": r["status"] == "approved", "note": r["note"], "at": r["decided_at"]}
 
 
 def _state(status: str, rounds: list[dict]) -> str:

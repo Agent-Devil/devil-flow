@@ -52,6 +52,10 @@ finished. They approve or reject, finish a task, get a stuck step moving and sen
 ([devil_flow/screen.py](devil_flow/screen.py)). To try it with made-up posts and leads: `python examples/screen_demo.py`,
 then paste the key it prints.
 
+**Signing in with a code:** `python -m devil_flow user code <client> <person> --page https://<server>/home` prints a QR
+code that signs one phone in, once, within ten minutes. The owner makes the others from the app ([devil_flow/signin.py](devil_flow/signin.py)).
+The screens for it are not built yet.
+
 **The start page:** open `/home` with the same key. It shows one thing at a time: what waits for you, forms to ask for
 something (leave, money), which answers came back since you last looked, and what came of what you asked for ([devil_flow/home_screen.py](devil_flow/home_screen.py)).
 Chats, Analytics, News and Organisation are in its bottom bar but not built yet. Its typeface is Anek (Ek Type, SIL Open
@@ -117,6 +121,12 @@ maps how the company works and ranks its problems by cost. It is tested with a s
 | [devil_flow/security.py](devil_flow/security.py) | Encrypted secrets per client, signed approvals, masking secrets in the journal |
 | [devil_flow/privacy.py](devil_flow/privacy.py) | Masks private details before anything goes to an AI model |
 | [devil_flow/access.py](devil_flow/access.py) | People, roles, and sessions limited to one client |
+| [devil_flow/questions.py](devil_flow/questions.py) | Questions about work that stay open until someone answers |
+| [devil_flow/away.py](devil_flow/away.py) | Who is away until when, who stands in, and what waits instead |
+| [devil_flow/day_sheet.py](devil_flow/day_sheet.py) | The Day Sheet: at most seven lines that need the owner or a lead today |
+| [devil_flow/signin.py](devil_flow/signin.py) | Codes, one token per device, joining face to face, names and job titles |
+| [devil_flow/leaving.py](devil_flow/leaving.py) | Who takes over the work of someone who left, and what nobody took over |
+| [devil_flow/qr.py](devil_flow/qr.py) | QR codes for sign-in links, without an outside service |
 | [devil_flow/duties.py](devil_flow/duties.py) | Due dates, reminders, "I can't", and handing a task or all of one's work to a colleague |
 | [devil_flow/answers.py](devil_flow/answers.py) | Whoever asks hears how it ended, also when nobody answers; messages about private requests say nothing about them |
 | [devil_flow/sight.py](devil_flow/sight.py) | Who sees which case: what involves them, flows the owner opened to them, and private requests |

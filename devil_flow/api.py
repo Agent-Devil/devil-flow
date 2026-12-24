@@ -24,8 +24,17 @@ These need a person's token:
   POST /cases/{id}/steps/{step}/finish     {output}  finish a task for a person
   GET  /secrets                            names of stored passwords and keys (never the values)
   POST /secrets                            {name, value}
-  GET  /people   POST /people              {user_id, role} -> {token}
-  POST /people/{id}/remove
+  GET  /people   POST /people              {name, role, title?} -> {user_id}, or {user_id, role} -> {token}
+  POST /people/{id}/name|role|sign-out     {name, title?} | {role} | a lost phone: all their devices
+  POST /people/{id}/known                  the owner knows this person, whom a manager let in
+  POST /people/{id}/remove                 {to?}  out at once; `to` takes over. Later: /people/{id}/take-over {to}
+  GET  /people/log, /people/left-behind    what happened to people; what still waits for someone who left
+  GET  /day-sheet  POST /day-sheet/opened  what needs the owner or a lead today (day_sheet.py)
+  GET  /colleagues                         who can be given a task, by name
+  POST /sign-in/codes                      {user_id?, page?} -> {code, expires_at, link, qr}  one device, ten minutes
+  GET  /devices  POST /sign-out            {device?}  this person's own devices
+  POST /join-code  POST /join-code/stop    {page?}  the code for the wall
+  GET  /joining                            who asks to join; POST /joining/{id}/let-in {number, role?, title?} | refuse
 
 The screen for a client's people (screen.py):
   GET  /app                                the page, no data in it
@@ -37,6 +46,10 @@ The screen for a client's people (screen.py):
   POST /app/company/{action}               the owner's pick, our team's set-up steps (needs a person's token; company_screen.py)
 
 Public routes, each with its own check:
+  POST /codes/look                         {code} -> {for: "sign_in"|"join", company, name}  (signin.py)
+  POST /sign-in                            {code, device?, shared?} -> {token}
+  POST /join                               {code, name, job?, device?} -> {token, number, expires_at}
+  POST /join/check                         {token} -> {state: waiting|in|refused|over}
   GET  /approve?id=&d=&sig=                a confirm page for a link sent to an approver (signature checked)
   POST /approve                            the confirm page's form
   GET  /webhooks/whatsapp                  Meta's subscription check (hub.verify_token)
@@ -56,13 +69,15 @@ import re
 import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-from . import audit, company_screen, connect_screen, design_screen, home_screen, insights, intake, screen
+from . import audit, company_screen, connect_screen, design_screen, home_screen, insights, intake, qr, screen
 from .channels import handle_whatsapp_replies, verify_meta_signature
 from .access import Session, Users
 from .discovery import booking, call_page
 from .discovery.sarvam import default_voice
 from .errors import AccessDenied, ApprovalError, FlowInvalid, TenantBreach
 from .security import same, verify
+from .sight import with_names
+from .signin import SignIn
 from .store import loads
 
 
@@ -109,7 +124,40 @@ def _words(body: dict, name: str) -> str | None:
     return (v or "").strip() or None
 
 
+def _code(made: dict, page) -> dict:
+    """A new code, with a QR code of the page's own address when it sends one. The code goes after the #, which
+    browsers don't send, so it is in no server's log."""
+    if page is None:
+        return {**made, "link": None, "qr": None}
+    if not isinstance(page, str) or not re.fullmatch(r"(https://|http://(localhost|127\.0\.0\.1)[:/])[A-Za-z0-9.:/_-]{1,75}", page):
+        raise ValueError("page must be the address of the sign-in page, without ? or #")
+    link = f"{page}#{made['code']}"
+    return {**made, "link": link, "qr": qr.rows(link)}
+
+
+def door_route(engine, path: str, body: dict) -> dict | None:
+    """The four routes for a phone that nobody knows yet. The code, or the token it was given, is the check."""
+    if path not in ("/codes/look", "/sign-in", "/join", "/join/check"):
+        return None
+    if not isinstance(body, dict):
+        raise ValueError("the body must be a JSON object")
+    door = SignIn(engine)
+    if path == "/codes/look":
+        return door.look(body.get("code"))
+    if path == "/sign-in":
+        return door.enter(body.get("code"), body.get("device"), body.get("shared") is True)
+    if path == "/join":
+        return door.ask(body.get("code"), body.get("name"), body.get("job"), body.get("device"))
+    return door.asked(body.get("token"))
+
+
 def person_route(s: Session, method: str, path: str, q: dict, body: dict) -> tuple:
+    """What a logged-in person asked for, with everyone's name filled in."""
+    code, answer, *more = _person_route(s, method, path, q, body)
+    return code, with_names(s.sight.store, s.user.tenant, answer), *more
+
+
+def _person_route(s: Session, method: str, path: str, q: dict, body: dict) -> tuple:
     """Routes for a logged-in person. The session checks the role and stays inside the person's client."""
     if not isinstance(body, dict):
         raise ValueError("the body must be a JSON object")
@@ -134,7 +182,27 @@ def person_route(s: Session, method: str, path: str, q: dict, body: dict) -> tup
     if m and method == "POST":
         return 200, connect_screen.act(s, m.group(1), body)
     if route == ("GET", "/me"):
-        return 200, {"tenant": s.user.tenant, "user_id": s.user.user_id, "role": s.user.role}
+        return 200, {**s.me(), "new_devices": s.new_devices()}
+    if route == ("POST", "/sign-in/codes"):
+        return 201, _code(s.sign_in_code(body.get("user_id")), body.get("page"))
+    if route == ("GET", "/devices"):
+        return 200, {"devices": s.devices()}
+    if route == ("POST", "/sign-out"):
+        return 200, {"signed_out": s.sign_out(body.get("device"))}
+    if route == ("POST", "/join-code"):
+        return 201, _code(s.join_code(), body.get("page"))
+    if route == ("POST", "/join-code/stop"):
+        return 200, {"stopped": s.stop_joining()}
+    if route == ("GET", "/joining"):
+        return 200, {"joining": s.joining()}
+    m = re.fullmatch(r"/joining/(join_[0-9a-f]+)/(let-in|refuse)", path)
+    if m and method == "POST":
+        if m[2] == "let-in":
+            return 200, s.let_in(m[1], body.get("number"), body.get("role", "member"), body.get("title"))
+        s.refuse_join(m[1])
+        return 200, {"ok": True}
+    if route == ("GET", "/colleagues"):
+        return 200, {"colleagues": s.colleagues()}
     if route == ("GET", "/cases"):
         return 200, {"cases": s.cases(q.get("status"), q.get("flow"))}
     if route == ("POST", "/cases"):
@@ -144,6 +212,35 @@ def person_route(s: Session, method: str, path: str, q: dict, body: dict) -> tup
         return 200, {"approvals": s.approvals(q.get("case"), q.get("status"))}
     if route == ("POST", "/hand-over"):
         return 200, s.hand_over(body.get("to"))
+    if route == ("GET", "/questions"):
+        return 200, s.questions.open()
+    m = re.fullmatch(r"/questions/(que_[0-9a-f]+)/(answer|later|not-me|withdraw|again)", path)
+    if m and method == "POST":
+        if m[2] == "answer":
+            s.questions.answer(m[1], body.get("words"), body.get("elsewhere") is True)
+        elif m[2] == "later":
+            s.questions.later(m[1], body.get("day"))
+        else:
+            getattr(s.questions, m[2].replace("-", "_"))(m[1])
+        return 200, {"ok": True}
+    m = re.fullmatch(r"/cases/(case_[0-9a-f]+)/questions", path)
+    if m and method == "GET":
+        return 200, {"questions": s.questions.about(m[1])}
+    if m and method == "POST":
+        return 201, {"id": s.questions.ask(m[1], body.get("to"), body.get("words"))}
+    if route == ("GET", "/away"):
+        return 200, {"away": s.away()}
+    if route == ("POST", "/away/preview"):
+        return 200, s.preview_away(body.get("stand_in"), body.get("user_id"), body.get("limit"))
+    if route == ("POST", "/away"):
+        return 200, s.set_away(body.get("until"), body.get("stand_in"), body.get("from"), body.get("user_id"), body.get("limit"))
+    if route == ("POST", "/away/end"):
+        return 200, {"ended": s.end_away(body.get("user_id"))}
+    if route == ("GET", "/day-sheet"):
+        return 200, s.day_sheet.show()
+    if route == ("POST", "/day-sheet/opened"):
+        s.day_sheet.opened()
+        return 200, {"ok": True}
     if route == ("GET", "/news"):
         return 200, {"news": s.news(q.get("unseen") == "1")}
     if route == ("POST", "/news/seen"):
@@ -171,10 +268,29 @@ def person_route(s: Session, method: str, path: str, q: dict, body: dict) -> tup
     if route == ("GET", "/people"):
         return 200, {"people": s.people()}
     if route == ("POST", "/people"):
+        if "user_id" not in body:
+            return 201, s.add_named(body.get("name"), body["role"], body.get("title"))
         return 201, {"token": s.add_person(body["user_id"], body["role"])}
-    m = re.fullmatch(r"/people/([a-z][a-z0-9_.-]*)/remove", path)
+    if route == ("GET", "/people/log"):
+        return 200, {"log": s.people_log()}
+    if route == ("GET", "/people/left-behind"):
+        return 200, {"waiting": s.left_behind()}
+    m = re.fullmatch(r"/people/([a-z][a-z0-9_.-]*)/(remove|take-over|name|role|sign-out|known)", path)
     if m and method == "POST":
-        return 200, {"removed": s.remove_person(m.group(1))}
+        who, act = m.groups()
+        if act == "remove":
+            return 200, {"removed": s.remove_person(who, body.get("to"))}
+        if act == "take-over":
+            return 200, s.take_over(who, body.get("to"))
+        if act == "known":
+            return 200, {"new": s.know(who)}
+        if act == "sign-out":
+            return 200, {"devices": s.sign_out_person(who)}
+        if act == "name":
+            s.name_person(who, body.get("name"), body.get("title"))
+        else:
+            s.change_role(who, body.get("role"))
+        return 200, {"ok": True}
     m = re.fullmatch(r"/approvals/(apr_[0-9a-f]+)/decide", path)
     if m and method == "POST":
         return 200, s.decide(m.group(1), body["decision"], body.get("note"))
@@ -315,6 +431,10 @@ class Api:
                         if m and method == "POST":
                             return self._send(200, bridge_report(eng, tenant, m.group(1), self._json(raw)))
                         return self._send(404, {"error": "not found"})
+                    if method == "POST":
+                        opened = door_route(eng, path, self._json(raw) if path.startswith(("/join", "/sign-in", "/codes/")) else {})
+                        if opened is not None:
+                            return self._send(200, opened)
                     # ---------------- admin routes
                     if not self._admin():
                         got = (self.headers.get("Authorization") or "").removeprefix("Bearer ").strip()
@@ -402,8 +522,11 @@ class Api:
                 req = loads(row["request"])
                 if method == "GET":
                     facts = "".join(f"<tr><th>{html.escape(str(k))}</th><td>{html.escape(str(v))}</td></tr>" for k, v in (req.get("facts") or {}).items())
+                    more = f"<p><b>{html.escape(str(req['line']))}</b></p>" if req.get("line") else ""
+                    if req.get("failed"):
+                        more += f"<p><b>Failed: {html.escape('; '.join(req['failed']))}.</b> A yes needs a reason in the note.</p>"
                     page = (f"<!doctype html><meta name=viewport content='width=device-width'><title>Approval</title>"
-                            f"<h2>{html.escape(req.get('message', ''))}</h2><table>{facts}</table>"
+                            f"<h2>{html.escape(req.get('message', ''))}</h2>{more}<table>{facts}</table>"
                             f"<form method=post><input type=hidden name=id value='{html.escape(aid)}'>"
                             f"<input type=hidden name=d value='{d}'><input type=hidden name=sig value='{html.escape(sig)}'>"
                             f"<label>Note <input name=note></label> <button>Confirm: {d}</button></form>")

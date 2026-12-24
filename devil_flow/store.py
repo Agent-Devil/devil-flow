@@ -79,9 +79,20 @@ CLIENT_TABLES = {
     "case_people": "SELECT, INSERT",
     "private_cases": "SELECT, INSERT",
     "news": "SELECT, INSERT, UPDATE",
+    "questions": "SELECT, INSERT, UPDATE, DELETE",
+    "away": "SELECT, INSERT, UPDATE, DELETE",
     "duties": "SELECT, INSERT, UPDATE, DELETE",
     "flow_openings": "SELECT",  # only Users (access.py) changes them, for the owner
     "former_users": "SELECT",
+    "successors": "SELECT",
+    "profiles": "SELECT",
+    "people_log": "SELECT",
+    "sheets": "SELECT",
+    "vouched": "SELECT",
+    # signing in happens before we know the client, so only SignIn (signin.py) touches these three
+    "devices": "SELECT",
+    "codes": "SELECT",
+    "joins": "SELECT",
     "users": "SELECT",  # only Users (access.py) changes people, after checking the role
     "doors": "SELECT",  # only Doors (intake.py) changes them: a door's settings decide who approves
 }
@@ -150,6 +161,32 @@ CREATE INDEX IF NOT EXISTS case_people_person ON case_people (tenant, user_id);
 CREATE TABLE IF NOT EXISTS private_cases (
     case_id TEXT PRIMARY KEY,
     tenant  TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS questions (
+    tenant      TEXT NOT NULL,
+    question_id TEXT PRIMARY KEY,
+    case_id     TEXT NOT NULL,
+    asker       TEXT NOT NULL,
+    answerer    TEXT NOT NULL,
+    words       TEXT NOT NULL,
+    answer      TEXT,
+    state       TEXT NOT NULL,
+    asked_at    DOUBLE PRECISION NOT NULL,
+    later       DOUBLE PRECISION,
+    ended_at    DOUBLE PRECISION
+);
+CREATE INDEX IF NOT EXISTS questions_case ON questions (case_id);
+CREATE INDEX IF NOT EXISTS questions_answerer ON questions (tenant, answerer, state);
+CREATE INDEX IF NOT EXISTS questions_asker ON questions (tenant, asker, state);
+CREATE TABLE IF NOT EXISTS away (
+    tenant     TEXT NOT NULL,
+    user_id    TEXT NOT NULL,
+    stand_in   TEXT,
+    starts_at  DOUBLE PRECISION NOT NULL,
+    ends_at    DOUBLE PRECISION NOT NULL,
+    max_amount DOUBLE PRECISION,
+    set_by     TEXT NOT NULL,
+    PRIMARY KEY (tenant, user_id)
 );
 CREATE TABLE IF NOT EXISTS duties (
     tenant   TEXT NOT NULL,
@@ -277,6 +314,80 @@ CREATE TABLE IF NOT EXISTS former_users (
     removed_at DOUBLE PRECISION NOT NULL,
     PRIMARY KEY (tenant, user_id)
 );
+CREATE TABLE IF NOT EXISTS successors (
+    tenant    TEXT NOT NULL,
+    user_id   TEXT NOT NULL,
+    role      TEXT NOT NULL,
+    successor TEXT,
+    set_by    TEXT NOT NULL,
+    set_at    DOUBLE PRECISION NOT NULL,
+    PRIMARY KEY (tenant, user_id)
+);
+CREATE TABLE IF NOT EXISTS profiles (
+    tenant  TEXT NOT NULL,
+    user_id TEXT NOT NULL,
+    name    TEXT NOT NULL,
+    title   TEXT,
+    PRIMARY KEY (tenant, user_id)
+);
+CREATE TABLE IF NOT EXISTS people_log (
+    entry_id TEXT PRIMARY KEY,
+    tenant   TEXT NOT NULL,
+    at       DOUBLE PRECISION NOT NULL,
+    by_user  TEXT NOT NULL,
+    what     TEXT NOT NULL,
+    user_id  TEXT NOT NULL,
+    detail   TEXT
+);
+CREATE INDEX IF NOT EXISTS people_log_newest ON people_log (tenant, at);
+CREATE TABLE IF NOT EXISTS sheets (
+    tenant    TEXT NOT NULL,
+    user_id   TEXT NOT NULL,
+    day       TEXT NOT NULL,
+    opened_at DOUBLE PRECISION NOT NULL,
+    PRIMARY KEY (tenant, user_id, day)
+);
+CREATE TABLE IF NOT EXISTS vouched (
+    tenant  TEXT NOT NULL,
+    user_id TEXT NOT NULL,
+    by_user TEXT NOT NULL,
+    at      DOUBLE PRECISION NOT NULL,
+    PRIMARY KEY (tenant, user_id)
+);
+CREATE TABLE IF NOT EXISTS devices (
+    device_id  TEXT PRIMARY KEY,
+    tenant     TEXT NOT NULL,
+    user_id    TEXT NOT NULL,
+    token_hash TEXT NOT NULL UNIQUE,
+    name       TEXT NOT NULL,
+    shared     INTEGER NOT NULL DEFAULT 0,
+    let_in_by  TEXT NOT NULL,
+    created_at DOUBLE PRECISION NOT NULL,
+    seen_at    DOUBLE PRECISION NOT NULL,
+    expires_at DOUBLE PRECISION NOT NULL
+);
+CREATE INDEX IF NOT EXISTS devices_of ON devices (tenant, user_id);
+CREATE TABLE IF NOT EXISTS codes (
+    code_hash  TEXT PRIMARY KEY,
+    tenant     TEXT NOT NULL,
+    user_id    TEXT,
+    made_by    TEXT NOT NULL,
+    expires_at DOUBLE PRECISION NOT NULL
+);
+CREATE INDEX IF NOT EXISTS codes_of ON codes (tenant, user_id);
+CREATE TABLE IF NOT EXISTS joins (
+    join_id    TEXT PRIMARY KEY,
+    tenant     TEXT NOT NULL,
+    token_hash TEXT NOT NULL UNIQUE,
+    name       TEXT NOT NULL,
+    job        TEXT,
+    device     TEXT NOT NULL,
+    number     TEXT NOT NULL,
+    wrong      INTEGER NOT NULL DEFAULT 0,
+    state      TEXT NOT NULL,
+    asked_at   DOUBLE PRECISION NOT NULL
+);
+CREATE INDEX IF NOT EXISTS joins_open ON joins (tenant, state);
 CREATE TABLE IF NOT EXISTS users (
     tenant       TEXT NOT NULL,
     user_id      TEXT NOT NULL,

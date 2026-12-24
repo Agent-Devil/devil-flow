@@ -94,16 +94,19 @@ class ApprovalGateStep(StepType):
     params
       amount        number the policy bands are chosen by (e.g. the bill total)
       message       what the approver reads
-      facts         the evidence shown with the request (vendor, bill no., amount, checks)
+      facts         the evidence shown with the request (vendor, bill no., amount)
+      line          the one thing to know before answering ("Third ladder this month"), shown largest
+      checks        [{"name": "The payee is on our list", "ok": "=trigger.payee in config.payees"}]. Whatever is not
+                    exactly true has failed. Then the message has no button for a yes, and a yes needs a reason
       maker         who created the request; they can never approve it (maker-checker), and
                     neither can whoever started the case, even when the name turns out empty. Without this
                     setting, the person who started the case may approve it
       policy        {"bands": [{"up_to": 50000, "approvers": ["owner"], "quorum": 1},
                                {"up_to": null,  "approvers": ["owner", "partner"], "quorum": 2}]}
       timeout_hours how long before the request expires (default 24)
-      escalate_to   people asked once if the first round expires, each within their own limit. As many people as
-                    before must agree, and a yes that was given stands. With too few new people, whoever was
-                    silent is reminded instead
+      escalate_to   people asked once if the first round expires, or at once when too few others may answer, each
+                    within their own limit. As many people as before must agree, and a yes that was given stands.
+                    With too few new people, whoever was silent is reminded instead
       channel       default channel when a person has none (console, whatsapp)
 
     Approver ids are looked up in config.people: {"owner": {"address": "+9198...", "channel": "whatsapp"}}.
@@ -117,6 +120,8 @@ class ApprovalGateStep(StepType):
         "amount": {"type": "number"},
         "message": {"type": "string", "required": True},
         "facts": {"type": "object"},
+        "line": {"type": "string"},
+        "checks": {"type": "list"},
         "maker": {"type": "string"},
         "policy": {"type": "object", "required": True},
         "timeout_hours": {"type": "number"},
@@ -142,6 +147,9 @@ class ApprovalGateStep(StepType):
             last = up if up is not None else last
         if bands[-1].get("up_to") is not None:
             problems.append("the last policy band must have up_to: null (covers any amount)")
+        checks = step.params.get("checks", [])
+        if not isinstance(checks, list) or not all(isinstance(c, dict) and set(c) == {"name", "ok"} and isinstance(c["name"], str) for c in checks):
+            problems.append('checks must be a list like [{"name": "The payee is on our list", "ok": "=..."}]')
         return problems
 
     def run(self, ctx, p):
@@ -160,7 +168,8 @@ class ApprovalGateStep(StepType):
         not_by = [who for who in (p["maker"], ctx.env["case"]["started_by"]) if who] if "maker" in p else []
         ctx.open_approval(approvers=approvers, quorum=int(band.get("quorum", 1)),
                           timeout_s=float(p.get("timeout_hours") or 24) * 3600, message=p["message"],
-                          facts={**(p.get("facts") or {}), "amount": amount}, maker=p.get("maker"), not_by=not_by,
+                          facts={**(p.get("facts") or {}), "amount": amount}, line=p.get("line"),
+                          failed=[c["name"] for c in p.get("checks") or [] if c["ok"] is not True], maker=p.get("maker"), not_by=not_by,
                           escalate_to=escalate, channel=p.get("channel") or "console", own_limits=own_limits(p["policy"]["bands"]))
         raise Suspend("waiting for approval", band=band)
 

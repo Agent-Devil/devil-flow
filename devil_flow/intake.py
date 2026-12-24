@@ -36,6 +36,7 @@ import secrets as random_secrets
 import uuid
 from datetime import date
 
+from .away import Away
 from .errors import AccessDenied
 from .expr import render
 from .sight import person
@@ -278,7 +279,7 @@ def _doors(store, tenant: str) -> list[dict]:
 
 # ---------------------------------------------------------------------- the staff's side (a logged-in person)
 
-def who_decides(flow, asker: str, config: dict | None = None, person_field: str | None = None) -> list[dict] | None:
+def who_decides(flow, asker: str, config: dict | None = None, person_field: str | None = None, engine=None) -> list[dict] | None:
     """The people who will be asked for a yes, or None when that depends on what is filled in or on the way through."""
     gates = [s for s in flow.steps.values() if s.type == "approval.gate"]
     bands = gates[0].params["policy"]["bands"] if len(gates) == 1 else []
@@ -294,7 +295,16 @@ def who_decides(flow, asker: str, config: dict | None = None, person_field: str 
         return None
     if not isinstance(names, list) or not all(isinstance(n, str) and n for n in names):
         return None
-    return [person(n) for n in names if n != asker or "maker" not in gates[0].params] or None
+    not_by = [] if "maker" not in gates[0].params else engine.not_by(engine.tenant, [asker]) if engine else [asker]
+    names = [n for n in names if n not in not_by]
+    if engine is None:
+        return [person(n) for n in names] or None
+    away, out, asked = Away(engine), [], set(names)
+    for n in names:  # an amount can be more than the stand-in may decide, so then only say that this person is away
+        other = None if flow.private or gates[0].params.get("amount") else away.stands_in(n, 0, {}, not_by or [asker], asked)
+        asked.add(other or n)
+        out.append(person(other, for_=n) if other else person(n, away.now()))
+    return out or None
 
 
 def forms(session) -> list[dict]:
@@ -306,7 +316,7 @@ def forms(session) -> list[dict]:
     def card(d):
         flow = engine.flow(d["doc"]["flow"])
         return {"door": d["door"], "title": d["doc"]["title"], "fields": d["doc"]["fields"], "private": flow.private,
-                "decides": who_decides(flow, session.user.user_id, d["doc"]["config"], d["doc"].get("person_field"))}
+                "decides": who_decides(flow, session.user.user_id, d["doc"]["config"], d["doc"].get("person_field"), engine)}
     return [card(d) for d in _doors(engine.store, session.user.tenant) if d["doc"]["kind"] == "people"]
 
 

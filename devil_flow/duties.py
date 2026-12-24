@@ -127,6 +127,15 @@ class Duties:
             self.given(case_id, step_id, to, due)
             self._send_again(case_id, step_id, to)
 
+    def to_stand_in(self, case_id: str, step_id: str, holder: str) -> None:
+        """A new task for someone who is away goes to their stand-in, unless it is about a private request."""
+        from .away import Away
+        away = Away(self.engine).now()
+        other = (away.get(holder) or {}).get("stand_in")
+        if (other and other not in away and self.engine.may_take(other)
+                and not self.store.one("SELECT 1 AS x FROM private_cases WHERE case_id = ?", (case_id,))):
+            self.hand_on(case_id, step_id, holder, other, f"{holder} is away" if away[holder]["ends_at"] else f"{holder} has left")
+
     def _send_again(self, case_id: str, step_id: str, to: str) -> None:
         from .screen import task_message
         body = task_message(self.engine, case_id, step_id)
