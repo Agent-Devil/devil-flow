@@ -122,7 +122,7 @@ def shown(url: str) -> str:
 
 def with_query(url: str, query: dict | None) -> str:
     """`url` with these values added, each written so that it can only be a value. None is left out."""
-    pairs = {k: v for k, v in (query or {}).items() if v is not None}
+    pairs = {k: str(v).lower() if isinstance(v, bool) else v for k, v in (query or {}).items() if v is not None}
     if not pairs:
         return url
     head, mark, tail = url.partition("#")

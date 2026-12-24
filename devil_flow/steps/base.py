@@ -16,6 +16,7 @@ class StepType:
                  depends on the params, override line()
     params       {name: {"type": string|number|bool|object|list|any, "required": bool, "choices": [...]}}
     open_params  True to allow params not listed above
+    usual_empty  params most clients leave empty: the check before going live (ready.py) does not bring them up
     """
 
     name = ""
@@ -24,6 +25,7 @@ class StepType:
     connector: str | None = None
     params: dict[str, dict] = {}
     open_params = False
+    usual_empty: tuple = ()
     description = ""
 
     def run(self, ctx, p: dict) -> dict:

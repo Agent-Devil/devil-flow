@@ -1,7 +1,7 @@
 {
   "flow": "data_sync_files",
   "name": "Data sync to files: keep the shop's orders as a table in S3",
-  "description": "One case per sync window (for example each hour). Reads the shop's orders, all pages of them, and saves them into a table kept as files in an S3 bucket (Delta format), matched on the order id: an order that changed is replaced, not doubled. If the storage is down, the step waits and retries. If the shop answers without an order list, the case stops for a person. When the shop's orders carry a time of last change, name that field in config.lake.newest_by, so that a late retry cannot put old values back.",
+  "description": "One case per sync window (for example each hour). Reads the shop's orders, all pages of them, and saves them into a table kept as files in an S3 bucket (Delta format), matched on the order id: an order that changed is replaced, not doubled. If the storage is down, the step waits and retries. If the shop answers without an order list, the case stops for a person. A shop with other words for things needs only settings, not another flow: config.shop.query_names, query_always, auth_as, list and total (README, 'A real shop'). When the shop's orders carry a time of last change, name that field in config.lake.newest_by, so that a late retry cannot put old values back.",
   "case_key": "=trigger.window",
   "steps": {
     "fetch": {
@@ -14,14 +14,18 @@
       "params": {
         "url": "=config.shop.orders_url",
         "query": {
-          "since": "=trigger.since",
+          "since": "=coalesce(trigger.early, trigger.since)",
           "until": "=trigger.until"
         },
         "pages": {
-          "list": "orders",
+          "list": "=coalesce(config.shop.list, 'orders')",
+          "as_list": "orders",
           "next": "=coalesce(config.shop.next_page, 'link')",
           "as": "=config.shop.next_page_as"
         },
+        "query_names": "=config.shop.query_names",
+        "query_always": "=config.shop.query_always",
+        "auth_as": "=config.shop.auth_as",
         "auth_secret": "shop_token"
       }
     },
@@ -37,7 +41,7 @@
         "window": "=trigger.window",
         "rows": "=fetch.json.orders",
         "count": "=len(fetch.json.orders)",
-        "total": "=sum(pluck(fetch.json.orders, 'total'))"
+        "total": "=sum(pluck(fetch.json.orders, coalesce(config.shop.total, 'total')))"
       }
     },
     "load": {
