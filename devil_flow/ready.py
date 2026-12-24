@@ -79,6 +79,12 @@ def _words(node, config) -> set[str]:
     return {str(v) for v in (found if isinstance(found, list) else [found]) if isinstance(v, (str, int)) and not isinstance(v, bool) and v != ""}
 
 
+def _parts(value) -> list:
+    if isinstance(value, dict):
+        value = list(value.values())
+    return [p for v in value for p in _parts(v)] if isinstance(value, list) else [value]
+
+
 def _may_be(value, config) -> set[str]:
     if isinstance(value, list):
         return set().union(set(), *(_may_be(v, config) for v in value))
@@ -138,9 +144,10 @@ class Check:
     def _settings_of(self, step) -> None:
         kind = self.engine.registry.get(step.type)
         for name, value in step.params.items():
-            alone = isinstance(value, str) and value.startswith("=") and _chain(expr.parse(value[1:]))
-            can_go_without = alone and kind and name in kind.params and not kind.params[name].get("required")
-            self._read(value, f"step {step.id}: {name}", LOOK if can_go_without else MISSING)
+            free = step.type != "approval.gate" and kind and name in kind.params and not kind.params[name].get("required")
+            for part in _parts(value):
+                alone = isinstance(part, str) and part.startswith("=") and _chain(expr.parse(part[1:]))
+                self._read(part, f"step {step.id}: {name}", LOOK if alone and free else MISSING)
 
     def _keys_of(self, step) -> None:
         urls = _may_be(step.params.get("url"), self.config)

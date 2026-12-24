@@ -86,6 +86,7 @@ def test_what_may_be_left_out_is_only_worth_a_look(acme):
     settings = {**FULL, "people": {"ops": PEOPLE["brand_manager"]}, "shop": {"orders_url": "https://shop.example/orders"}, "lake": {"url": "s3://b/f"}}
     found = check(acme, "data_sync_files", settings)
     assert {level for level, _ in found} == {LOOK} and any("config.lake.region" in text for _, text in found)
+    assert any("config.shop.next_page_as" in text for _, text in found)
     for name in ("aws_access_key", "aws_secret_key"):
         acme.secrets.delete("acme", name)
     assert len(missing(acme, settings, "data_sync_files")) == 2
