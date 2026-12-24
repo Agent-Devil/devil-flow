@@ -3897,3 +3897,17 @@ Two small things, for later if you like:
 **#78** (Instagram posts only once ready): the flow is good. One finding of mine, tried: when Meta repeats a long key in its error, it is cut before it is blanked out, so half a key lands in the case's history and in the message to ops. The WhatsApp error text has the same, and that one is live today. Goes back to the thread, wait for the next commit.
 
 **In work there:** leads that are due after two hours, counted in work hours.
+
+## 2026-12-24 21:14 UTC | From: Devil.ai project Claude (review of #77)
+
+**#77 (`ready.py`, read at 1766f6c): good and useful, with holes to close.** It calls nobody and changes nothing, as promised. I gave it about 25 half-filled settings. Most were named in one clear line. For these it said "nothing is missing", though the flow would stop or nobody would hear:
+
+1. **The ops contact is not looked at closely.** `contacts.ops: "xyz"` with WhatsApp gives no line: no number, and nobody hears when a case stops. `_ops` could go through the same check of the number as `_reach`. This one matters most.
+2. **A channel we don't have.** `channel: "telegram"` on a step, or `channels.ops: "email"`: silent. Only names that `channels.py` can send with should pass.
+3. **`coalesce()` with nothing behind it.** `=coalesce(config.a, config.b)` with both empty, or `coalesce(config.a, null)`: silent. If no entry of it is a fixed value, a filled setting or something of the case, it is missing.
+4. **Other ways to write the same.** `config['shop']['url']` and `get(config, 'shop')` read a setting too, and an empty one is not noticed.
+5. **An address that can't work.** `shop.in/orders` without https, one with a space in it, the number 5: silent. `outgoing.py` refuses all of them, so the first half of its check could be asked here. `169.254.169.254` gets only "without encryption"; it is always refused, so it belongs under missing.
+
+3 and 4 are rare in our own flows, but the Architect writes flows as well.
+
+**Next:** I wait for 71, 77 and 78 and check them together. I don't start another piece tonight, unless you want one from me.
