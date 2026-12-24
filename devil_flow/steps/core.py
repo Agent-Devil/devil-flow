@@ -3,13 +3,14 @@ from __future__ import annotations
 
 import math
 import json
+import socket
 import urllib.error
-import urllib.request
 
-from .. import expr
+from .. import expr, outgoing
 from ..contacts import contact, not_a_person
 from ..errors import DataError, PermanentError, Suspend, TransientError
 from ..limits import own_limits
+from ..outgoing import with_query
 from .base import NOT_DONE, StepType
 
 
@@ -229,6 +230,7 @@ class ApprovalGateStep(StepType):
 class _Http(StepType):
     params = {
         "url": {"type": "string", "required": True},
+        "query": {"type": "object"},
         "headers": {"type": "object"},
         "json": {"type": "any"},
         "auth_secret": {"type": "string"},
@@ -248,21 +250,31 @@ class _Http(StepType):
             headers["Content-Type"] = "application/json"
         if idem_key:
             headers["Idempotency-Key"] = idem_key
-        req = urllib.request.Request(p["url"], data=data, headers=headers, method=self.method)
+        url = with_query(p["url"], p.get("query"))
         try:
-            with urllib.request.urlopen(req, timeout=float(p.get("timeout_s") or 30)) as resp:
-                body = resp.read().decode("utf-8", "replace")
-                status = resp.status
+            status, raw = outgoing.call(self.method, url, headers, data, float(p.get("timeout_s") or 30))
+        except outgoing.NotAllowed as e:
+            raise PermanentError(f"the web address can't be used: {e}", not_applied=True)
+        except outgoing.TooBig as e:
+            if self.side_effect == "read":
+                raise DataError(f"{e}. Ask for less at a time")
+            status, raw = 200, b""  # the write went through; only its answer is of no use
         except urllib.error.HTTPError as e:
-            body = e.read().decode("utf-8", "replace")[:500]
+            body = e.read(500).decode("utf-8", "replace")
+            wait = {k: v for k, v in {"retry_after_s": outgoing.wait_asked(e.headers, ctx.now.timestamp())}.items() if v}
+            if 300 <= e.code < 400:  # only a write gets here. After 302 and 303 the other system may well have done it
+                raise DataError(f"HTTP {e.code}: the address has moved to {str(e.headers.get('Location') or 'somewhere else')[:200]}. "
+                                "Put the right address in the settings", body=body, not_applied=e.code not in (302, 303))
             if e.code in (401, 403):
                 raise PermanentError(f"HTTP {e.code}: not allowed (check the credential)", body=body, not_applied=True)
             if e.code == 429 or e.code >= 500:
-                raise TransientError(f"HTTP {e.code}", body=body, not_applied=e.code == 429)
+                raise TransientError(f"HTTP {e.code}", body=body, not_applied=e.code == 429, **wait)
             # 408 and 409 leave room for an earlier copy of the request having worked; the rest are plain refusals
             raise DataError(f"HTTP {e.code}", body=body, not_applied=e.code not in (408, 409))
         except (urllib.error.URLError, TimeoutError, ConnectionError) as e:
-            raise TransientError(f"could not reach {p['url']}: {e}", not_applied=isinstance(e, ConnectionRefusedError))
+            why = getattr(e, "reason", e)
+            raise TransientError(f"could not reach {p['url']}: {e}", not_applied=isinstance(why, (ConnectionRefusedError, socket.gaierror)))
+        body = raw.decode("utf-8", "replace")
         try:
             parsed = json.loads(body) if body else None
         except ValueError:
@@ -274,7 +286,7 @@ class HttpGetStep(_Http):
     name = "http.get"
     side_effect = "read"
     method = "GET"
-    description = "Read from an HTTP API."
+    description = "Read from an HTTP API. Put values that come from outside in query, not in the url: {email: \"=trigger.from\"}."
 
     def run(self, ctx, p):
         return self._call(ctx, p)
