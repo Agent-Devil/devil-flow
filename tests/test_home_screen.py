@@ -108,13 +108,20 @@ def test_whoever_reads_the_question_elsewhere_sees_the_amount(site):
     assert "9,000" in waiting("ravi")[0]["message"]
 
 
-@pytest.mark.parametrize("door, values", [("spend", {"what": "Forty chairs", "amount": "9000"}),
-                                          ("leave", {"first_day": "2027-01-04", "last_day": "2027-01-05"})])
-def test_a_no_without_a_reason_says_so(site, door, values):
+def test_a_no_without_a_reason_says_so(site):
     _, ask, _, waiting, answer = site
-    ask("asha", door, **values)
+    ask("asha", "spend", what="Forty chairs", amount="9000")
     answer("ravi", waiting("ravi")[0], False)
     assert any("no reason given" in text for text in ask.said)
+
+
+def test_messages_about_leave_say_that_something_waits_and_nothing_more(site):
+    _, ask, _, waiting, answer = site
+    ask("asha", "leave", first_day="2027-01-04", last_day="2027-01-05", reason="My sister's wedding")
+    answer("ravi", waiting("ravi")[0], False, "Too many are away")
+    assert any("private request" in text for text in ask.said)
+    for word in ("wedding", "2027", "Too many"):
+        assert not any(word in text for text in ask.said)
 
 
 def test_a_refused_request_comes_back_with_its_reason(site):

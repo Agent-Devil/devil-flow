@@ -22,6 +22,7 @@ import re
 import urllib.error
 import urllib.request
 
+from .answers import quiet
 from .store import dumps, loads
 
 GRAPH = os.environ.get("DEVIL_FLOW_GRAPH_URL", "https://graph.facebook.com/v21.0")
@@ -133,7 +134,7 @@ def handle_whatsapp_replies(engine, payload: dict) -> list[dict]:
             results.append({"approval_id": aid, "error": "reply came from a different phone number"})
             continue
         try:
-            res = engine.decide(aid, row["approver"], decision, sig, note=f"WhatsApp reply {r.get('message_id')}")
+            res = engine.decide(aid, row["approver"], decision, sig, via=f"WhatsApp reply {r.get('message_id')}")
             results.append({"approval_id": aid, "decision": decision, "result": res})
         except ApprovalError as e:
             results.append({"approval_id": aid, "error": str(e)})
@@ -164,6 +165,8 @@ class Dispatcher:
             if ch == "tally_bridge":
                 continue
             try:
+                if m["case_id"] and self.engine.store.one("SELECT 1 AS x FROM private_cases WHERE case_id = ?", (m["case_id"],)):
+                    m["body"] = quiet(m["body"])
                 if ch == "console":
                     self.printer(self.render_console(m))
                 elif ch == "file":

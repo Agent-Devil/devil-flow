@@ -78,6 +78,7 @@ CLIENT_TABLES = {
     "discovery_questions": "SELECT, INSERT, UPDATE",
     "case_people": "SELECT, INSERT",
     "private_cases": "SELECT, INSERT",
+    "news": "SELECT, INSERT, UPDATE",
     "flow_openings": "SELECT",  # only Users (access.py) changes them, for the owner
     "former_users": "SELECT",
     "users": "SELECT",  # only Users (access.py) changes people, after checking the role
@@ -149,6 +150,19 @@ CREATE TABLE IF NOT EXISTS private_cases (
     case_id TEXT PRIMARY KEY,
     tenant  TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS news (
+    tenant     TEXT NOT NULL,
+    news_id    TEXT PRIMARY KEY,
+    user_id    TEXT NOT NULL,
+    case_id    TEXT NOT NULL,
+    what       TEXT NOT NULL,
+    by_user    TEXT,
+    event_n    INTEGER NOT NULL,
+    created_at DOUBLE PRECISION NOT NULL,
+    seen_at    DOUBLE PRECISION
+);
+CREATE INDEX IF NOT EXISTS news_person ON news (tenant, user_id, created_at);
+CREATE INDEX IF NOT EXISTS news_case ON news (case_id, user_id);
 CREATE TABLE IF NOT EXISTS flow_openings (
     tenant    TEXT NOT NULL,
     flow_id   TEXT NOT NULL,
