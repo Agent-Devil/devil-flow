@@ -38,6 +38,8 @@ from .duties import Duties
 from .errors import AccessDenied
 from .leaving import Leaving
 from .lessons import Lessons
+from .looks import Looks
+from .looks import forget_person as forget_look
 from .lessons import forget_person as forget_lessons
 from .lock import Locks, money_lock
 from .originals import Originals, keep, kept_days, would_erase
@@ -113,6 +115,7 @@ class Users:
             forget_rooms(self.store, tenant, user_id)
             forget_lessons(self.store, tenant, user_id)
             forget_topics(self.store, tenant, user_id)
+            forget_look(self.store, tenant, user_id)
             for state, column in (("not_me", "answerer"), ("withdrawn", "asker")):  # the asker picks someone else, instead of waiting
                 self.store.run(f"UPDATE questions SET state = ?, ended_at = ? WHERE tenant = ? AND {column} = ? AND state = 'open'",
                                (state, self.engine.clock.now(), tenant, user_id))
@@ -498,6 +501,12 @@ class Session:
         """News from outside (stories.py)."""
         self._need("look")
         return Stories(self._all, self.user)
+
+    @property
+    def looks(self) -> Looks:
+        """How the app looks for this person and their company (looks.py)."""
+        self._need("look")
+        return Looks(self._all, self.user)
 
     # signing in
     def me(self) -> dict:

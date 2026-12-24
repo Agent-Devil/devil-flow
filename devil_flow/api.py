@@ -59,6 +59,8 @@ These need a person's token:
   POST /join-code  POST /join-code/stop    {page?}  the code for the wall
   GET  /joining                            who asks to join; POST /joining/{id}/let-in {number, role?, title?} | refuse
   GET  /stories                            ?topic=  news from outside, their topics first; POST /stories/topics {topics} (stories.py)
+  GET  /look                               {company, mine, may_set}; POST /look {look}, the whole of one's own (looks.py)
+  POST /look/company                       {look}  owner only, with name, logo and own_colours; GET /look/logo the PNG
 
 The screen for a client's people (screen.py):
   GET  /app                                the page, no data in it
