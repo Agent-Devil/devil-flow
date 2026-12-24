@@ -31,6 +31,10 @@ FIRST = "brand_manager"
 LOCK_WAITS = 60  # a new phone lock counts after a minute here, not a day: nobody wants to wait that long to try it
 
 
+CALLED = {"kavya": ("Kavya", None), "brand_manager": ("Nisha", "Brand manager"), "marketing_head": ("Vikram", "Marketing head"),
+          "asha": ("Asha", "Designer"), "ravi": ("Ravi", "Sales lead"), "ops": ("Meena", "Operations")}
+
+
 class DemoSession(Session):
     """Whoever is in the made-up company. Even its owner sets no passwords: somebody could type a real one."""
 
@@ -76,10 +80,12 @@ class DemoLogin:
         return found
 
     def login(self, token: str | None) -> Session | None:
-        from .demo import PEOPLE, TENANT
+        from .demo import TENANT
         who = self._who(token)
         if who is not None:
-            return DemoSession(self._start().engine, User(TENANT, who, PEOPLE[who]))
+            engine = self._start().engine
+            role = next((p["role"] for p in Users(engine).list(TENANT) if p["user_id"] == who), None)  # the owner may have changed or removed them
+            return DemoSession(engine, User(TENANT, who, role)) if role else None
         running = self._demo
         found = running and Users(running.engine).login(token)  # a phone that came in with a code
         return DemoSession(running.engine, found.user, found._device) if found else None
@@ -90,7 +96,7 @@ class DemoLogin:
         return running.engine if running and SignIn(running.engine).knows(body.get("code"), body.get("token")) else None
 
     def _start(self):
-        from .demo import Demo
+        from .demo import TENANT, Demo
         from .practice import PracticeServer
         with self._lock:
             if self._demo is None:
@@ -99,6 +105,8 @@ class DemoLogin:
                 try:
                     demo.play()
                     demo.open_flows()
+                    for who, (name, title) in CALLED.items():
+                        SignIn(demo.engine).call(TENANT, who, name, title)
                 except BaseException:
                     demo.close()
                     world.stop()
