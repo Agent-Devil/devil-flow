@@ -91,6 +91,9 @@ CLIENT_TABLES = {
     "people_log": "SELECT",
     "sheets": "SELECT",
     "vouched": "SELECT",
+    "locks": "SELECT",  # only Locks (lock.py) changes these three
+    "lock_asks": "SELECT",
+    "money_lock": "SELECT",
     # signing in happens before we know the client, so only SignIn (signin.py) touches these three
     "devices": "SELECT",
     "codes": "SELECT",
@@ -377,6 +380,31 @@ CREATE TABLE IF NOT EXISTS vouched (
     by_user TEXT NOT NULL,
     at      DOUBLE PRECISION NOT NULL,
     PRIMARY KEY (tenant, user_id)
+);
+CREATE TABLE IF NOT EXISTS locks (
+    lock_id     TEXT PRIMARY KEY,
+    tenant      TEXT NOT NULL,
+    user_id     TEXT NOT NULL,
+    key_id      TEXT NOT NULL UNIQUE,
+    public_key  TEXT NOT NULL,
+    name        TEXT NOT NULL,
+    used        BIGINT NOT NULL DEFAULT 0,
+    created_at  DOUBLE PRECISION NOT NULL,
+    counts_from DOUBLE PRECISION NOT NULL
+);
+CREATE INDEX IF NOT EXISTS locks_of ON locks (tenant, user_id);
+CREATE TABLE IF NOT EXISTS lock_asks (
+    challenge  TEXT PRIMARY KEY,
+    tenant     TEXT NOT NULL,
+    user_id    TEXT NOT NULL,
+    purpose    TEXT NOT NULL,
+    expires_at DOUBLE PRECISION NOT NULL
+);
+CREATE TABLE IF NOT EXISTS money_lock (
+    tenant      TEXT NOT NULL PRIMARY KEY,
+    from_amount DOUBLE PRECISION,
+    set_by      TEXT NOT NULL,
+    set_at      DOUBLE PRECISION NOT NULL
 );
 CREATE TABLE IF NOT EXISTS devices (
     device_id  TEXT PRIMARY KEY,

@@ -34,7 +34,7 @@ SUMMARY = {
     "effect_abandoned": lambda d: f"Did not happen: {d.get('effect')}",
     "approval_requested": lambda d: f"Approval asked of {', '.join(d.get('approvers', []))} (needs {d.get('quorum')})"
                           + (f". Failed checks: {'; '.join(d['failed'])}" if d.get("failed") else ""),
-    "approval_given": lambda d: f"{d.get('decision', '').title()}" + (f" for {d['for']}" if d.get("for") else "") + (f" {d['via']}" if str(d.get("via") or "").startswith("on ") else "") + (f": {d.get('note')}" if d.get("note") else ""),
+    "approval_given": lambda d: f"{d.get('decision', '').title()}" + (f" for {d['for']}" if d.get("for") else "") + (f" {d['via']}" if str(d.get("via") or "").startswith("on ") else "") + (f' with the lock of "{d["lock"]}"' if d.get("lock") else "") + (f": {d.get('note')}" if d.get("note") else ""),
     "approval_timed_out": lambda d: f"Approval round {d.get('round')} expired",
     "new_date": lambda d: f"Will be done by {d.get('day')}" + (f": {d.get('note')}" if d.get("note") else ""),
     "cannot_do": lambda d: f"Can't do it: {d.get('note')}",

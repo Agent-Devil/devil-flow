@@ -160,10 +160,10 @@ class SignIn:
                                                                 by, now, now, now + (SHARED_LASTS if shared else DEVICE_LASTS)))
         self.log(tenant, by, "signed_in", user_id, name)
         if by != user_id:
-            self._tell(tenant, user_id, f"A new phone or computer was signed in as you: {name}, let in by {self.name(tenant, by) or by}. "
+            self.tell(tenant, user_id, f"A new phone or computer was signed in as you: {name}, let in by {self.name(tenant, by) or by}. "
                                         "If that wasn't you, open the app and sign it out.")
 
-    def _tell(self, tenant: str, user_id: str, text: str) -> None:
+    def tell(self, tenant: str, user_id: str, text: str) -> None:
         """A message to someone about themselves, if a flow or form of this client knows how to reach them.
         Not from a flow that all clients share: its "ravi" may be someone else's."""
         rows = self.store.all("SELECT doc FROM doors WHERE tenant = ?", (tenant,)) + self.store.all(
@@ -194,11 +194,12 @@ class SignIn:
         return [{**r, "shared": bool(r["shared"])} for r in rows]
 
     def sign_out(self, tenant: str, user_id: str, device_id: str | None = None) -> int:
-        """One device, or with None all of them, together with a code or an access key that could bring one back."""
+        """One device, or with None all of them, together with their phone's locks and a code or an access key that could bring one back."""
         if device_id is not None:
             return self.store.run("DELETE FROM devices WHERE tenant = ? AND user_id = ? AND device_id = ?", (tenant, user_id, device_id))
         with self.store.tx():
             self.stop_codes(tenant, user_id)
+            self.store.run("DELETE FROM locks WHERE tenant = ? AND user_id = ?", (tenant, user_id))
             self.store.run("UPDATE users SET expires_at = 0 WHERE tenant = ? AND user_id = ?", (tenant, user_id))
             return self.store.run("DELETE FROM devices WHERE tenant = ? AND user_id = ?", (tenant, user_id))
 

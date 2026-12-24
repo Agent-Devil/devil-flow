@@ -35,6 +35,7 @@ from .contacts import ops
 from .errors import (AccessDenied, ApprovalError, DataError, FlowInvalid, PermanentError, StepError, Suspend,
                      TenantBreach, TransientError)
 from .flow import Flow, canonical, parse_flow, validate
+from .lock import needs_lock
 from .limits import may_decide
 from .security import SecretStore, mask, scrub, sign, verify
 from .steps.base import NOT_DONE
@@ -849,7 +850,7 @@ class Engine:
                        facts: dict, maker: str | None = None, not_by: list[str] | None = None, escalate_to: list[dict] | None = None,
                        channel: str = "console", round_: int = 1, own_limits: dict | None = None,
                        agreed: list[str] | None = None, prefix: str = "", seats: list[str] | None = None,
-                       line: str | None = None, failed: list[str] | None = None) -> None:
+                       line: str | None = None, failed: list[str] | None = None, lock: bool = False) -> None:
         """Ask people for a yes. `quorum` is how many of them are still needed, `agreed` who said yes before, and
         `seats` for whom they said it: a stand-in's yes and that of the person they stood in for are one."""
         from .away import Away
@@ -867,7 +868,7 @@ class Engine:
         deadline = self.clock.now() + timeout_s
         request = {"quorum": quorum, "timeout_s": timeout_s, "message": message, "facts": facts, "maker": maker, "not_by": own,
                    "escalate_to": escalate_to or [], "channel": channel, "own_limits": own_limits or {},
-                   "agreed": agreed or [], "seats": seats or [], "line": line, "failed": failed or []}
+                   "agreed": agreed or [], "seats": seats or [], "line": line, "failed": failed or [], "lock": lock}
         with self.store.tx():
             private = self.store.one("SELECT 1 AS x FROM private_cases WHERE case_id = ?", (ctx.case_id,)) is not None
             if not private:
@@ -911,8 +912,10 @@ class Engine:
         body = {"kind": "approval_request", "approval_id": aid, "text": text, **({"facts": request["facts"]} if to == "console" else {}),
                 "approve": {"decision": "approve", "sig": sign(aid, "approve")},
                 "reject": {"decision": "reject", "sig": sign(aid, "reject")}}
-        if request.get("failed"):  # not a thing to say yes to from a lock screen
-            body = {k: v for k, v in body.items() if k not in ("approve", "reject")} | {"text": text + " A check failed. Open the app to read it."}
+        locked = needs_lock(self.store, self.case(case_id)["tenant"], request)
+        if request.get("failed") or locked:  # not a thing to say yes to from a message
+            body = {k: v for k, v in body.items() if k not in ("approve", "reject")} | {
+                "text": text + (" A check failed. Open the app to read it." if request.get("failed") else " Open the app to answer.")}
         self.enqueue_message(case_id, to, a.get("address", a["id"]), body)
 
     def _remind_approver(self, approval_id: str) -> None:
@@ -938,9 +941,10 @@ class Engine:
         return rows
 
     def decide(self, approval_id: str, approver: str, decision: str, signature: str, note: str | None = None, via: str | None = None,
-               seen: list | None = None) -> dict:
-        """Record a signed decision. `note` is what the person wrote, `via` is how the answer reached us, `seen` the ids
-        of the originals the page showed (originals.py). Returns the gate's result once the gate is settled, else {'pending': True}."""
+               lock: str | None = None, seen: list | None = None) -> dict:
+        """Record a signed decision. `note` is what the person wrote, `via` is how the answer reached us, `lock` names the
+        phone's lock that was checked for this yes (lock.py), `seen` the ids of the originals the page showed (originals.py).
+        Returns the gate's result once the gate is settled, else {'pending': True}."""
         from .originals import there
         if decision not in ("approve", "reject"):
             raise ApprovalError("decision must be approve or reject")
@@ -967,6 +971,8 @@ class Engine:
                 raise ApprovalError("this approval has expired")
             if decision == "approve" and req.get("failed") and not (isinstance(note, str) and note.strip()):
                 raise ApprovalError(f"a check failed ({'; '.join(req['failed'])}), so a yes needs a reason")
+            if decision == "approve" and not lock and needs_lock(self.store, row["tenant"], req):
+                raise ApprovalError("a yes to this needs your phone's lock. Open the app to give it")
             self.store.one(self.store.lock_case_sql(), (row["case_id"],))  # from here nobody adds or takes away an original
             shown = there(self.store, row["case_id"])
             if decision == "approve" and seen is not None and (not isinstance(seen, list) or sorted(map(str, seen)) != sorted(shown)):
@@ -975,7 +981,8 @@ class Engine:
                            ("approved" if decision == "approve" else "rejected", decision, self.clock.now(), note, approval_id))
             event = self._append(row["case_id"], "approval_given", row["step_id"],
                                  {"approval_id": approval_id, "decision": decision, "note": note, "round": row["round"],
-                                  **({"via": via} if via else {}), **({"originals": shown} if shown else {}), **({"for": req["for"]} if req.get("for") else {})}, actor=approver)
+                                  **({"via": via} if via else {}), **({"lock": lock} if lock else {}), **({"originals": shown} if shown else {}),
+                                  **({"for": req["for"]} if req.get("for") else {})}, actor=approver)
             approved = self._agreed(row["case_id"], row["step_id"], row, req)
             needed = req["quorum"] + len(req.get("agreed") or [])
             result = None
@@ -1075,7 +1082,7 @@ class Engine:
         with self.store.tx():
             self._open_approval(ctx, people, missing, req["timeout_s"], req["message"], req["facts"], maker=req.get("maker"),
                                 not_by=req.get("not_by"), channel=req.get("channel", "console"), round_=2, own_limits=req.get("own_limits"),
-                                agreed=agreed, seats=seats, line=req.get("line"), failed=req.get("failed"),
+                                agreed=agreed, seats=seats, line=req.get("line"), failed=req.get("failed"), lock=bool(req.get("lock")),
                                 prefix="[Escalated] " if enough else "[Reminder] ")
             if enough:
                 self._tell(case_id, "passed_on")
@@ -1182,7 +1189,7 @@ class Engine:
                     break
                 for a in pending:
                     sandbox.decide(a["approval_id"], a["approver"], "approve", sign(a["approval_id"], "approve"),
-                                   note="simulated approval (dry run)")
+                                   note="simulated approval (dry run)", lock="simulated")
             st = sandbox.state(case_id)
             results.append({"trigger": trig, "case_id": case_id, "status": sandbox.case(case_id)["status"],
                             "steps": {s: t["status"] for s, t in ((t["step_id"], t) for t in sandbox.tasks(case_id))},

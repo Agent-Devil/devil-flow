@@ -126,6 +126,7 @@ maps how the company works and ranks its problems by cost. It is tested with a s
 | [devil_flow/away.py](devil_flow/away.py) | Who is away until when, who stands in, and what waits instead |
 | [devil_flow/day_sheet.py](devil_flow/day_sheet.py) | The Day Sheet: at most seven lines that need the owner or a lead today |
 | [devil_flow/signin.py](devil_flow/signin.py) | Codes, one token per device, joining face to face, names and job titles |
+| [devil_flow/lock.py](devil_flow/lock.py) | A yes for money needs the fingerprint, face or PIN of the phone, checked at that moment |
 | [devil_flow/leaving.py](devil_flow/leaving.py) | Who takes over the work of someone who left, and what nobody took over |
 | [devil_flow/qr.py](devil_flow/qr.py) | QR codes for sign-in links, without an outside service |
 | [devil_flow/duties.py](devil_flow/duties.py) | Due dates, reminders, "I can't", and handing a task or all of one's work to a colleague |

@@ -36,6 +36,7 @@ from .day_sheet import DaySheet
 from .duties import Duties
 from .errors import AccessDenied
 from .leaving import Leaving
+from .lock import Locks, money_lock
 from .originals import Originals, keep, kept_days, would_erase
 from .questions import Questions
 from .security import client_file, sign
@@ -344,13 +345,58 @@ class Session:
         if not self._engine.may_take(user_id):
             raise ValueError(f"'{user_id}' can't take a task here")
 
-    def decide(self, approval_id: str, decision: str, note: str | None = None, seen: list | None = None) -> dict:
+    # ------------------------------------------------------------------ the phone's lock (lock.py)
+
+    def _my_locks(self) -> Locks:
         self._need("approve")
-        mine = [a for a in self._engine.approvals() if a["approval_id"] == approval_id and a["approver"] == self.user.user_id]
-        if not mine:
+        return Locks(self._all, self._signin)
+
+    def locks(self) -> dict:
+        return {"locks": self._my_locks().list(self.user.tenant, self.user.user_id), "from_amount": money_lock(self._engine.store, self.user.tenant)}
+
+    def lock_news(self) -> list[dict]:
+        return Locks(self._all, self._signin).news(self.user.tenant, self.user.user_id)
+
+    def lock_to_add(self) -> dict:
+        locks = self._my_locks()
+        if self._device and self._device["shared"]:
+            raise AccessDenied("others use this phone too, so its lock can't say yes for you")
+        return locks.to_add(self.user.tenant, self.user.user_id)
+
+    def add_lock(self, made: dict, proof=None) -> dict:
+        locks = self._my_locks()
+        if self._device and self._device["shared"]:
+            raise AccessDenied("others use this phone too, so its lock can't say yes for you")
+        return locks.add(self.user.tenant, self.user.user_id, made, (self._device or {}).get("name") or "a phone or computer", proof)
+
+    def remove_lock(self, lock_id: str) -> bool:
+        return self._my_locks().remove(self.user.tenant, self.user.user_id, lock_id)
+
+    def lock_question(self, approval_id: str | None = None, for_: str | None = None) -> dict:
+        """For one approval, or for 'older' (to vouch for a new lock) or 'money' (the company's rule)."""
+        locks = self._my_locks()
+        if approval_id is not None:
+            self._asked_me(approval_id)
+        elif for_ not in ("older", "money"):
+            raise ValueError("say what it is for")
+        return locks.to_prove(self.user.tenant, self.user.user_id, f"yes:{approval_id}" if approval_id is not None else for_)
+
+    def set_money_lock(self, from_amount, answer) -> None:
+        if self.user.role != "owner":
+            raise AccessDenied("only the owner can change this")
+        self._my_locks().set_money_lock(self.user.tenant, self.user.user_id, from_amount, answer)
+
+    def _asked_me(self, approval_id: str) -> None:
+        if not any(a["approval_id"] == approval_id and a["approver"] == self.user.user_id for a in self._engine.approvals()):
             raise AccessDenied("this approval was not sent to you")
+
+    def decide(self, approval_id: str, decision: str, note: str | None = None, lock=None, seen: list | None = None) -> dict:
+        """`lock` is the phone's answer to lock_question(approval_id), where a yes needs it. `seen`: the originals on the page."""
+        self._need("approve")
+        self._asked_me(approval_id)
+        name = self._my_locks().prove(self.user.tenant, self.user.user_id, f"yes:{approval_id}", lock) if lock is not None else None
         # logging in proves who this is, so the session signs for them instead of a message link
-        return self._engine.decide(approval_id, self.user.user_id, decision, sign(approval_id, decision), note, via=self._with(), seen=seen)
+        return self._engine.decide(approval_id, self.user.user_id, decision, sign(approval_id, decision), note, via=self._with(), lock=name, seen=seen)
 
     def _with(self) -> str | None:
         """What this person is signed in with, for the record of a yes. They named it themselves, hence the quotes."""

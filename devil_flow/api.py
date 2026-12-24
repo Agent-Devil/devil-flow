@@ -29,6 +29,11 @@ These need a person's token:
   POST /people/{id}/known                  the owner knows this person, whom a manager let in
   POST /people/{id}/remove                 {to?}  out at once; `to` takes over. Later: /people/{id}/take-over {to}
   GET  /people/log, /people/left-behind    what happened to people; what still waits for someone who left
+  GET  /locks                              this person's phone locks, and from which amount a yes needs one (lock.py)
+  POST /locks/new, then POST /locks        what the phone needs to make one; {id, key, client, auth, proof?}
+  POST /locks/question                     {approval_id} | {for: "older"|"money"} -> what the phone signs; its answer
+                                           {id, client, auth, signature} goes in as `lock` with the decision
+  POST /locks/money, /locks/{id}/remove    {from_amount, lock}  the owner's rule for the company
   GET  /day-sheet  POST /day-sheet/opened  what needs the owner or a lead today (day_sheet.py)
   GET|POST /cases/{id}/originals           {words?, content?}  the message, photo, recording or PDF it came from (originals.py)
   GET  /originals/{id}                     the file; POST /originals/{id}/erase, POST /cases/{id}/erase (owner: all of them)
@@ -129,6 +134,11 @@ def _words(body: dict, name: str) -> str | None:
     return (v or "").strip() or None
 
 
+def _no_number(name: str):
+    """NaN and Infinity are not JSON, and no limit holds against them."""
+    raise ValueError(f"{name} is not a number")
+
+
 def _code(made: dict, page) -> dict:
     """A new code, with a QR code of the page's own address when it sends one. The code goes after the #, which
     browsers don't send, so it is in no server's log."""
@@ -187,7 +197,7 @@ def _person_route(s: Session, method: str, path: str, q: dict, body: dict) -> tu
     if m and method == "POST":
         return 200, connect_screen.act(s, m.group(1), body)
     if route == ("GET", "/me"):
-        return 200, {**s.me(), "new_devices": s.new_devices()}
+        return 200, {**s.me(), "new_devices": s.new_devices(), "new_locks": s.lock_news()}
     if route == ("POST", "/sign-in/codes"):
         return 201, _code(s.sign_in_code(body.get("user_id")), body.get("page"))
     if route == ("GET", "/devices"):
@@ -206,6 +216,20 @@ def _person_route(s: Session, method: str, path: str, q: dict, body: dict) -> tu
             return 200, s.let_in(m[1], body.get("number"), body.get("role", "member"), body.get("title"))
         s.refuse_join(m[1])
         return 200, {"ok": True}
+    if route == ("GET", "/locks"):
+        return 200, s.locks()
+    if route == ("POST", "/locks/new"):
+        return 200, s.lock_to_add()
+    if route == ("POST", "/locks"):
+        return 201, s.add_lock(body, body.get("proof"))
+    if route == ("POST", "/locks/question"):
+        return 200, s.lock_question(body.get("approval_id"), body.get("for"))
+    if route == ("POST", "/locks/money"):
+        s.set_money_lock(body.get("from_amount"), body.get("lock"))
+        return 200, {"ok": True}
+    m = re.fullmatch(r"/locks/(lock_[0-9a-f]+)/remove", path)
+    if m and method == "POST":
+        return 200, {"removed": s.remove_lock(m[1])}
     if route == ("GET", "/colleagues"):
         return 200, {"colleagues": s.colleagues()}
     if route == ("GET", "/cases"):
@@ -317,7 +341,7 @@ def _person_route(s: Session, method: str, path: str, q: dict, body: dict) -> tu
         return 200, {"ok": True}
     m = re.fullmatch(r"/approvals/(apr_[0-9a-f]+)/decide", path)
     if m and method == "POST":
-        return 200, s.decide(m.group(1), body["decision"], body.get("note"), seen=body.get("seen"))
+        return 200, s.decide(m.group(1), body["decision"], body.get("note"), body.get("lock"), body.get("seen"))
     m = re.fullmatch(r"/cases/(case_[0-9a-f]+)(?:/(card|journal|audit|cancel)|/steps/([a-z][a-z0-9_]*)/(resolve|finish|new-date|cannot|hand-on))?", path)
     if m:
         cid, what, step, act = m.groups()
@@ -388,7 +412,7 @@ class Api:
                 return self.rfile.read(n) if n else b""
 
             def _json(self, raw: bytes):
-                return json.loads(raw or b"{}")
+                return json.loads(raw or b"{}", parse_constant=_no_number)
 
             def _admin(self) -> bool:
                 if api.insecure:

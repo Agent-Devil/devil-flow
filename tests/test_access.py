@@ -286,7 +286,7 @@ def test_api_roles_and_secrets(users, engine, http):
     assert res == {"names": ["crm"]}
     assert engine.secrets.get(A, "crm") == "tok-123456" and engine.secrets.get(B, "crm") is None
     assert http(owner, "POST", "/flows", TASK)[0] == 403
-    assert http(viewer, "GET", "/me")[1] == {"tenant": A, "user_id": "vik", "role": "viewer", "name": None, "title": None, "new_devices": []}
+    assert http(viewer, "GET", "/me")[1] == {"tenant": A, "user_id": "vik", "role": "viewer", "name": None, "title": None, "new_devices": [], "new_locks": []}
     assert http(owner, "POST", "/people/vik/remove")[1] == {"removed": True}
     assert http(viewer, "GET", "/cases")[0] == 401
     assert http("caf\u00e9", "GET", "/cases")[0] == 401
