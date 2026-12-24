@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import datetime as dt
 
+from .contacts import contact, ops
 from .errors import AccessDenied
 from .savings import IST
 
@@ -141,15 +142,14 @@ class Duties:
         self._message(case_id, to, body or {"kind": "human_task", "case_id": case_id, "step": step_id, "text": "A task was handed to you."})
 
     def _message(self, case_id: str, who: str, body: dict) -> None:
-        to = ((self.engine.case(case_id)["config"] or {}).get("people") or {}).get(who) or {}
+        to = contact(self.engine.case(case_id)["config"], who) or {}
         self.engine.enqueue_message(case_id, to.get("channel", "console"), to.get("address", who), body)
 
     def _tell_ops_if_nobody_asked(self, case_id: str, text: str) -> None:
         from .answers import askers
-        cfg = self.engine.case(case_id)["config"] or {}
-        ops = (cfg.get("contacts") or {}).get("ops")
-        if ops and not askers(self.store, case_id):
-            self.engine.enqueue_message(case_id, (cfg.get("channels") or {}).get("ops", "console"), ops, {"kind": "alert", "case_id": case_id, "text": text})
+        to = ops(self.engine.case(case_id)["config"])
+        if to and not askers(self.store, case_id):
+            self.engine.enqueue_message(case_id, *to, {"kind": "alert", "case_id": case_id, "text": text})
 
     # ------------------------------------------------------------------ the clock
 
@@ -159,7 +159,12 @@ class Duties:
         rows = self.store.all("SELECT tenant, case_id, step_id, holder, next FROM duties WHERE next IS NOT NULL AND chase_at <= ? "
                               "ORDER BY chase_at LIMIT 500", (self.engine.clock.now(),))
         for r in rows:
-            Duties(self.engine.for_tenant(r["tenant"]))._chase(r)
+            one = Duties(self.engine.for_tenant(r["tenant"]))
+            try:
+                one._chase(r)
+            except Exception as e:  # noqa: BLE001 - whatever is wrong with this case, the others must still be chased
+                print(f"chasing in {r['case_id']}, step {r['step_id']}: {type(e).__name__}: {e}", flush=True)
+                one._next((r["case_id"], r["step_id"], r["holder"]), r["next"], self.engine.clock.now() + GRACE)
         return len(rows)
 
     def _chase(self, r: dict) -> None:

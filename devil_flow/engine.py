@@ -31,6 +31,7 @@ from dataclasses import dataclass, field
 from typing import Any, Callable
 
 from . import expr
+from .contacts import ops
 from .errors import (AccessDenied, ApprovalError, DataError, FlowInvalid, PermanentError, StepError, Suspend,
                      TenantBreach, TransientError)
 from .flow import Flow, canonical, parse_flow, validate
@@ -822,9 +823,9 @@ class Engine:
 
     def _alert(self, case_id: str, step_id: str, status: str, data: dict) -> None:
         cfg = loads(self.store.one("SELECT config FROM cases WHERE case_id = ?", (case_id,))["config"]) or {}
-        ops = (cfg.get("contacts") or {}).get("ops")
-        if ops:
-            self.enqueue_message(case_id, (cfg.get("channels") or {}).get("ops", "console"), ops,
+        to = ops(cfg)
+        if to:
+            self.enqueue_message(case_id, *to,
                                  {"kind": "alert", "status": status, "case_id": case_id, "step": step_id,
                                   "text": f"Case {case_id}: step '{step_id}' {status.replace('_', ' ')}: {data.get('error', '')}"})
 
@@ -991,7 +992,12 @@ class Engine:
         for r in overdue:
             groups.setdefault((r["tenant"], r["case_id"], r["step_id"], r["round"]), []).append(r)
         for (tenant, case_id, step_id, round_), rows in groups.items():
-            happened.append(self.for_tenant(tenant)._approval_overdue(case_id, step_id, round_, rows))
+            one = self.for_tenant(tenant)
+            try:
+                with one.store.tx():
+                    happened.append(one._approval_overdue(case_id, step_id, round_, rows))
+            except Exception as e:  # noqa: BLE001 - whatever is wrong with this case, the others must still be handled
+                print(f"overdue approval in {case_id}, step {step_id}: {type(e).__name__}: {e}", flush=True)
         return happened
 
     def _approval_overdue(self, case_id: str, step_id: str, round_: int, rows: list[dict]) -> dict:

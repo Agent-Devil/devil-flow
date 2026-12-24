@@ -1,12 +1,12 @@
 """A question about a piece of work, from one person to another, that does not get lost.
 
 "Is it for three chairs or four?" stays with the person who owes the answer until they answer it, or tap "answered
-elsewhere", or whoever asked takes it back. Only the two of them see that an answer is late. Whoever sees the whole case can
-read the question there, without that.
+elsewhere" or "not me", or whoever asked takes it back. Someone who can't answer now can say which day they will. Only the two of them see that an answer is late. Whoever sees
+the whole case can read the question there, without that.
 
 Both must already see the case, and the request in it: a question never shows anyone something new. Nothing of the
-words leaves the app: the message says only that a question waits, and comes at most once a day. The words are not in the journal either, which can't
-forget; it notes who asked whom and when. So a question can be erased.
+words leaves the app: the message says only that a question waits, and comes at most once a day. The words are not in
+the journal either, which can't forget; it notes who asked whom and when. So a question can be erased.
 
     after a day     `late`: the asker sees that there is no answer yet
     after a week    `old`: the app asks the asker, "Do you still need this?" Asking again starts it afresh
@@ -14,6 +14,8 @@ forget; it notes who asked whom and when. So a question can be erased.
 """
 from __future__ import annotations
 
+from .contacts import contact
+from .duties import end_of_day
 from .errors import AccessDenied
 from .sight import Sight, person
 
@@ -82,6 +84,25 @@ class Questions:
             self._end(q, "elsewhere" if elsewhere else "answered", words)
             self._note(q["case_id"], "question_answered", question_id, q["asker"], None if elsewhere else "Your question has an answer. Open the app to read it.")
 
+    def later(self, question_id: str, day: str) -> None:
+        """They will answer on that day, at most a week from now. Until its end it is not late, and it is not asked for again."""
+        until, now = end_of_day(day), self.engine.clock.now()
+        if not now < until <= now + OLD + DAY:
+            raise ValueError("choose a day from today, at most a week from now")
+        with self.store.tx():
+            q = self._mine(question_id, "answerer")
+            if until > q["asked_at"] + CLOSES:
+                raise ValueError("this question closes before that day; answer it, or tap 'not me'")
+            self.store.run("UPDATE questions SET later = ? WHERE question_id = ?", (until, question_id))
+            self._note(q["case_id"], "question_later", question_id, q["asker"], None)
+
+    def not_me(self, question_id: str) -> None:
+        """Someone else has to answer this. It goes back to the asker, who picks another person."""
+        with self.store.tx():
+            q = self._mine(question_id, "answerer")
+            self._end(q, "not_me")
+            self._note(q["case_id"], "question_answered", question_id, q["asker"], "Your question came back. Open the app to ask someone else.")
+
     def withdraw(self, question_id: str) -> None:
         with self.store.tx():
             self._end(self._mine(question_id, "asker"), "withdrawn")
@@ -90,7 +111,7 @@ class Questions:
         """The asker still needs it: the time starts afresh."""
         with self.store.tx():
             q = self._mine(question_id, "asker")
-            self.store.run("UPDATE questions SET asked_at = ? WHERE question_id = ?", (self.engine.clock.now(), question_id))
+            self.store.run("UPDATE questions SET asked_at = ?, later = NULL WHERE question_id = ?", (self.engine.clock.now(), question_id))
             self._note(q["case_id"], "question_asked", question_id, q["answerer"], "A question is still waiting for you. Open the app to read it.")
 
     def _note(self, case_id: str, kind: str, qid: str, to: str, text: str | None) -> None:
@@ -99,9 +120,9 @@ class Questions:
                 "SELECT 1 AS x FROM questions WHERE tenant = ? AND answerer = ? AND question_id <> ? AND asked_at > ?",
                 (self.user.tenant, to, qid, self.engine.clock.now() - DAY)):
             return  # they have heard today that questions wait
-        contact = ((self.engine.case(case_id)["config"] or {}).get("people") or {}).get(to)
-        if text and contact:
-            self.engine.enqueue_message(case_id, contact.get("channel", "console"), contact.get("address", to), {"kind": "question", "text": text})
+        reach = contact(self.engine.case(case_id)["config"], to)
+        if text and reach:
+            self.engine.enqueue_message(case_id, reach.get("channel", "console"), reach.get("address", to), {"kind": "question", "text": text})
 
     # ------------------------------------------------------------------ lists
 
@@ -112,7 +133,7 @@ class Questions:
         age = self.engine.clock.now() - q["asked_at"] if q["state"] == "open" and self.user.user_id in (q["asker"], q["answerer"]) else 0
         return {"id": q["question_id"], "case_id": q["case_id"], "asker": person(q["asker"]), "to": person(q["answerer"]), "words": q["words"],
                 "answer": q["answer"], "state": "closed" if self._closed(q) else q["state"], "asked_at": q["asked_at"], "ended_at": q["ended_at"],
-                "late": LATE <= age < CLOSES, "old": OLD <= age < CLOSES}
+                "later": q["later"], "late": LATE <= age < CLOSES and (q["later"] or 0) < self.engine.clock.now(), "old": OLD <= age < CLOSES}
 
     def open(self) -> dict:
         """What this person owes an answer to, and what they wait for. The oldest first."""

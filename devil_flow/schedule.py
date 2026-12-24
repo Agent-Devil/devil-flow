@@ -23,6 +23,7 @@ from __future__ import annotations
 import datetime as dt
 import json
 
+from .contacts import ops
 from .store import check_tenant, dumps, loads
 
 MAX_AT_ONCE = 24  # windows one timer may start per tick, so a long outage does not flood the other systems
@@ -143,10 +144,9 @@ class Timers:
             if t is None or t["last_error"] == error:
                 return  # the ops contact already knows
             eng.store.run("UPDATE timers SET last_error = ? WHERE tenant = ? AND name = ?", (error, tenant, name))
-            cfg = loads(t["config"]) or {}
-            ops = (cfg.get("contacts") or {}).get("ops")
-            if ops:
-                eng.enqueue_message(None, (cfg.get("channels") or {}).get("ops", "console"), ops, {
+            to = ops(loads(t["config"]))
+            if to:
+                eng.enqueue_message(None, *to, {
                     "kind": "alert", "text": f"The timer '{name}' could not start {t['flow_id']} for {stamp(t['next_from'])}: {error}"})
 
 
