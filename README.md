@@ -118,6 +118,7 @@ maps how the company works and ranks its problems by cost. It is tested with a s
 | [devil_flow/steps/skills.py](devil_flow/steps/skills.py) | General skills: Classify (keywords or Claude), Match (pair records from two systems), Report (counts, sums, Markdown and CSV) |
 | [devil_flow/steps/](devil_flow/steps) | Step types. General: reshape data, catch duplicates, HTTP read/write (any API: Instagram, CRM, a shop, a warehouse), messages, approval gate, human task. Plug-ins for the bills example: Reader, GST checks, payment plan, Tally voucher, sandbox payout |
 | [devil_flow/channels.py](devil_flow/channels.py) | Sending messages (console, file, WhatsApp Cloud API) and reading WhatsApp button replies |
+| [devil_flow/delivery.py](devil_flow/delivery.py) | Messages that did not get through: tried again after an outage, given up with a word to the ops contact, sent again by hand |
 | [devil_flow/api.py](devil_flow/api.py) | HTTP API, approval links, WhatsApp webhook, Tally bridge endpoints |
 | [devil_flow/bridge.py](devil_flow/bridge.py) | Tally bridge agent that runs on the client's PC next to Tally and connects out to us |
 | [devil_flow/schedule.py](devil_flow/schedule.py) | Timers: start a flow for every hour (or day) by itself, catch up missed hours, never start one twice |
