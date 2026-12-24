@@ -114,6 +114,7 @@ class Users:
                            "WHERE tenant = ? AND user_id = ? ON CONFLICT DO NOTHING", (self.engine.clock.now(), tenant, user_id))
             self.store.run("DELETE FROM flow_openings WHERE tenant = ? AND user_id = ?", (tenant, user_id))
             self.store.run("DELETE FROM vouched WHERE tenant = ? AND user_id = ?", (tenant, user_id))
+            self.store.run("DELETE FROM place_people WHERE tenant = ? AND user_id = ?", (tenant, user_id))
             self.store.run("DELETE FROM away WHERE tenant = ? AND user_id = ?", (tenant, user_id))
             self.store.run("UPDATE away SET stand_in = NULL WHERE tenant = ? AND stand_in = ?", (tenant, user_id))
             forget_rooms(self.store, tenant, user_id)
@@ -161,12 +162,14 @@ class Users:
 class Session:
     """Everything one logged-in person can do. Each method checks the role first."""
 
+    sight_class = Sight
+
     def __init__(self, engine, user: User, device: dict | None = None):
         self.user = user
         self._device = device  # what they signed in with, or None for an access key
         self._all = engine
         self._engine = engine.for_tenant(user.tenant)
-        self._sight = Sight(self._engine, user)
+        self._sight = self.sight_class(self._engine, user)
         self._news = News(self._engine, user, self._sight)
         self._questions = Questions(self._engine, user, self._sight)
         self._originals = Originals(self._engine, user, self._sight)

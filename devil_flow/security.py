@@ -201,6 +201,11 @@ def sign(*parts: str) -> str:
     return _sign(_signing_keys()[0], parts)
 
 
+def signatures(*parts: str) -> list[str]:
+    """This signature with today's key, then with older ones: to find again what was stored before the key changed."""
+    return [_sign(k, parts) for k in _signing_keys()]
+
+
 def same(a: str | None, b: str | None) -> bool:
     """Compare two secrets without revealing, through timing, how much of them matched."""
     return hmac.compare_digest((a or "").encode(), (b or "").encode())

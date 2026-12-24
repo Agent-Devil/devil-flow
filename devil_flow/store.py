@@ -119,6 +119,11 @@ CLIENT_TABLES = {
     "devices": "SELECT",
     "codes": "SELECT",
     "joins": "SELECT",
+    "places": "SELECT",  # and only Counter (counter.py) these five: phones that several people use
+    "place_people": "SELECT",
+    "pins": "SELECT",
+    "pin_codes": "SELECT",
+    "turns": "SELECT",
     "users": "SELECT",  # only Users (access.py) changes people, after checking the role
     "doors": "SELECT",  # only Doors (intake.py) changes them: a door's settings decide who approves
 }
@@ -517,6 +522,51 @@ CREATE TABLE IF NOT EXISTS codes (
     expires_at DOUBLE PRECISION NOT NULL
 );
 CREATE INDEX IF NOT EXISTS codes_of ON codes (tenant, user_id);
+CREATE TABLE IF NOT EXISTS places (
+    place_id   TEXT PRIMARY KEY,
+    tenant     TEXT NOT NULL,
+    name       TEXT NOT NULL,
+    created_at DOUBLE PRECISION NOT NULL,
+    code_hash  TEXT UNIQUE,
+    code_ends  DOUBLE PRECISION,
+    token_hash TEXT UNIQUE,
+    device     TEXT,
+    seen_at    DOUBLE PRECISION,
+    expires_at DOUBLE PRECISION
+);
+CREATE INDEX IF NOT EXISTS places_of ON places (tenant);
+CREATE TABLE IF NOT EXISTS place_people (
+    tenant   TEXT NOT NULL,
+    place_id TEXT NOT NULL,
+    user_id  TEXT NOT NULL,
+    PRIMARY KEY (place_id, user_id)
+);
+CREATE TABLE IF NOT EXISTS pins (
+    tenant      TEXT NOT NULL,
+    user_id     TEXT NOT NULL,
+    pin_hash    TEXT NOT NULL,
+    salt        TEXT NOT NULL,
+    set_at      DOUBLE PRECISION NOT NULL,
+    wrong       INTEGER NOT NULL DEFAULT 0,
+    rests_until DOUBLE PRECISION NOT NULL DEFAULT 0,
+    stopped     INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (tenant, user_id)
+);
+CREATE TABLE IF NOT EXISTS pin_codes (
+    code_hash  TEXT PRIMARY KEY,
+    tenant     TEXT NOT NULL,
+    user_id    TEXT NOT NULL,
+    expires_at DOUBLE PRECISION NOT NULL
+);
+CREATE TABLE IF NOT EXISTS turns (
+    token_hash TEXT PRIMARY KEY,
+    tenant     TEXT NOT NULL,
+    place_id   TEXT NOT NULL,
+    user_id    TEXT NOT NULL,
+    began_at   DOUBLE PRECISION NOT NULL,
+    seen_at    DOUBLE PRECISION NOT NULL
+);
+CREATE INDEX IF NOT EXISTS turns_at ON turns (place_id);
 CREATE TABLE IF NOT EXISTS joins (
     join_id    TEXT PRIMARY KEY,
     tenant     TEXT NOT NULL,

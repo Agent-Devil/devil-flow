@@ -66,7 +66,10 @@ client only. The name in the record comes from the token. An approval cannot be 
 approver it was sent to can give it. In a flow, `"maker": "=case.started_by"` stops people approving what they
 started, whatever they typed in the form.
 
-There is no login page, password or one-time code yet, and no limit on repeated wrong tokens.
+People sign a phone in with a one-time code (`signin.py`). There is no limit on repeated wrong tokens, which are too
+long to guess. On a phone that several people use, each has a six-digit PIN (`counter.py`): wrong ones are counted, and
+whatever the person's role is, it opens only their own part of requests that are not private. A new page stays closed
+there until it is put on the list `OPEN`.
 
 ## 5. Files
 

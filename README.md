@@ -56,6 +56,10 @@ then paste the key it prints.
 code that signs one phone in, once, within ten minutes. The owner makes the others from the app ([devil_flow/signin.py](devil_flow/signin.py)).
 The screens for it are not built yet.
 
+**One phone for several people** (a shop counter, a kitchen): the phone belongs to the place. A person taps their name and
+types a six-digit PIN, and it is theirs until "Done" or three quiet minutes. They see their own work and nothing else;
+approvals, rooms and private requests need a phone of one's own ([devil_flow/counter.py](devil_flow/counter.py)). No screens yet.
+
 **The start page:** open `/home` with the same key. It shows one thing at a time: what waits for you, forms to ask for
 something (leave, money), which answers came back since you last looked, and what came of what you asked for ([devil_flow/home_screen.py](devil_flow/home_screen.py)).
 The owner and the leads also see the Day Sheet there. Organisation is where people come in, sign out a lost phone, say that

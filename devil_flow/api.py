@@ -27,6 +27,9 @@ These need a person's token:
   GET  /people   POST /people              {name, role, title?} -> {user_id}, or {user_id, role} -> {token}
   POST /people/{id}/name|role|sign-out     {name, title?} | {role} | a lost phone: all their devices
   POST /people/{id}/known                  the owner knows this person, whom a manager let in
+  GET|POST /places                         {name, people: [user_id], page?} -> {id, code, link, qr}  a phone several people use (counter.py);
+                                           /places/{id}/code {page?} | people {people} | remove
+  POST /pin, /people/{id}/pin-code         {pin}  one's own, for those phones; the owner makes a one-time code to set it there
   POST /people/{id}/remove                 {to?}  out at once; `to` takes over. Later: /people/{id}/take-over {to}
   GET  /people/log, /people/left-behind    what happened to people; what still waits for someone who left
   GET  /questions  POST /questions/seen    open and freshly answered questions; {ids} the asker has read (questions.py)
@@ -87,6 +90,9 @@ Public routes, each with its own check:
   POST /sign-in                            {code, device?, shared?} -> {token}
   POST /join                               {code, name, job?, device?} -> {token, number, expires_at}
   POST /join/check                         {token} -> {state: waiting|in|refused|over}
+  POST /place/open                         {code, device?} -> {token}  the phone belongs to the counter now (counter.py)
+  POST /place/look                         {token} -> {place, people: [{id, name, pin: set|missing|resting}], quiet_seconds}
+  POST /place/enter, /place/pin            {token, user_id, pin}, or with the owner's {code} -> {token} for this person's turn
   GET  /approve?id=&d=&sig=                a confirm page for a link sent to an approver (signature checked)
   POST /approve                            the confirm page's form
   GET  /webhooks/whatsapp                  Meta's subscription check (hub.verify_token)
@@ -109,6 +115,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from . import audit, company_screen, connect_screen, design_screen, home_screen, insights, intake, personal, qr, screen, social
 from .channels import handle_whatsapp_replies, verify_meta_signature
 from .access import Session, Users
+from .counter import Counter, Turn
+from .counter import door_route as counter_door, person_route as counter_route
 from .discovery import booking, call_page
 from .discovery.sarvam import default_voice
 from .errors import AccessDenied, ApprovalError, FlowInvalid, TenantBreach
@@ -186,11 +194,13 @@ def _code(made: dict, page, kind: str = "") -> dict:
 
 
 def door_route(engine, path: str, body: dict) -> dict | None:
-    """The four routes for a phone that nobody knows yet. The code, or the token it was given, is the check."""
-    if path not in ("/codes/look", "/sign-in", "/join", "/join/check"):
+    """The routes for a phone that belongs to nobody yet, or to a counter. The code, or the token it was given, is the check."""
+    if path not in ("/codes/look", "/sign-in", "/join", "/join/check") and not path.startswith("/place/"):
         return None
     if not isinstance(body, dict):
         raise ValueError("the body must be a JSON object")
+    if path.startswith("/place/"):
+        return counter_door(engine, path, body)
     door = SignIn(engine)
     if path == "/codes/look":
         return door.look(body.get("code"))
@@ -203,6 +213,8 @@ def door_route(engine, path: str, body: dict) -> dict | None:
 
 def person_route(s: Session, method: str, path: str, q: dict, body: dict) -> tuple:
     """What a logged-in person asked for, with everyone's name filled in."""
+    if isinstance(s, Turn):
+        s.allow(method, path)
     code, answer, *more = _person_route(s, method, path, q, body)
     return code, with_names(s.sight.store, s.user.tenant, answer), *more
 
@@ -213,7 +225,8 @@ def _person_route(s: Session, method: str, path: str, q: dict, body: dict) -> tu
         raise ValueError("the body must be a JSON object")
     if body.get("tenant") not in (None, s.user.tenant):
         raise AccessDenied("this token is for another client")
-    ours = insights.person_route(s, method, path, q, body) or social.person_route(s, method, path, q, body)
+    ours = insights.person_route(s, method, path, q, body) or social.person_route(s, method, path, q, body) \
+        or counter_route(s, method, path, body, _code)
     if ours:
         return ours
     route = (method, path)
@@ -520,15 +533,16 @@ class Api:
                             return self._send(200, bridge_report(eng, tenant, m.group(1), self._json(raw)))
                         return self._send(404, {"error": "not found"})
                     if method == "POST":
-                        body = self._json(raw) if path.startswith(("/join", "/sign-in", "/codes/")) else {}
-                        made_up = api.demo.door(body) if api.demo and isinstance(body, dict) and not SignIn(eng).knows(body.get("code"), body.get("token")) else None
+                        body = self._json(raw) if path.startswith(("/join", "/sign-in", "/codes/", "/place/")) else {}
+                        made_up = api.demo.door(body) if api.demo and isinstance(body, dict) and not SignIn(eng).knows(body.get("code"), body.get("token")) \
+                            and not Counter(eng).knows(body.get("code"), body.get("token")) else None
                         opened = door_route(made_up or eng, path, body)
                         if opened is not None:
                             return self._send(200, opened)
                     # ---------------- admin routes
                     if not self._admin():
                         got = (self.headers.get("Authorization") or "").removeprefix("Bearer ").strip()
-                        session = Users(eng).login(got) or (api.demo.login(got) if api.demo else None)
+                        session = Users(eng).login(got) or Counter(eng).turn(got) or (api.demo.login(got) or api.demo.turn(got) if api.demo else None)
                         if session:
                             body = self._json(raw) if method == "POST" else {}
                             code, res, *ctype = person_route(session, method, path, q, body)
