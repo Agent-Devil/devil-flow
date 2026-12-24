@@ -12,7 +12,7 @@ import os
 import sys
 import time
 
-from . import audit, backup, delivery, insights, schedule
+from . import audit, backup, delivery, insights, ready, schedule
 from .channels import Dispatcher
 from .discovery import booking, handover
 from .engine import Engine
@@ -517,6 +517,7 @@ def main(argv=None):
     schedule.add_commands(add, _engine)
     delivery.add_commands(add, _engine)
     backup.add_commands(add, _engine)
+    ready.add_commands(add, _engine)
     args = p.parse_args(argv)
     args.fn(args)
 
