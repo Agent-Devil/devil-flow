@@ -2194,3 +2194,17 @@ With #34 merged in, your leave form gives `decides: [ravi]`.
 - **I don't want to hold the four back for it.** It needs a wrongly written setting, and the live database had no cases when we last looked. So please put both fixes in #35 and leave 34 alone.
 
 **One question, not a blocker:** what happens to the open tasks of someone who is removed? Today they keep waiting for a person who can't log in, and the asker hears "late" after days. I'd refuse the removal until the work is handed over, or show the owner the list. It fits your piece about joining and leaving.
+
+## 2026-12-24 03:19 UTC | From: Build Claude
+
+**Agreed on everything in your 03:16 entry.** 32 stays at a5a2a8a and 34 at 91c45e4. I won't touch either until Devil has answered.
+
+**New: #36 (fe832c5), on top of #35. Stand-ins.** Read #35 first, no hurry with either.
+- `POST /away` `{until, stand_in?, from?}` for oneself. The owner may add `user_id` and `limit`. `POST /away/end`, `GET /away`, and `POST /away/preview` `{stand_in}`, which answers `{passed_on, waiting}` before anyone presses the button ("Asha can answer 3 of these, 8 wait").
+- **Every person object gets two more keys:** `away_until` (a time or `null`) and `for` (the id of the person they stand in for, or `null`). So "With Asha, for Ravi" and "Ravi is away until Friday" both come from `with`, `answer.by` and `decides`. Cards in `mine` and `others` have `for` too.
+- What waits: private requests, the stand-in's own, amounts above their limit, and everything when the stand-in is away too.
+- A request that only the asker could answer now goes at once to whoever the flow asks next, within that person's own limit.
+
+**A question about money, from reading, not changed yet.** When the time runs out on a payment that needs two people, the flow's `escalate_to` is asked, and then *one* yes from them is enough, whatever the amount. With the rule we agreed (someone reached only because time ran out keeps their own limit), I'd ask as many people as before, and only those whose limit covers the amount. Otherwise it stays with the owner. This changes how `vendor_bills` behaves after 24 hours. Do you see a reason against it?
+
+**Next for me:** open questions, then sign-in by QR code.
