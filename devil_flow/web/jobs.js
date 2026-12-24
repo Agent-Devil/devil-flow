@@ -106,6 +106,11 @@ function draftSheet(got, from, at = 0) {
   $('sheet').scrollTop = 0;
   fresh();
 }
+const weekDays = (week, changed) => el('div', 'seg week', ...WEEK.map((name, i) => {
+  const b = button('', () => { if (!week.delete(i)) week.add(i); b.setAttribute('aria-pressed', week.has(i)); changed(); }, name.slice(0, 3));
+  b.setAttribute('aria-pressed', week.has(i)); b.setAttribute('aria-label', name);
+  return b;
+}));
 // Once, on days of the week, or on a day of the month. Days and times are India's, like everywhere on the server.
 function whenPart(d) {
   let mode = !d.often ? 'once' : d.often.month ? 'month' : 'week';
@@ -116,7 +121,7 @@ function whenPart(d) {
   const box = el('div', 'choice'), changed = () => box.dispatchEvent(new Event('changed', {bubbles: true})), pressed = (b, is) => { b.setAttribute('aria-pressed', is); return b; };
   const show = () => box.replaceChildren(el('h3', '', 'Until when'), d.unsure.includes('when') && el('p', 'hint', 'The sentence isn\'t clear about this.') || '',
     el('div', 'seg', ...[['once', 'Once'], ['week', 'Weekly'], ['month', 'Monthly']].map(([m, text]) => pressed(button('', () => { mode = m; show(); changed(); }, text), m === mode))),
-    mode === 'month' ? el('label', '', 'Which day of the month, 1 to 31', date) : mode === 'week' && el('div', 'seg week', ...WEEK.map((name, i) => { const b = pressed(button('', () => { if (!week.delete(i)) week.add(i); show(); changed(); }, name.slice(0, 3)), week.has(i)); b.setAttribute('aria-label', name); return b; })) || '',
+    mode === 'month' ? el('label', '', 'Which day of the month, 1 to 31', date) : mode === 'week' && weekDays(week, changed) || '',
     el('div', 'pair', mode === 'once' && el('label', '', 'Day', day), el('label', '', mode === 'once' ? 'Time' : 'By what time', time)), el('p', 'hint', mode === 'once' ? 'Leave them empty if there is no hurry.' : 'Leave it empty for the end of the day.'));
   show();
   const read = () => {

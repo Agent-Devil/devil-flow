@@ -2,13 +2,13 @@
 // its own, so a phone that is closed in between loses nothing. "Done" counts only when nothing is missing.
 
 const stepOf = s => '/cases/' + s.case_id + '/steps/' + s.step;
-const pointsLeft = p => p.points.filter(x => !x.done);
+const pointsLeft = p => p.points.filter(x => !x.done && !x.not_needed);
 const photoLeft = p => p.photo && !p.photos.length && !p.without;
 const count = (n, one, many) => n + ' ' + (n === 1 ? one : many);
 const asksFor = r => [(r.points || []).length && count(r.points.length, 'point to tick', 'points to tick'), r.photo && 'a photo'].filter(Boolean).join(' and ');
 function missing(p, onItsWay = false) {
   const left = p ? pointsLeft(p).length : 0;
-  return !p ? '' : left ? 'First tick what is done. ' + count(left, 'point is', 'points are') + ' left.' : photoLeft(p) ? onItsWay ? 'The photo is still on its way.' : 'Add a photo first.' : '';
+  return !p ? '' : left ? 'First tick what is done, or say why it doesn\'t apply. ' + count(left, 'point is', 'points are') + ' left.' : photoLeft(p) ? onItsWay ? 'The photo is still on its way.' : 'Add a photo first.' : '';
 }
 // The page is fetched again all the time, also while a tick or a photo is on its way. An answer that was asked for before
 // the server had it doesn't know it yet, so what this phone did since is laid over it.
@@ -30,12 +30,12 @@ function proofPart(s) {
   if (!p) return null;
   wrong.setAttribute('role', 'alert');
   const failed = err => { if (box.isConnected) return wrong.replaceChildren(warning(trouble(err))); shown = ''; draw(); say(trouble(err)); };
-  const head = el('p', 'how-far'), far = () => { head.textContent = p.points.length - pointsLeft(p).length + ' of ' + p.points.length + ' ticked'; };
+  const head = el('p', 'how-far'), far = () => { const n = pointsLeft(p).length; head.textContent = n ? count(n, 'point', 'points') + ' left to tick' : 'Every point is settled'; };
   const line = x => {
-    const id = stepOf(s) + '/' + x.n, b = button('', async () => {
+    const id = stepOf(s) + '/' + x.n, other = button('dots', () => pointSheet(s, x), '\u2026'), b = button('', async () => {
       const last = ticks.get(id), asked = key;
       if (last && last.at === Infinity) return;
-      const before = {done: x.done, by: x.by, at: x.at}, after = {done: !x.done, by: x.done ? null : {id: org && org.me.user_id, name: org && org.me.name}, at: x.done ? null : Date.now() / 1000};
+      const before = {done: x.done, not_needed: x.not_needed, by: x.by, at: x.at}, after = {done: !x.done, not_needed: null, by: x.done ? null : {id: org && org.me.user_id, name: org && org.me.name}, at: x.done ? null : Date.now() / 1000};
       ticks.set(id, {at: Infinity, now: after}); Object.assign(x, after); show(); wrong.replaceChildren();
       try { await call('POST', stepOf(s) + '/tick', {n: x.n, done: after.done}); if (asked === key) ticks.set(id, {at: Date.now(), now: after}); } catch (err) {
         if (asked !== key) return;
@@ -43,9 +43,9 @@ function proofPart(s) {
         for (const p_ of [p, proofNow(s)]) Object.assign(p_.points[x.n - 1], before);
         show(); failed(err);
       }
-    }), show = () => { b.replaceChildren(doneMark(x.done), el('span', '', el('b', '', x.text), x.done && x.by && !isMe(x.by) && el('small', '', who(x.by)))); b.setAttribute('aria-pressed', x.done); far(); };
-    show();
-    return el('li', '', b);
+    }), show = () => { b.replaceChildren(pointMark(x), el('span', '', el('b', '', x.text), x.not_needed ? el('small', '', 'Doesn\'t apply: ' + x.not_needed) : x.done && x.by && !isMe(x.by) && el('small', '', who(x.by)))); b.setAttribute('aria-pressed', x.done); other.hidden = x.done; far(); };
+    other.setAttribute('aria-label', 'If it doesn\'t apply: ' + x.text); show();
+    return el('li', '', b, other);
   };
   const photos = () => room_.replaceChildren(...[p.photos.length && shots(p.photos, inTurn() ? null : id => takeAway(s, id)), p.without && !p.photos.length && el('p', '', who(p.without) + ' said that it goes without a photo.'), addPhoto()].filter(Boolean));
   const addPhoto = () => {
@@ -77,6 +77,17 @@ function proofPart(s) {
   box.append(wrong);
   return box;
 }
+const pointMark = x => { if (!x.not_needed) return doneMark(x.done); const t = el('i', 'box skip', icon('minus')); t.setAttribute('aria-hidden', 'true'); return t; };
+// Nobody should tick what they did not do, so a point can also be settled with a reason.
+function pointSheet(s, x) {
+  const id = stepOf(s) + '/' + x.n, last = ticks.get(id), send = async reason => {
+    await call('POST', stepOf(s) + '/tick', {n: x.n, done: false, ...(reason ? {reason} : {})});
+    ticks.set(id, {at: Date.now(), now: {done: false, not_needed: reason || null, by: reason ? {id: org && org.me.user_id, name: org && org.me.name} : null, at: reason ? Date.now() / 1000 : null}});
+  };
+  if (last && last.at === Infinity) return;
+  if (x.not_needed) return askFor({title: 'Does it apply after all?', about: el('p', '', x.text), fields: [], action: 'It applies', send: () => send(null), done: 'It is open again.'});
+  askFor({title: 'It doesn\'t apply?', about: el('p', '', x.text), fields: [{name: 'reason', label: 'The reason', kind: 'long', max: 200, required: true}], action: 'Send', send: v => send(v.reason), done: 'Saved. Whoever asked reads your reason.'});
+}
 // Drawn again on the phone, at most 1600 pixels: quick to send, and without the place and the time that a camera writes into it.
 async function forSending(file) {
   let picture;
@@ -99,7 +110,7 @@ function shots(ids, away) {
   }));
 }
 function shownProof(p) {
-  return el('div', 'proof', p.points.length > 0 && el('ul', 'lines ticks', ...p.points.map(x => el('li', '', el('div', 'point', doneMark(x.done), el('span', '', el('b', '', x.text), el('small', '', x.done ? who(x.by) + ', ' + since(x.at).replace('since ', '') : 'Not yet')))))),
+  return el('div', 'proof', p.points.length > 0 && el('ul', 'lines ticks', ...p.points.map(x => el('li', '', el('div', 'point', pointMark(x), el('span', '', el('b', '', x.text), x.not_needed && el('small', '', 'Doesn\'t apply: ' + x.not_needed), el('small', '', x.by ? who(x.by) + ', ' + since(x.at).replace('since ', '') : 'Not yet')))))),
     p.photos.length > 0 && shots(p.photos), p.photo && !p.photos.length && el('p', 'mute', p.without ? 'Without a photo. ' + who(p.without) + ' said that this is fine.' : 'No photo yet.'));
 }
 // At the last look: what was ticked and shown. When the job came back once, the newest round is open and the rest folded.

@@ -295,13 +295,13 @@ def test_a_turn_on_a_shared_phone_ends_by_itself_and_leaves_nothing_behind():
 def test_a_job_says_what_is_missing_and_a_late_answer_undoes_no_tick():
     said, asks, kept = _web("proof", "", """
 const p = (done, photo, photos = [], without = null) => ({points: done.map((d, i) => ({n: i + 1, done: d})), photo, photos, without});
-const said = [null, p([true, false, false], true), p([true, false], false), p([true], true), p([true], true, ['org_1']), p([], true, [], {id: 'imran'}), p([true], false)].map(x => missing(x));
+const said = [null, p([true, false, false], true), p([true, false], false), p([true], true), p([true], true, ['org_1']), p([], true, [], {id: 'imran'}), p([true], false)].map(x => missing(x)), settled = p([true, false], false); settled.points[1].not_needed = 'Sunday'; said.push(missing(settled));
 const card = () => ({stuck: [{case_id: 'c', step: 'do', proof: p([false, false], false)}, {case_id: 'd', step: 'do'}]}), late = card(), later = card();
 ticks.set('/cases/c/steps/do/2', {at: 100, now: {done: true}});
 keepTicks(late, 90); keepTicks(later, 110);
 const slow = card(); ticks.set('/cases/c/steps/do/1', {at: Infinity, now: {done: true}}); sent.set('org_1', {step: '/cases/c/steps/do', at: 100}); keepTicks(slow, 90);
 const gone = card(); keepTicks(gone, 110); said.push(missing(p([], true), true), slow.stuck[0].proof.photos.join(), gone.stuck[0].proof.photos.join());
 console.log(JSON.stringify([said, [{points: ['a']}, {points: ['a', 'b'], photo: true}, {points: [], photo: true}, {}].map(asksFor), [late, later, slow].map(d => d.stuck[0].proof.points.map(x => x.done))]));""")
-    assert said == ["", "First tick what is done. 2 points are left.", "First tick what is done. 1 point is left.", "Add a photo first.", "", "", "", "The photo is still on its way.", "org_1", ""]
+    assert said == ["", "First tick what is done, or say why it doesn't apply. 2 points are left.", "First tick what is done, or say why it doesn't apply. 1 point is left.", "Add a photo first.", "", "", "", "", "The photo is still on its way.", "org_1", ""]
     assert asks == ["1 point to tick", "2 points to tick and a photo", "a photo", ""]
     assert kept == [[False, True], [False, False], [True, True]], "only an answer asked for before the tick is out of date"
