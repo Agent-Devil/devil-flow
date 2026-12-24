@@ -126,3 +126,21 @@ def test_a_worker_that_waits_leaves_at_once(tmp_path):
     time.sleep(0.5)
     w.stop()
     assert w.gone.wait(5)
+
+
+def test_a_signal_is_heard_while_the_main_thread_is_busy():
+    """Python runs its handlers in the main thread only. One that waits in a call outside Python may not hear a signal
+    before that call ends, so here it is made deaf on purpose."""
+    code = ("import signal, sys, threading, time; from devil_flow import cli; cli._on_stop(lambda: print('left', flush=True));"
+            "threading.Thread(target=time.sleep, args=(30,), daemon=True).start();"
+            "signal.pthread_sigmask(signal.SIG_BLOCK, [signal.SIGTERM]); print('ready', flush=True); time.sleep(30)")
+    p = subprocess.Popen([sys.executable, "-c", code], stdout=subprocess.PIPE, text=True)
+    try:
+        assert p.stdout.readline() == "ready\n"
+        p.send_signal(signal.SIGTERM)
+        assert "finishing" in p.stdout.readline() and p.stdout.readline() == "left\n"
+        p.send_signal(signal.SIGTERM)
+        assert p.wait(5) == 1
+    finally:
+        p.kill()
+        p.stdout.close()

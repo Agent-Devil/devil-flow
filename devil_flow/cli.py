@@ -332,16 +332,23 @@ LAST_MINUTE = 25  # seconds for what is running when we are told to stop. Render
 def _on_stop(leave):  # pragma: no cover - tests/test_soft_stop.py runs it in a process of its own
     """Call leave() once when the host says stop (SIGTERM, at every deploy) or somebody presses Ctrl-C. A second time ends
     the process at once. Without this Python is cut off in the middle of a step; as the first process of a container it
-    does not even notice, goes on taking steps and is then killed."""
+    does not even notice, goes on taking steps and is then killed.
+    A thread listens for it, because Python runs its own handlers in the main thread only, and that one may be waiting for
+    another system: the signal would then be heard when the answer is there."""
     import signal
+    heard, told = os.pipe()
+    os.set_blocking(told, False)
 
-    def heard(*_):
-        for s in (signal.SIGTERM, signal.SIGINT):
-            signal.signal(s, lambda *_: os._exit(1))
+    def listen():
+        os.read(heard, 1)
         print("stopping: finishing what is running", flush=True)
         leave()
+        os.read(heard, 1)
+        os._exit(1)
+    threading.Thread(target=listen, name="stop", daemon=True).start()
+    signal.set_wakeup_fd(told, warn_on_full_buffer=False)  # one byte for each signal, at once and from any thread
     for s in (signal.SIGTERM, signal.SIGINT):
-        signal.signal(s, heard)
+        signal.signal(s, lambda *_: None)
 
 
 class Worker:
