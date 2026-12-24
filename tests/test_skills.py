@@ -97,8 +97,8 @@ def claude(engine, monkeypatch):
         sent, thinks, answer, fails = [], 900, {"label": "delivery", "confidence": 0.9, "reason": "asks about a parcel"}, None
         stop = "end_turn"
 
-        def start(self, model=None):
-            engine.secrets.put("t", "anthropic_api_key", "k")
+        def start(self, model=None, key="k"):
+            engine.secrets.put("t", "anthropic_api_key", key)
             engine.publish({"flow": "c9", "case_key": "=trigger.id", "steps": {"sort": {"type": "classify.item", "params": {
                 "item": "where is my parcel", "engine": "claude", "labels": LABELS, **({"model": model} if model else {})}}}, "edges": []})
             cid, _ = engine.start_case("c9", {"id": "1"}, tenant="t")
@@ -130,8 +130,16 @@ def test_claude_has_room_to_think_and_a_fixed_form_for_the_answer(engine, claude
     assert label == [{"type": "string", "enum": [lab["label"] for lab in LABELS]}, {"type": "null"}]
 
 
-def test_an_older_model_is_not_sent_an_effort(engine, claude):
-    assert engine.state(claude.start("claude-haiku-4-5")).outputs["sort"]["label"] == "delivery"
+def test_a_long_key_in_claudes_answer_is_not_kept(engine, claude):
+    key = "sk-" + "Ab3" * 79
+    claude.fails = (400, "bad header " + key)
+    cid = claude.start(key=key)
+    assert key[:20] not in json.dumps(engine.journal(cid), default=str)
+
+
+@pytest.mark.parametrize("model", ["claude-haiku-4-5", "claude-opus-4-1", "claude-opus-4-20250514", "claude-sonnet-4-20250514"])
+def test_an_older_model_is_not_sent_an_effort(engine, claude, model):
+    assert engine.state(claude.start(model)).outputs["sort"]["label"] == "delivery"
     assert "effort" not in claude.sent[0]["output_config"]
 
 

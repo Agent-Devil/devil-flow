@@ -1,7 +1,7 @@
 {
   "flow": "instagram_post",
   "name": "Marketing post: check, approve, publish to Instagram",
-  "description": "One case per draft post from the content team. Drafts that break the basic rules go back to the writer, and the corrected draft is checked again. Nothing is published until the brand manager approves (the marketing head, when the brand manager wrote the post). Publishing is two calls, as on Instagram: make a draft container, then publish it; the post is published once even if a step is retried. If it is unclear whether the publish call worked, the flow asks Instagram for the status of the draft container, and a person looks only if that does not settle it.",
+  "description": "One case per draft post from the content team. Drafts that break the basic rules go back to the writer, and the corrected draft is checked again. Nothing is published until the brand manager approves (the marketing head, when the brand manager wrote the post). Publishing is two calls, as on Instagram: make a draft container, then publish it once Instagram says it is ready; the post is published once even if a step is retried. If it is unclear whether the publish call worked, the flow asks Instagram for the status of the draft container, and a person looks only if that does not settle it.",
   "case_key": "=trigger.post_id",
   "steps": {
     "check": {
@@ -80,7 +80,7 @@
     "publish": {
       "type": "http.post",
       "retry": {
-        "max_attempts": 5,
+        "max_attempts": 8,
         "backoff_s": 60,
         "max_backoff_s": 120
       },
@@ -91,11 +91,17 @@
           "creation_id": "=container.json.id"
         },
         "check_done": {
-          "url": "{{ config.instagram.api_base }}/{{ container.json.id }}?fields=status_code",
+          "url": "{{ config.instagram.api_base }}/{{ container.json.id }}?fields=status_code,status",
+          "first": true,
           "field": "status_code",
           "done": ["PUBLISHED"],
           "not_done": ["FINISHED"],
-          "wait": ["IN_PROGRESS"]
+          "wait": ["IN_PROGRESS"],
+          "failed": {
+            "ERROR": "Instagram could not prepare this post, so nothing was published. Most often it can't use the picture: it must be a JPEG that anyone can open by its link. Cancel this case and send the post again under a new post id",
+            "EXPIRED": "Instagram keeps a prepared post for 24 hours, and that time is over, so nothing was published. Cancel this case and send the post again under a new post id"
+          },
+          "why": "status"
         }
       }
     },

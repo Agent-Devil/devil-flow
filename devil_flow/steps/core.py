@@ -3,13 +3,14 @@ from __future__ import annotations
 
 import math
 import json
+import re
 import socket
 import urllib.error
 from urllib.parse import urljoin, urlsplit
 
 from .. import expr, outgoing
 from ..contacts import contact, not_a_person
-from ..errors import DataError, PermanentError, Suspend, TransientError
+from ..errors import DataError, PermanentError, StepError, Suspend, TransientError
 from ..limits import own_limits
 from ..outgoing import with_query
 from .base import NOT_DONE, StepType
@@ -270,17 +271,20 @@ class _Http(StepType):
                 raise DataError(f"{e}. Ask for less at a time")
             status, got, raw = 200, {}, b""  # the write went through; only its answer is of no use
         except urllib.error.HTTPError as e:
-            body = e.read(500).decode("utf-8", "replace")
+            whole = ctx.scrub(e.read(20_000).decode("utf-8", "replace"))  # before anything is cut off
+            body, (why, passing) = whole[:500], _reason(whole)
             wait = {k: v for k, v in {"retry_after_s": outgoing.wait_asked(e.headers, ctx.now.timestamp())}.items() if v}
             if 300 <= e.code < 400:  # only a write gets here. After 302 and 303 the other system may well have done it
                 raise DataError(f"HTTP {e.code}: the address has moved to {outgoing.shown(e.headers.get('Location') or 'somewhere else')}. "
                                 "Put the right address in the settings", body=body, answered=True, not_applied=e.code not in (302, 303))
             if e.code in (401, 403):
-                raise PermanentError(f"HTTP {e.code}: not allowed (check the credential)", body=body, answered=True, not_applied=True)
+                raise PermanentError(f"HTTP {e.code}: not allowed (check the credential){why}", body=body, answered=True, not_applied=True)
             if e.code == 429 or e.code >= 500:
-                raise TransientError(f"HTTP {e.code}", body=body, not_applied=e.code == 429, away=e.code in (502, 503, 504), **wait)
+                raise TransientError(f"HTTP {e.code}{why}", body=body, not_applied=e.code == 429, away=e.code in (502, 503, 504), **wait)
+            if passing:  # it says itself that this will pass
+                raise TransientError(f"HTTP {e.code}{why}", body=body, answered=True, **wait)
             # 408 and 409 leave room for an earlier copy of the request having worked; the rest are plain refusals
-            raise DataError(f"HTTP {e.code}", body=body, answered=True, not_applied=e.code not in (408, 409))
+            raise DataError(f"HTTP {e.code}{why}", body=body, answered=True, not_applied=e.code not in (408, 409))
         except (urllib.error.URLError, TimeoutError, ConnectionError) as e:
             why = getattr(e, "reason", e)
             raise TransientError(f"could not reach {outgoing.shown(p['url'])}: {e}", not_applied=isinstance(why, (ConnectionRefusedError, socket.gaierror)),
@@ -290,7 +294,7 @@ class _Http(StepType):
             parsed = json.loads(body) if body else None
         except ValueError:
             parsed = None
-        return {"status": status, "json": parsed, "text": None if parsed is not None else body[:2000]}, got, len(raw)
+        return {"status": status, "json": parsed, "text": None if parsed is not None else ctx.scrub(body)[:2000]}, got, len(raw)
 
 
 class HttpGetStep(_Http):
@@ -361,6 +365,24 @@ class HttpGetStep(_Http):
         return urljoin(url, value)
 
 
+def _reason(body: str) -> tuple[str, bool]:
+    """(what the other system says went wrong, ready to put behind "HTTP 400"; whether it says that this will pass).
+    The case only showed the number before, and the person had to look for the reason in the record."""
+    try:
+        doc = json.loads(body)
+    except ValueError:
+        return "", False
+    e = doc.get("error") if isinstance(doc, dict) and doc.get("error") else doc
+    if isinstance(e, dict):
+        text = next((e[k] for k in ("error_user_msg", "message", "detail", "error_description", "title") if isinstance(e.get(k), str) and e[k]), None)
+    else:
+        text = e if isinstance(e, str) else None
+    if not text:
+        return "", False
+    text = re.sub(r"\S+@\S+|\+?\d[\d\s-]{6,}\d", "(left out)", " ".join(text.split())).replace('"', "'")  # an address or number is someone's
+    return f': it says "{text[:200]}"', isinstance(e, dict) and e.get("is_transient") is True  # Meta's word for it
+
+
 def _field(doc, path: str):
     """`a.b` of a JSON answer; the answer itself for \"\"; None when it is not there."""
     for k in path.split(".") if path else ():
@@ -383,7 +405,10 @@ class HttpPostStep(_Http):
     description = ("Write to an HTTP API, once (sends an Idempotency-Key header). Set safe_to_resend when the API "
                    "honours that header, so a call that failed unclearly is sent again instead of going to a person. If the API can "
                    "say whether the change happened, set check_done instead: {url, field, done: [values], not_done: "
-                   "[values], wait: [values]}. After an unclear failure the field is read from url first.")
+                   "[values], wait: [values]}. After an unclear failure the field is read from url first. With first: true it is "
+                   "also read before anything is sent, for systems that need time to prepare: a not_done value sends, a wait value "
+                   "tries again later, and failed: {value: \"what the person should do\"} stops with those words (why: a second "
+                   "field to quote).")
 
     def check(self, step, flow):
         c = step.params.get("check_done")
@@ -391,24 +416,52 @@ class HttpPostStep(_Http):
             return []
         problems = [f"check_done needs {k}" for k in ("url", "field", "done") if not c.get(k)]
         problems += [f"check_done.{k} must be a list" for k in ("done", "not_done", "wait") if not isinstance(c.get(k, []), list)]
-        problems += [f"check_done: unknown key '{k}'" for k in c if k not in ("url", "field", "done", "not_done", "wait")]
+        problems += [f"check_done: unknown key '{k}'" for k in c if k not in ("url", "field", "done", "not_done", "wait", "first", "failed", "why")]
+        if c.get("first") and not c.get("not_done"):
+            problems.append("check_done.first needs not_done: the values that mean it is ready to be sent")
+        if not isinstance(c.get("failed", {}), dict) or (c.get("failed") and not c.get("first")):
+            problems.append("check_done.failed must be like {\"EXPIRED\": \"what the person should do\"}, and needs first: true")
         return problems
+
+    def _look(self, ctx, p):
+        """What the other system says about it now: (its answer, the value of the field)."""
+        c = p["check_done"]
+        got = HttpGetStep()._call(ctx, {"url": c["url"], "auth_secret": p.get("auth_secret"), "timeout_s": p.get("timeout_s")})
+        value = got["json"].get(c["field"]) if isinstance(got["json"], dict) else None
+        if isinstance(value, (dict, list)):
+            value = json.dumps(value)
+        ctx.note("asked the other system whether it happened", field=c["field"], value=value)
+        if value in c.get("wait", []):
+            raise TransientError(f"the other system is still working on it ({c['field']} is {value})", answered=True)
+        return got, value
 
     def reconcile(self, ctx, idem_key, effect):
         p = expr.render(ctx.step.params, ctx.env, ctx.now)
         c = p.get("check_done")
         if not c:
             return None
-        got = HttpGetStep()._call(ctx, {"url": c["url"], "auth_secret": p.get("auth_secret"), "timeout_s": p.get("timeout_s")})
-        value = got["json"].get(c["field"]) if isinstance(got["json"], dict) else None
-        ctx.note("asked the other system whether it happened", field=c["field"], value=value)
+        got, value = self._look(ctx, p)
         if value in c["done"]:
             return {**got, "checked": True}
-        if value in c.get("not_done", []):
-            return NOT_DONE
-        if value in c.get("wait", []):
-            raise TransientError(f"the other system is still working on it ({c['field']} is {value})", answered=True)
+        if value in c.get("not_done", []) or value in c.get("failed", {}):
+            return NOT_DONE  # after a `failed` value the look before sending stops it
         return None
 
+    def _send(self, ctx, p, key):
+        c = p.get("check_done") or {}
+        if c.get("first"):
+            try:
+                got, value = self._look(ctx, p)
+                if value in c["done"]:
+                    return {**got, "checked": True}
+                if value not in c["not_done"]:
+                    why = got["json"].get(c["why"]) if c.get("why") and isinstance(got["json"], dict) else None
+                    raise DataError((c.get("failed", {}).get(value) or f"the other system isn't ready for this: {c['field']} is {value}. Nothing was sent")
+                                    + (f' (it says "{ctx.scrub(str(why))[:200]}")' if why else ""), answered=True)
+            except StepError as e:
+                e.details["not_applied"] = True  # we only looked
+                raise
+        return self._call(ctx, p, idem_key=key)
+
     def run(self, ctx, p):
-        return ctx.effect("post", lambda key: self._call(ctx, p, idem_key=key), resend_safe=bool(p.get("safe_to_resend")))
+        return ctx.effect("post", lambda key: self._send(ctx, p, key), resend_safe=bool(p.get("safe_to_resend")))

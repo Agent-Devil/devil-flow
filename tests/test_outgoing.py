@@ -43,10 +43,10 @@ def sites():
     b.httpd.shutdown()
 
 
-def run(engine, method, params, key="1"):
+def run(engine, method, params, key="1", secret="very-secret-key"):
     fid = f"t_{method[5:]}"
     engine.publish({"flow": fid, "case_key": "=trigger.id", "steps": {"s": {"type": method, "params": params}}})
-    engine.secrets.put("c", "their_key", "very-secret-key")
+    engine.secrets.put("c", "their_key", secret)
     cid, _ = engine.start_case(fid, {"id": key, "email": "asha+shop@example.com&admin=1#x"}, tenant="c")
     engine.run_until_idle()
     return cid

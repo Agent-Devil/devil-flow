@@ -9,6 +9,7 @@ from devil_flow import TenantBreach
 from devil_flow.channels import Dispatcher
 from devil_flow.delivery import ACCOUNT_FOR, CHAT_FOR, HOLD, TRIES, Deliveries
 from devil_flow.security import sign
+from test_ready_first import a_key
 
 T = "brand"
 PEOPLE = {"kiran": {"address": "+919800000012", "channel": "whatsapp"}, "asha": {"address": "+919800000011", "channel": "whatsapp"}}
@@ -21,7 +22,7 @@ class Meta:
     """A WhatsApp that answers what the test says: "ok", an (http status, code) pair, or "hang up"."""
 
     def __init__(self):
-        self.answers, self.got = [], []
+        self.answers, self.got, self.words = [], [], "no"
         meta = self
 
         class H(BaseHTTPRequestHandler):
@@ -32,7 +33,7 @@ class Meta:
                 if a == "hang up":
                     self.close_connection = True
                     return
-                status, answer = (200, {"messages": [{"id": f"wamid.{len(meta.got)}"}]}) if a == "ok" else (a[0], {"error": {"message": "no", "code": a[1], "fbtrace_id": f"A{len(meta.got)}"}})
+                status, answer = (200, {"messages": [{"id": f"wamid.{len(meta.got)}"}]}) if a == "ok" else (a[0], {"error": {"message": meta.words, "code": a[1], "fbtrace_id": f"A{len(meta.got)}"}})
                 self.send_response(status)
                 self.end_headers()
                 self.wfile.write(json.dumps(answer).encode())
@@ -104,6 +105,17 @@ def test_a_lasting_reason_is_told_at_once_and_sent_again_by_hand(engine, clock, 
     assert [p["status"] for p in post.problems(T)] == ["failed"] and post.problems("other") == []
     assert post.resend("other") == 0 and post.resend(T) == 1 and post.resend(T) == 0
     assert send(engine)["sent"] == 1 and len(meta.got) == 2 and post.problems() == []
+
+
+@pytest.mark.parametrize("length", [60, 240, 420])
+@pytest.mark.parametrize("trouble", [(401, 190), (400, 100), (500, 131000)])
+def test_no_part_of_the_whatsapp_key_is_kept_or_told(engine, meta, case, trouble, length, capsys):
+    key = a_key(length)
+    engine.secrets.put(T, "whatsapp_token", key)
+    meta.words, meta.answers = f"Malformed access token {key}", [trouble]
+    assert send(engine)["failed"] == 1
+    kept = json.dumps([engine.store.all("SELECT * FROM outbox"), engine.outbox(), engine.journal(case), capsys.readouterr()], default=str)
+    assert "Malformed access token" in kept and not any(key[i:i + 12] in kept for i in range(length - 12))
 
 
 def test_it_gives_up_in_the_end_and_says_so_once(engine, clock, meta, case):

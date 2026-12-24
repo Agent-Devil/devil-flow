@@ -14,9 +14,11 @@ from __future__ import annotations
 import base64
 import hashlib
 import hmac
+import json
 import os
 import re
 from typing import Any
+from urllib.parse import quote
 
 from .errors import AccessDenied, PermanentError, TenantBreach
 from .store import check_tenant
@@ -84,13 +86,50 @@ def unseal(info: str, sealed: str) -> bytes | None:
     return None
 
 
+PIECE = 20  # letters of a key that already say too much
+
+
+def _spellings(value: str) -> set[str]:
+    """A key as it may come back: as it is, inside JSON (some write / as \\/), and inside a web address."""
+    return {value, json.dumps(value)[1:-1], value.replace("/", "\\/"), quote(value, safe="")}
+
+
+def _blank_pieces(text: str, known: list[str]) -> str:
+    """A key can also come back cut short, by the other system or by us: then its beginning or its end is there.
+    What stands right against it goes too, because it can be more of the key in another spelling."""
+    def length(rest: str, whole: list[str]) -> int:
+        """How much of `rest` belongs to a key that begins the same way."""
+        most = 0
+        for v in whole:
+            n = 0
+            while n < len(rest) and (rest[n] == v[n:n + 1] or not (rest[n].isspace() or rest[n] in "\"'<>")):
+                n += 1
+            most = max(most, n)
+        return most
+
+    for begin in {v[:PIECE] for v in known}:
+        at = 0
+        while (at := text.find(begin, at)) >= 0:
+            n = length(text[at:], [v for v in known if v.startswith(begin)])
+            text, at = text[:at] + MASK + text[at + n:], at + len(MASK)
+    for end in {v[-PIECE:] for v in known}:
+        while (at := text.rfind(end)) >= 0:
+            stop = at + PIECE
+            n = length(text[:stop][::-1], [v[::-1] for v in known if v.endswith(end)])
+            text = text[:stop - n] + MASK + text[stop:]
+    return text
+
+
 def scrub(obj: Any, values: set[str]) -> Any:
-    """Copy of obj with these exact secret values blanked out, wherever they appear."""
+    """Copy of obj with these secret values blanked out, wherever they appear, also when only a piece of one is there.
+    Do this before cutting a text short: of a key cut within its first letters nothing can be recognised."""
     if not values:
         return obj
     if isinstance(obj, str):
-        for v in values:
+        known = sorted({s for v in values for s in _spellings(v)}, key=len, reverse=True)
+        for v in known:
             obj = obj.replace(v, MASK)
+        obj = _blank_pieces(obj, [v for v in known if len(v) > PIECE])
         return obj
     if isinstance(obj, dict):
         return {scrub(k, values): scrub(v, values) for k, v in obj.items()}

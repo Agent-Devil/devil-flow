@@ -194,7 +194,9 @@ Anything that changes the outside world (posting to Tally, paying, sending a mes
 
 On a re-run, a committed effect is reused, not repeated. If there is an intent with no commit (we crashed
 in the middle), the step asks the outside system whether it happened (`reconcile`; for `http.post`, set `check_done`,
-as the Instagram flow does). A plain refusal (wrong key, bad data, too many requests) counts as not done. If it can't be known,
+as the Instagram flow does). With `first: true` it asks before sending too, for a system that needs time to prepare, and
+`failed` says what the person should do when it could not. A plain refusal (wrong key, bad data, too many requests)
+counts as not done. If it can't be known,
 a person checks and tells the engine (`confirm_effect` or `clear_effect`).
 
 **Lists that come in pages.** Shops and CRMs give a long list one page at a time (Shopify 50 orders, WooCommerce 10).
