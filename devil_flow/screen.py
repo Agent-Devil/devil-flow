@@ -20,6 +20,7 @@ import base64
 import hashlib
 
 from . import asks, company_screen, design_screen, intake
+from .duties import Duties
 from .sight import ASKER, OPEN, plain
 from .store import loads
 
@@ -38,6 +39,7 @@ def _stuck(session, case: dict, level: str) -> list[dict]:
     reads = session.sight.may_read_request(case["case_id"], level)
     out = []
     events = None
+    duties = Duties(eng).of(case["case_id"])
     for t in eng.tasks(case["case_id"]):
         if t["status"] not in ("waiting", "needs_human", "blocked"):
             continue
@@ -48,12 +50,14 @@ def _stuck(session, case: dict, level: str) -> list[dict]:
             continue  # an approval (shown in its own list) or an outside system
         if level != "full" and (t["status"] != "waiting" or last["assignee"] != session.user.user_id):
             continue
-        sent = _task_message(eng, case["case_id"], t["step_id"])
+        sent = task_message(eng, case["case_id"], t["step_id"])
         item = {"case_id": case["case_id"], "step": t["step_id"], "since": case["updated_at"],
                 "title": last.get("title") or f"{case['flow_id'].replace('_', ' ')}: {t['step_id'].replace('_', ' ')}",
                 "with": last.get("assignee"), "mine": last.get("assignee") == session.user.user_id,
                 "why": last.get("error") or sent.get("text") or "", "facts": plain(eng.case(case["case_id"])["trigger"]) if reads else {}}
         flow = eng._case_flow(case["case_id"])
+        duty = duties.get((t["step_id"], last.get("assignee"))) or {}
+        item.update(due=duty.get("due_at"), cannot=bool(duty.get("cannot")))
         if t["status"] == "waiting" and (item["mine"] or (session.can("fix") and level == "full")) and session.can("finish_task"):
             asked = asks.fields(flow, t["step_id"], sent.get("data"))
             item["finish"] = {"fields": asked, "simple": asked is not asks.TOO_COMPLEX}
@@ -72,11 +76,11 @@ def _fix(eng, flow, case_id: str, step_id: str) -> dict:
             "approval": flow.steps[step_id].type == "approval.gate"}
 
 
-def _task_message(eng, case_id: str, step_id: str) -> dict:
+def task_message(eng, case_id: str, step_id: str) -> dict:
     """What the person was sent with their task."""
     for r in eng.store.all("SELECT body FROM outbox WHERE case_id = ? AND tenant = ? ORDER BY created_at DESC", (case_id, eng.tenant)):
         body = loads(r["body"])
-        if body.get("kind") == "human_task" and body.get("step") == step_id:
+        if body.get("kind") == "human_task" and body.get("step") == step_id and not body.get("reminder"):
             return body
     return {}
 

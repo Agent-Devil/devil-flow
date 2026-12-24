@@ -110,6 +110,7 @@ maps how the company works and ranks its problems by cost. It is tested with a s
 | [devil_flow/security.py](devil_flow/security.py) | Encrypted secrets per client, signed approvals, masking secrets in the journal |
 | [devil_flow/privacy.py](devil_flow/privacy.py) | Masks private details before anything goes to an AI model |
 | [devil_flow/access.py](devil_flow/access.py) | People, roles, and sessions limited to one client |
+| [devil_flow/duties.py](devil_flow/duties.py) | Due dates, reminders, "I can't", and handing a task or all of one's work to a colleague |
 | [devil_flow/answers.py](devil_flow/answers.py) | Whoever asks hears how it ended, also when nobody answers; messages about private requests say nothing about them |
 | [devil_flow/sight.py](devil_flow/sight.py) | Who sees which case: what involves them, flows the owner opened to them, and private requests |
 | [SECURITY.md](SECURITY.md) | What is protected, on which database, and what is not yet |
