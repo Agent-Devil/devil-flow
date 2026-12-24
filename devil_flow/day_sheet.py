@@ -13,7 +13,7 @@ cases stuck at the same step are one line, so an outage doesn't fill the sheet.
 | yours      | what waits for the reader                                            | only the reader          |
 | no_cover   | someone who approves is away, now or within three days, with nobody  | owner                    |
 | rules      | a private flow is new or was changed                                 | owner                    |
-| joined     | who was let in by someone else                                       | owner                    |
+| joined     | who was let in by someone else; stays until the owner knows them     | owner                    |
 
 A lead doesn't read here that things wait for the owner. Staff get no sheet: they have their own list. Nothing here
 counts who is slow, and a line is gone when the work is done.
@@ -147,9 +147,9 @@ class DaySheet:
         return list(out.values())
 
     def _joined(self) -> list[dict]:
-        rows = [r for r in self._signin.logged(self.user.tenant) if r["what"] == "joined" and r["by"] != self.user.user_id and r["at"] > self._since()]
-        return [{"kind": "joined", "count": 1, "since": r["at"], "who": person(r["who"]), "by": person(r["by"]), "cases": [], "title": None}
-                for r in reversed(rows)]
+        """Who a manager let in. The line goes when the owner says they know them (POST /people/{id}/known)."""
+        return [{"kind": "joined", "count": 1, "since": r["at"], "who": person(r["user_id"]), "by": person(r["by_user"]), "cases": [], "title": None}
+                for r in self._signin.vouched(self.user.tenant)]
 
     def _keeps(self) -> dict | None:
         row = self.store.one("SELECT c.flow_id, j.step_id, COUNT(DISTINCT j.case_id) AS n FROM journal j JOIN cases c ON c.case_id = j.case_id "

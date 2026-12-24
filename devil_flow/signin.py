@@ -11,6 +11,11 @@ Joining, for someone who is not on the list yet:
 2. The new phone sends a name and shows a two-digit number.
 3. The owner or a manager types that number on their own phone, which they can only do standing next to the other one.
    Three wrong numbers end the request. A manager can let in staff; only the owner gives anyone the right to approve.
+4. Until the owner has said once that they know this person, whoever let them in can't answer their requests (`vouched`).
+   Otherwise a manager could ask in the name of a colleague who doesn't exist, and say yes.
+
+An id made here has a random end. Flows name people by id, so a stranger who joins as "Accountant" must not become the
+"accountant" that some flow asks, today or later.
 
 Leaving is one tap and is never held up: every device is signed out at once. What waited for that person can go to a
 colleague in the same tap, who then also gets what the flows would still send to them.
@@ -25,8 +30,10 @@ import re
 import secrets
 import unicodedata
 
+from .contacts import contact
 from .errors import AccessDenied
 from .savings import IST
+from .store import loads
 
 ALPHABET = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ"  # without 0, O, 1 and I, which people mix up
 CODE_LASTS = 600
@@ -152,11 +159,27 @@ class SignIn:
                        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", ("dev_" + secrets.token_hex(8), tenant, user_id, token_hash, name, int(shared),
                                                                 by, now, now, now + (SHARED_LASTS if shared else DEVICE_LASTS)))
         self.log(tenant, by, "signed_in", user_id, name)
+        if by != user_id:
+            self._tell(tenant, user_id, f"A new phone or computer was signed in as you: {name}, let in by {self.name(tenant, by) or by}. "
+                                        "If that wasn't you, open the app and sign it out.")
+
+    def _tell(self, tenant: str, user_id: str, text: str) -> None:
+        """A message to someone about themselves, if a flow or form of this client knows how to reach them.
+        Not from a flow that all clients share: its "ravi" may be someone else's."""
+        rows = self.store.all("SELECT doc FROM doors WHERE tenant = ?", (tenant,)) + self.store.all(
+            "SELECT doc FROM flows f WHERE tenant = ? AND version = (SELECT MAX(version) FROM flows g WHERE g.tenant = f.tenant AND g.flow_id = f.flow_id)", (tenant,))
+        for r in rows:
+            config = loads(r["doc"]).get("config")
+            to = contact(config, user_id)
+            if to and to.get("address"):
+                self.engine.enqueue_message(None, to.get("channel", "console"), to["address"],
+                                            {"kind": "notice", "text": text, "via": config.get("whatsapp")}, tenant=tenant)
+                return
 
     def device(self, token: str) -> dict | None:
         """The device with this token, and its person's role now. Using it keeps it signed in, unless it is shared."""
         now = self._now()
-        d = self.store.one("SELECT d.device_id, d.tenant, d.user_id, d.shared, d.seen_at, d.expires_at, u.role FROM devices d "
+        d = self.store.one("SELECT d.device_id, d.tenant, d.user_id, d.name, d.let_in_by, d.shared, d.seen_at, d.expires_at, u.role FROM devices d "
                            "JOIN users u ON u.tenant = d.tenant AND u.user_id = d.user_id WHERE d.token_hash = ?", (hashed(token),))
         if d is None or d["expires_at"] <= now:
             return None
@@ -205,8 +228,9 @@ class SignIn:
 
     def joining(self, tenant: str) -> list[dict]:
         """Who asks to join now. The number is left out: it has to be read from the other phone."""
-        return self.store.all("SELECT join_id AS id, name, job, asked_at FROM joins WHERE tenant = ? AND state = 'waiting' AND asked_at > ? "
+        rows = self.store.all("SELECT join_id AS id, name, job, asked_at FROM joins WHERE tenant = ? AND state = 'waiting' AND asked_at > ? "
                               "ORDER BY asked_at, join_id", (tenant, self._now() - JOIN_LASTS))
+        return [{**r, "same_name": self.same_name(tenant, r["name"])} for r in rows]
 
     def refuse(self, tenant: str, join_id, by: str) -> None:
         with self.store.tx():
@@ -223,18 +247,18 @@ class SignIn:
             raise ValueError("this request to join is over; ask them to scan the code again")
         return self.store.one("SELECT * FROM joins WHERE join_id = ?", (join_id,))
 
-    def let_in(self, tenant: str, join_id, number, role: str, title, by: str, add) -> dict:
-        """`add(user_id, role)` puts the person on the list."""
+    def let_in(self, tenant: str, join_id, number, role: str, title, by: str, add, known: bool) -> dict:
+        """`add(user_id, role)` puts the person on the list. `known`: it is the owner who lets them in."""
         title = words(title, "the job title", 80, needed=False)
         with self.store.tx():
-            # two people called Raju at the same moment: the second waits here for the first, so they get two ids
-            self.store.run("UPDATE codes SET made_by = made_by WHERE tenant = ? AND user_id IS NULL", (tenant,))
             j = self._claim(tenant, join_id)
             if secrets.compare_digest(str(number).strip().encode(), j["number"].encode()):
                 user_id = self.free_id(tenant, j["name"])
                 add(user_id, role)
                 self.call(tenant, user_id, j["name"], title)
                 self.log(tenant, by, "joined", user_id, role)
+                if not known:
+                    self.store.run("INSERT INTO vouched (tenant, user_id, by_user, at) VALUES (?, ?, ?, ?)", (tenant, user_id, by, self._now()))
                 self._add_device(tenant, user_id, j["token_hash"], j["device"], False, by)
                 self.store.run("UPDATE joins SET state = 'in' WHERE join_id = ?", (join_id,))
                 return {"user_id": user_id}
@@ -244,11 +268,30 @@ class SignIn:
         raise ValueError("that is not the number; ask them to scan the code again" if over else "that is not the number on their phone")
 
     def free_id(self, tenant: str, name: str) -> str:
-        """An id nobody has or had. Names in other scripts have no letters we can use in one."""
+        """An id nobody has or had, and that nobody could have meant. Names in other scripts have no letters for one."""
         first = unicodedata.normalize("NFKD", name.split()[0]).encode("ascii", "ignore").decode().lower()
         base = re.sub(r"[^a-z0-9]", "", first).lstrip("0123456789")[:40] or "person"
         taken = {r["user_id"] for t in ("users", "former_users") for r in self.store.all(f"SELECT user_id FROM {t} WHERE tenant = ?", (tenant,))}
-        return next(i for i in (base, *(f"{base}{n}" for n in range(2, len(taken) + 3))) if i not in taken)
+        while True:
+            new = f"{base}-{''.join(secrets.choice(ALPHABET.lower()) for _ in range(4))}"
+            if new not in taken:
+                return new
+
+    def same_name(self, tenant: str, name: str) -> bool:
+        """Is someone here called this already? On the screens the two would look the same."""
+        rows = self.store.all("SELECT p.name FROM profiles p JOIN users u ON u.tenant = p.tenant AND u.user_id = p.user_id WHERE p.tenant = ?", (tenant,))
+        return name.casefold() in {r["name"].casefold() for r in rows}
+
+    def vouched(self, tenant: str) -> list[dict]:
+        """People a manager let in, whom the owner has not said yet that they know."""
+        return self.store.all("SELECT user_id, by_user, at FROM vouched WHERE tenant = ? ORDER BY at, user_id", (tenant,))
+
+    def know(self, tenant: str, user_id: str, by: str) -> bool:
+        with self.store.tx():
+            new = self.store.run("DELETE FROM vouched WHERE tenant = ? AND user_id = ?", (tenant, user_id)) > 0
+            if new:
+                self.log(tenant, by, "known", user_id)
+        return new
 
     # ------------------------------------------------------------------ leaving
 

@@ -10,7 +10,7 @@ from devil_flow.api import Api
 from devil_flow.signin import CODE_LASTS, DEVICE_LASTS, JOIN_LASTS, MANY_JOINS, SHARED_LASTS
 from devil_flow.store import CLIENT_TABLES
 from test_api import call, serve
-from test_away import DAY, ask, asked, publish, team, zero  # noqa: F401  team is a fixture
+from test_away import DAY, ask, asked, publish, say, team, zero  # noqa: F401  team is a fixture
 
 A, B = "kaveri", "lotus"
 
@@ -148,10 +148,10 @@ def test_joining_with_both_phones_in_the_same_place(engine, team, door):
             team[who].joining()
         with pytest.raises(AccessDenied):
             team[who].let_in(j["id"], new["number"])
-    assert team["ravi"].let_in(j["id"], f" {new['number']} ", title="Driver") == {"user_id": "sunil"}
+    sunil_id = team["ravi"].let_in(j["id"], f" {new['number']} ", title="Driver")["user_id"]
     assert door.asked(new["token"]) == {"state": "in"}
     sunil = Users(engine).login(new["token"])
-    assert sunil.me() == {"tenant": A, "user_id": "sunil", "role": "member", "name": "Sunil Kumar", "title": "Driver"}
+    assert sunil.me() == {"tenant": A, "user_id": sunil_id, "role": "member", "name": "Sunil Kumar", "title": "Driver"}
     assert (team["boss"].people_log()[1]["what"], team["boss"].people_log()[1]["by"]["id"]) in (("joined", "ravi"), ("signed_in", "ravi"))
     with pytest.raises(ValueError, match="over"):
         team["ravi"].let_in(j["id"], new["number"])
@@ -224,21 +224,94 @@ def test_another_company_cannot_let_them_in(engine, team, door):
         theirs.sign_in_code("raju")
 
 
-def test_ids_are_never_shared_or_used_again(engine, team, door):
+def let_in(engine, who, name, wall=None):
+    """Someone with this name joins, and `who` lets them in. Their session."""
+    door = SignIn(engine)
+    new = door.ask(wall or door.code(A, None, "boss")["code"], name)
+    who.let_in(who.joining()[-1]["id"], new["number"])
+    return Users(engine).login(new["token"])
+
+
+def test_ids_say_who_it_is_but_are_never_what_a_flow_could_mean(engine, team, door):
     wall = team["boss"].join_code()["code"]
-    team["boss"].remove_person("raju")
-    got = []
-    for name in ("Raju", "Raju Singh", "राजू", "Élodie", "42", "राजू"):
-        new = door.ask(wall, name)
-        got.append(team["boss"].let_in(team["boss"].joining()[0]["id"], new["number"])["user_id"])
-    assert got == ["raju2", "raju3", "person", "elodie", "person2", "person3"]
-    asks = [door.ask(wall, "Kiran") for _ in range(4)]
-    ids = {j["id"]: None for j in team["boss"].joining()}
-    numbers = {r["join_id"]: r["number"] for r in engine.store.all("SELECT join_id, number FROM joins")}
+    ids = [let_in(engine, team["boss"], name, wall).user.user_id for name in ("Raju", "Raju Singh", "राजू", "Élodie", "42", "राजू")]
+    assert [i.split("-")[0] for i in ids] == ["raju", "raju", "person", "elodie", "person", "person"]
+    assert len(set(ids)) == 6 and all(len(i.split("-")[1]) == 4 for i in ids)
+    for _ in range(4):
+        door.ask(wall, "Kiran")
+    numbers = engine.store.all("SELECT join_id, number FROM joins WHERE state = 'waiting'")
     with ThreadPoolExecutor(4) as pool:
-        users = list(pool.map(lambda i: team["ravi"].let_in(i, numbers[i])["user_id"], ids))
-    assert sorted(users) == ["kiran", "kiran2", "kiran3", "kiran4"]
-    assert len({Users(engine).login(a["token"]).user.user_id for a in asks}) == 4
+        assert len(set(pool.map(lambda r: team["ravi"].let_in(r["join_id"], r["number"])["user_id"], numbers))) == 4
+
+
+def test_a_name_on_the_join_form_does_not_take_a_place_in_a_flow(engine, team):
+    engine.publish({"flow": "ask", "private": True, "config": {"people": {"accountant": {"address": "acc"}}}, "steps": {
+        "g": {"type": "approval.gate", "params": {"message": "Salary advance?", "policy": {"bands": [{"up_to": None, "approvers": ["accountant"]}]}}}}})
+    cid = ask(engine, team)
+    stranger = let_in(engine, team["ravi"], "Accountant")
+    assert stranger.approvals() == [] and stranger.card(cid)["sees"] == "none"
+    assert say(engine, "accountant", cid)["approved"]
+
+
+def test_whoever_let_someone_in_cannot_answer_them_until_the_owner_knows_them(engine, team):
+    from devil_flow.flow import parse_flow
+    from devil_flow.intake import who_decides
+    publish(engine, amount=0, policy={"bands": [{"up_to": None, "approvers": ["ravi"]}]}, escalate=("boss",))
+    suresh = let_in(engine, team["ravi"], "Suresh")
+    me = suresh.user.user_id
+    doc = {"flow": "f", "steps": {"g": {"type": "approval.gate", "params": {"message": "?", "maker": "=case.started_by", "policy": {
+        "bands": [{"up_to": None, "approvers": ["ravi", "asha"]}]}}}}}
+    form = lambda: [p["id"] for p in who_decides(parse_flow(doc), me, engine=engine.for_tenant(A))]  # noqa: E731
+    cid = ask(engine, {"s": suresh}, who="s")
+    assert asked(engine, cid) == ["boss"] and form() == ["asha"]
+    team["asha"].set_away("2026-01-06", "ravi")  # not by standing in either
+    publish(engine, amount=0, policy={"bands": [{"up_to": None, "approvers": ["asha"]}]})
+    assert asked(engine, ask(engine, {"s": suresh}, who="s")) == ["asha"]
+    (row,) = [p for p in team["boss"].people() if p["let_in_by"]]
+    assert (row["user_id"], row["let_in_by"]["id"]) == (me, "ravi")
+    for who in ("ravi", "raju"):
+        with pytest.raises(AccessDenied):
+            team[who].know(me)
+    assert team["boss"].know(me) and not team["boss"].know(me) and form() == ["ravi", "asha"]
+    zero(engine)
+    assert asked(engine, ask(engine, {"s": suresh}, who="s")) == ["ravi"]
+    lata = let_in(engine, team["boss"], "Lata")
+    assert asked(engine, ask(engine, {"s": lata}, who="s")) == ["ravi"] and not [p for p in team["boss"].people() if p["let_in_by"]]
+
+
+def test_a_new_device_from_someone_else_is_announced_and_recorded(engine, team):
+    shared = phone(engine, team["boss"].sign_in_code("ravi")["code"], "x")[1]  # a flow all clients share may mean another Ravi
+    assert not [m for m in engine.outbox() if m["recipient"] == "ravi"] and len(shared.devices()) == 1
+    shared.sign_out()
+    publish(engine.for_tenant(A))  # this client's own flow knows how to reach ravi
+    own = phone(engine, team["ravi"].sign_in_code()["code"], "Ravi's phone")[1]
+    assert own.new_devices() == [] and not [m for m in engine.outbox() if m["recipient"] == "ravi"]
+    false = phone(engine, team["boss"].sign_in_code("ravi")["code"], "Boss's laptop")[1]
+    (m,) = [m for m in engine.outbox() if m["recipient"] == "ravi"]
+    assert "Boss's laptop, let in by boss" in m["body"]["text"] and m["case_id"] is None
+    assert [d["name"] for d in own.new_devices()] == ["Boss's laptop"] and false.new_devices() == []
+    zero(engine.for_tenant(A))
+    cid = ask(engine, team)
+    false.decide(engine.approvals(cid)[0]["approval_id"], "approve")
+    assert "Approve on Boss's laptop, let in by boss" in team["boss"].audit(cid)
+    engine.clock.advance(8 * DAY)
+    assert own.new_devices() == []
+
+
+def test_two_people_with_one_name(engine, team, door):
+    let_in(engine, team["boss"], "Ravi Teja")
+    wall = team["boss"].join_code()["code"]
+    door.ask(wall, "ravi  TEJA")
+    door.ask(wall, "Sunil")
+    assert {j["name"]: j["same_name"] for j in team["ravi"].joining()} == {"ravi TEJA": True, "Sunil": False}
+    assert team["boss"].add_named("Ravi Teja", "member")["same_name"]
+
+
+def test_ops_hears_when_a_flow_asks_someone_who_may_not_answer(engine, team):
+    publish(engine, amount=0, policy={"bands": [{"up_to": None, "approvers": ["ravi"]}]})
+    team["boss"].change_role("ravi", "member")
+    ask(engine, team)
+    assert "ravi was asked, but can't approve here" in [m["body"]["text"] for m in engine.outbox() if m["recipient"] == "desk"][-1]
 
 
 def test_names_can_be_in_any_script_but_not_pretend(engine, team, door):
@@ -348,16 +421,20 @@ def test_over_http(engine, team, base):
     new = call(base, "POST", "/join", {"code": wall["code"], "name": "सुनील", "job": "I drive"})[1]
     (j,) = call(base, "GET", "/joining", headers=ravi)[1]["joining"]
     assert call(base, "POST", f"/joining/{j['id']}/let-in", {"number": "1"}, ravi)[0] == 400
-    assert call(base, "POST", f"/joining/{j['id']}/let-in", {"number": new["number"], "title": "Driver"}, ravi) == (200, {"user_id": "person"})
+    assert call(base, "POST", f"/joining/{j['id']}/let-in", {"number": new["number"], "title": "Driver"}, ravi)[0] == 200
     assert call(base, "POST", "/join/check", {"token": new["token"]}) == (200, {"state": "in"})
     sunil = key(new["token"])
+    person = call(base, "GET", "/me", headers=sunil)[1]["user_id"]
     assert call(base, "POST", "/people/ravi/name", {"name": "Ravi Teja", "title": "Purchases"}, boss)[0] == 200
+    assert call(base, "POST", f"/people/{person}/known", {}, ravi)[0] == 403
+    assert call(base, "POST", f"/people/{person}/known", {}, boss) == (200, {"new": True})
     cid = ask(engine, {"x": Users(engine).login(new["token"])}, who="x")
     (w,) = call(base, "GET", f"/cases/{cid}/card", headers=sunil)[1]["with"]
     assert (w["id"], w["name"], w["title"]) == ("ravi", "Ravi Teja", "Purchases")
     names = {p["id"]: p["name"] for p in call(base, "GET", "/colleagues", headers=sunil)[1]["colleagues"]}
-    assert names["person"] == "सुनील" and "vik" not in names
-    assert call(base, "POST", "/people", {"name": "Lata", "role": "member"}, boss) == (201, {"user_id": "lata"})
+    assert names[person] == "सुनील" and "vik" not in names
+    assert call(base, "POST", "/people", {"name": "Lata", "role": "member"}, boss)[1]["same_name"] is False
+    assert call(base, "POST", f"/people/{person}/known", {}, boss) == (200, {"new": False})
     for path in ("/people/log", "/people/left-behind", "/devices"):
         assert call(base, "GET", path, headers=boss)[0] == 200
         assert call(base, "GET", path, headers=sunil)[0] == (200 if path == "/devices" else 403)

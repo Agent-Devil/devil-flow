@@ -98,6 +98,7 @@ class Users:
             self.store.run("INSERT INTO successors (tenant, user_id, role, set_by, set_at) SELECT tenant, user_id, role, 'devil.ai', ? FROM users "
                            "WHERE tenant = ? AND user_id = ? ON CONFLICT DO NOTHING", (self.engine.clock.now(), tenant, user_id))
             self.store.run("DELETE FROM flow_openings WHERE tenant = ? AND user_id = ?", (tenant, user_id))
+            self.store.run("DELETE FROM vouched WHERE tenant = ? AND user_id = ?", (tenant, user_id))
             self.store.run("DELETE FROM away WHERE tenant = ? AND user_id = ?", (tenant, user_id))
             self.store.run("UPDATE away SET stand_in = NULL WHERE tenant = ? AND stand_in = ?", (tenant, user_id))
             for state, column in (("not_me", "answerer"), ("withdrawn", "asker")):  # the asker picks someone else, instead of waiting
@@ -323,7 +324,14 @@ class Session:
         if not mine:
             raise AccessDenied("this approval was not sent to you")
         # logging in proves who this is, so the session signs for them instead of a message link
-        return self._engine.decide(approval_id, self.user.user_id, decision, sign(approval_id, decision), note)
+        return self._engine.decide(approval_id, self.user.user_id, decision, sign(approval_id, decision), note, via=self._with())
+
+    def _with(self) -> str | None:
+        """What this person is signed in with, for the record of a yes."""
+        if not self._device or not self._device.get("name"):
+            return None
+        by = self._device["let_in_by"]
+        return f"on {self._device['name']}" + (f", let in by {by}" if by != self.user.user_id else "")
 
     def resolve(self, case_id: str, step_id: str, action: str, output: dict | None = None, note: str | None = None) -> None:
         self._need("fix")
@@ -380,6 +388,11 @@ class Session:
         p = self._signin.profile(self.user.tenant, self.user.user_id)
         return {"tenant": self.user.tenant, "user_id": self.user.user_id, "role": self.user.role, **p}
 
+    def new_devices(self) -> list[dict]:
+        """Devices someone else let in as this person in the last week, for the other devices to show."""
+        since = self._engine.clock.now() - 7 * 86400
+        return [d for d in self.devices() if d["let_in_by"]["id"] != self.user.user_id and not d["this"] and d["created_at"] > since]
+
     @property
     def _signin(self) -> SignIn:
         return SignIn(self._all)
@@ -427,7 +440,8 @@ class Session:
             if role not in ROLES or role == "engineer":
                 raise AccessDenied("only Devil.ai can add an engineer" if role == "engineer" else "there is no such role")
         return self._signin.let_in(self.user.tenant, join_id, number, role, title, self.user.user_id,
-                                   lambda user_id, r: Users(self._all).add(self.user.tenant, user_id, r, valid_days=0))
+                                   lambda user_id, r: Users(self._all).add(self.user.tenant, user_id, r, valid_days=0),
+                                   known=self.user.role == "owner")
 
     def refuse_join(self, join_id: str) -> None:
         self._need("welcome")
@@ -436,7 +450,8 @@ class Session:
     # people
     def people(self) -> list[dict]:
         self._need("people")
-        return Users(self._all).list(self.user.tenant)
+        vouched = {v["user_id"]: v["by_user"] for v in self._signin.vouched(self.user.tenant)}
+        return [{**p, "person": person(p["user_id"]), "let_in_by": person(vouched.get(p["user_id"]))} for p in Users(self._all).list(self.user.tenant)]
 
     def colleagues(self) -> list[dict]:
         """Everyone who can be given a task, for a list to choose from."""
@@ -475,12 +490,13 @@ class Session:
         """Add someone by name. They get in with a sign-in code."""
         self._need("people")
         name, title = words(name, "the name", 60), words(title, "the job title", 80, needed=False)
+        same = self._signin.same_name(self.user.tenant, name)
         with self._all.store.tx():
             user_id = self._signin.free_id(self.user.tenant, name)
             self.add_person(user_id, role)
             self._signin.sign_out(self.user.tenant, user_id)
             self._signin.call(self.user.tenant, user_id, name, title)
-        return {"user_id": user_id}
+        return {"user_id": user_id, "same_name": same}
 
     def name_person(self, user_id: str, name: str, title: str | None = None) -> None:
         """Only the owner gives names, so nobody can call themselves the boss."""
@@ -497,7 +513,13 @@ class Session:
         self._not_an_engineer(user_id)
         with self._all.store.tx():
             Users(self._all).change_role(self.user.tenant, user_id, role)
+            self._signin.know(self.user.tenant, user_id, self.user.user_id)
             self._signin.log(self.user.tenant, self.user.user_id, "role", user_id, role)
+
+    def know(self, user_id: str) -> bool:
+        """The owner says that this person, whom a manager let in, is real."""
+        self._not_an_engineer(user_id)
+        return self._signin.know(self.user.tenant, user_id, self.user.user_id)
 
     def sign_out_person(self, user_id: str) -> int:
         """A lost phone: every device of this person is signed out."""
