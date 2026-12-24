@@ -51,6 +51,9 @@ credit and print the tokens used. The model is `claude-opus-5-6`; set `DEVIL_ARC
 list to change it or add fallbacks. If Claude declines a request, the API may answer with another Claude model
 instead; the model that answered is saved with the draft.
 
+The step list and the company are the same for every round and every job of one company, so they are cached for five minutes:
+sent again in that time, they cost about a twentieth. A single call on its own pays about a quarter more for that part.
+
 ## How a draft is made
 
 1. **Fetch.** It gets the job, the company profile and the tech list. It also sees the names of the field skills and of the
@@ -108,7 +111,8 @@ first.
   that code.
 - It reads field skills and the company's documents. It cannot search the web or look inside a client's systems.
 - Questions and risks are shown on the draft page. Nothing sends them to a phone yet.
-- Answers about tech are kept with the proposal. Put them in the company profile, or the next job asks again.
+- Answers about tech are used again for the company's next jobs for 180 days, with the date they were given. "I don't know"
+  is asked again. Put lasting answers in the company profile.
 - The desk trusts the name it is given. Checking who is signed in is the app's job.
 - It drafts new flows only; it cannot change one that is already live.
 - A practice run plays one example, so some branches may not run. The approver is told which steps did not.
