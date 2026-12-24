@@ -31,6 +31,7 @@ def site():
         demo.messages.deliver()
         return code, d
 
+    ask.owner = Users(demo.engine).add("kaveri", "kavya", "owner")
     ask.said = said  # every message that went out
 
     def see(who):
@@ -139,3 +140,13 @@ def test_an_unclear_request_is_refused_and_starts_nothing(site, door, values):
     _, ask, see, *_ = site
     assert ask("asha", door, **values)[0] == 400
     assert not [c for c in see("asha")["asked"] if c["flow"] == FORMS[door]["flow"]]
+
+
+def test_every_list_the_page_asks_for_is_there(site):
+    """The page's code isn't run here. This finds a route that was renamed under it."""
+    base, *_ = site
+    asked_for = set(re.findall(r"call\('GET', '(/[^']+)'\)", home_screen.SCRIPT))
+    assert {"/app/data", "/me", "/joining", "/people", "/devices", "/colleagues", "/away", "/day-sheet"} <= asked_for
+    key = site[1].owner
+    for path in asked_for:
+        assert call(base, "GET", path, headers={"Authorization": f"Bearer {key}"})[0] == 200, path

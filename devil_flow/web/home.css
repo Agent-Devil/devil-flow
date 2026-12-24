@@ -118,3 +118,5 @@ nav.tight button:not([aria-current]) span{display:none}
 .qr{stroke:none;display:block;width:min(100%,17rem);height:auto;margin:0 auto}.code{font-size:min(1.8rem,8vw);font-weight:700;text-align:center;letter-spacing:.04em}
 nav button{position:relative}nav i{position:absolute;top:.1rem;left:calc(50% + .5rem);min-width:1.35rem;height:1.35rem;border-radius:1rem;background:var(--gold);color:#000;font:700 .85rem/1.45rem Anek,sans-serif;text-align:center}
 #view>section:first-child>h2{margin-top:.75rem}section>.mute+.btn{margin-top:.75rem}
+.today .stubs button{display:grid;grid-template-columns:5.6rem 1fr;gap:1rem;align-items:center;width:100%;text-align:start}.today .stubs li{display:block}
+.notice span{display:block}.slip .link{color:#000;justify-self:start}

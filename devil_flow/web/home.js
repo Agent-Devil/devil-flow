@@ -39,6 +39,11 @@ const niceDates = t => String(t).replace(/\b\d{4}-\d\d-\d\d\b/g, d => {
   const x = new Date(d + 'T12:00:00');
   return isNaN(x) ? d : x.toLocaleDateString('en-IN', {weekday: 'short', day: 'numeric', month: 'short'});
 });
+// The server's reasons are written for the record: 'asha' becomes a name, and the reason a sentence.
+function sentence(text) {
+  const t = String(text).replace(/'([\w.-]+)'/g, (all, id) => { const p = org && org.colleagues.find(x => x.id === id); return p ? who(p) : all; });
+  return t[0].toUpperCase() + t.slice(1) + (/[.?!]$/.test(t) ? '' : '.');
+}
 function since(seconds) {
   const then = new Date(seconds * 1000), day = d => new Date(d).setHours(0, 0, 0, 0), days = Math.round((day(new Date()) - day(then)) / 864e5);
   if (days <= 0) return 'since ' + then.toLocaleTimeString('en-IN', {hour: 'numeric', minute: '2-digit'}).replace(/\s/g, '\u00a0');
@@ -130,7 +135,7 @@ function askFor({title, about, fields, action, send, done, stamp: mark, after}) 
   let sure = false;
   wrong.setAttribute('role', 'alert');
   form.noValidate = true;
-  const stop = (said, input) => { const text = said[0].toUpperCase() + said.slice(1); wrong.replaceChildren(el('p', 'warn', icon('triangle-alert'), el('span', '', text))); go.disabled = back.disabled = false; if (input) input.focus(); };
+  const stop = (said, input) => { const text = sentence(said); wrong.replaceChildren(el('p', 'warn', icon('triangle-alert'), el('span', '', text))); go.disabled = back.disabled = false; if (input) input.focus(); };
   form.oninput = () => { wrong.replaceChildren(); sure = false; };
   form.onsubmit = async e => {
     e.preventDefault();
@@ -224,7 +229,7 @@ function workSlip(s) {
     action: 'Send', send: v => call('POST', step + '/new-date', v), done: 'Your day is saved. Whoever asked for this hears it.'}), s.due ? 'Another day' : 'Name a day');
   const cannot = !s.cannot && button('', () => askFor({title: 'What is in the way?', about: about(), fields: [{name: 'reason', label: 'Say why', kind: 'long', max: 500, required: true}],
     action: 'Send', stamp: 'Can\'t', send: v => call('POST', step + '/cannot', v), done: 'Whoever asked for this hears it now.'}), 'I can\'t');
-  return {body: [el('h2', '', titleOf(s)), s.why && el('p', '', niceDates(s.why)), more(facts(s.facts)), el('p', '', whenLine(s)),
+  return {body: [el('h2', '', titleOf(s)), s.why && el('p', '', niceDates(s.why)), more(facts(s.facts)), el('p', '', whenLine(s)), org && org.colleagues.length > 1 && button('link', () => handOn(s, step), 'Give it to someone else'),
     !simple && el('p', '', 'This one needs a longer answer. Open it in the full list below.')],
   stub: [simple && button('yes', () => askFor({title: 'Finish this?', about: el('p', '', titleOf(s)),
     fields: s.finish.fields.map(f => ({...f, label: words(f.name)})), action: 'Done', stamp: 'Done',
@@ -243,7 +248,7 @@ function nextSlip(d) {
   const {body, stub} = first ? (first.kind === 'answer' ? answerSlip : workSlip)(first.x) : {body: [el('h2', '', text), el('p', '', 'When something does, it shows here.')], stub: null};
   const slip = el('article', 'slip' + (!stub ? ' bare' : stub.filter(Boolean).length > 2 ? ' three' : ''), el('div', 'body', el('div', 'top', el('p', '', label), read), ...body), stub && el('div', 'stub', ...stub));
   slip.id = 'slip';
-  return el('section', '', el('div', 'pile' + (more > 1 ? ' many' : more ? ' two' : ''), slip), more > 0 && el('p', 'after', more + ' more after this'));
+  return el('section', '', el('div', 'pile' + (more > 1 ? ' many' : more > 0 ? ' two' : ''), slip), more > 0 && el('p', 'after', more + ' more after this'));
 }
 // The answer is stamped on the slip and the slip leaves, so it is clear which one was answered.
 async function stamp(text) {
@@ -291,7 +296,7 @@ function cameBack(news) {
   const lines = latest(news), shown = lines.slice(0, AT_ONCE), more = lines.length - shown.length, cases = new Set(shown.map(n => n.case_id));
   const read = button('btn', async () => {
     read.disabled = true;
-    try { await call('POST', '/news/seen', {ids: news.filter(n => cases.has(n.case_id)).map(n => n.id)}); await load(); } catch (err) { read.disabled = false; say(err.message); }
+    try { await call('POST', '/news/seen', {ids: news.filter(n => cases.has(n.case_id)).map(n => n.id)}); await load(); } catch (err) { read.disabled = false; say(sentence(err.message)); }
   }, 'Got it');
   return el('section', 'back', el('h2', '', 'What came back'), el('ul', 'stubs', ...shown.map(newsLine)), more > 0 && el('p', 'after', more + ' more after these'), read);
 }
@@ -301,8 +306,9 @@ function cameBack(news) {
 function workView(d) {
   const news = d.news || [], told = new Set(latest(news).slice(0, AT_ONCE).map(n => n.case_id)), asked = (d.asked || []).filter(a => !told.has(a.case_id));
   const out = [nextSlip(d)], older = (d.more && d.more.asked) || 0, all = el('a', '', 'Open the full list');
-  all.href = '/app';
+  all.href = '/app'; all.onclick = e => { e.preventDefault(); fullList(); };
   if (news.length) out.push(cameBack(news));
+  if (d.sheet) out.push(daySheet(d.sheet));
   if (d.forms.length) out.push(el('section', 'asks', el('h2', '', 'Ask for something'), ...d.forms.map(askButton)));
   if (asked.length) out.push(el('section', '', el('h2', '', 'What you asked for'), el('ul', 'stubs', ...asked.map(askedLine)), older > 0 && el('p', 'after', older + ' older ones are in the full list.')));
   out.push(el('p', 'all', all));
@@ -313,6 +319,7 @@ function laterView() {
     analytics: 'What is stuck, what was decided and what got better comes here.', news: 'Notices and what changed for you come here.'}[view];
   return [el('p', '', el('b', '', 'Not built yet.')), el('p', 'mute', text)];
 }
+function go(id) { view = id; draw(); scrollTo(0, 0); }
 function draw() {
   const inside = Boolean(key && now && !atDoor);
   $('login').hidden = inside || Boolean(atDoor); $('door').hidden = !atDoor; if (atDoor && $('door').firstChild !== atDoor) $('door').replaceChildren(atDoor); $('nav').hidden = !inside; $('leave').hidden = !inside; $('view').hidden = !inside;
@@ -323,7 +330,7 @@ function draw() {
   shown = state;
   $('view').replaceChildren(...(view === 'work' ? workView(now) : view === 'organisation' ? organisationView(org) : laterView()));
   $('tabs').replaceChildren(...VIEWS.map(([id, pic, name]) => {
-    const b = button(id === 'work' ? 'mid' : '', () => { view = id; draw(); scrollTo(0, 0); }, icon(pic), id === 'organisation' && waits > 0 && el('i', '', waits), el('span', '', name));
+    const b = button(id === 'work' ? 'mid' : '', () => go(id), icon(pic), id === 'organisation' && waits > 0 && el('i', '', waits), el('span', '', name));
     if (id === view) b.setAttribute('aria-current', 'page');
     b.setAttribute('aria-label', name + (id === 'organisation' && waits ? ', ' + waits + ' waiting' : ''));
     return b;
@@ -339,12 +346,14 @@ async function load() {
   try {
     const [d, back, o] = await Promise.all([call('GET', '/app/data'), call('GET', '/news?unseen=1').catch(() => ({news: []})), organisation().catch(() => null)]);
     d.news = back.news;
+    d.sheet = o && leads(o.me) ? await call('GET', '/day-sheet').catch(() => null) : null;
     if (asked !== key) return;
     now = d; org = o || org; draw();
+    if (d.sheet && view === 'work') sheetRead();
   } catch (err) {
     if (asked !== key) return;
     if (err.status === 401) leave('That doesn\'t sign you in any more. Ask for a new code.');
-    else say(err.status ? err.message : 'No connection. This may be out of date.');
+    else say(err.status ? sentence(err.message) : 'No connection. This may be out of date.');
     if (!now) draw();
   }
 }

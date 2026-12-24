@@ -23,7 +23,7 @@ function forget() { sessionStorage.removeItem('key'); localStorage.removeItem('k
 function door(...children) { atDoor = el('div', '', ...children); draw(); }
 function slipOf(body, stub) { return el('article', stub ? 'slip' : 'slip bare', el('div', 'body', ...body), stub && el('div', 'stub', ...stub)); }
 function backOut(text) { atDoor = null; draw(); if (text) say(text); }
-const doorTrouble = err => backOut(err.status ? err.message[0].toUpperCase() + err.message.slice(1) + '.' : 'No connection. Try again when you are online.');
+const doorTrouble = err => backOut(err.status ? sentence(err.message) : 'No connection. Try again when you are online.');
 
 async function useCode(code) {
   try {
@@ -55,7 +55,7 @@ function askToJoin(code, company) {
       const asked = {...await knock('/join', {code, name, job, device: device()}), company};
       sessionStorage.setItem('asked', JSON.stringify(asked));
       waitAtDoor(asked);
-    } catch (err) { go.disabled = false; wrong.textContent = err.status ? err.message : 'No connection. Try again when you are online.'; }
+    } catch (err) { go.disabled = false; wrong.textContent = err.status ? sentence(err.message) : 'No connection. Try again when you are online.'; }
   };
   door(form);
 }
@@ -76,7 +76,7 @@ function waitAtDoor(asked) {
   setTimeout(look, 1500);
 }
 function atStart() {
-  const code = decodeURIComponent(location.hash.slice(1)), asked = sessionStorage.getItem('asked');
+  const code = location.hash.slice(1).replace(/[^0-9a-z-]/gi, ''), asked = sessionStorage.getItem('asked');
   if (code) { history.replaceState(null, '', location.pathname); useCode(code); return true; }
   if (asked && !key) { waitAtDoor(JSON.parse(asked)); return true; }
   return false;

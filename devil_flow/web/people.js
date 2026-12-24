@@ -6,14 +6,16 @@ const leads = me => ['owner', 'manager'].includes(me.role);
 
 async function organisation() {
   const me = await call('GET', '/me'), boss = me.role === 'owner';
-  const [door, list, mine] = await Promise.all([leads(me) ? call('GET', '/joining') : {joining: []}, boss ? call('GET', '/people') : {people: []}, call('GET', '/devices')]);
-  return {me, joining: door.joining, people: list.people, devices: mine.devices};
+  const staff = me.role !== 'viewer' && me.role !== 'engineer';
+  const [door, list, mine, with_, gone] = await Promise.all([leads(me) ? call('GET', '/joining') : {joining: []}, boss ? call('GET', '/people') : {people: []}, call('GET', '/devices'),
+    staff ? call('GET', '/colleagues') : {colleagues: []}, staff ? call('GET', '/away') : {away: []}]);
+  return {me, joining: door.joining, people: list.people, devices: mine.devices, colleagues: with_.colleagues, away: gone.away, staff};
 }
 // How many things wait on the Organisation page, for the number on its button.
 const orgCount = o => !o ? 0 : o.joining.length + o.people.filter(p => p.let_in_by).length + o.me.new_devices.length;
 
 async function act(send, done) {
-  try { const out = await send(); await load(); if (done) say(done); return out; } catch (err) { say(err.status ? err.message[0].toUpperCase() + err.message.slice(1) + '.' : 'No connection. Try again.'); }
+  try { const out = await send(); await load(); if (done) say(done); return out; } catch (err) { say(err.status ? sentence(err.message) : 'No connection. Try again.'); }
 }
 function qrCode(rows) {
   const n = rows.length + 8; let d = '';
@@ -27,7 +29,7 @@ async function showCode(title, text, path, body) {
   try {
     const c = await call('POST', path, {...body, page: location.origin + location.pathname});
     sheet(title, qrCode(c.qr), el('p', '', 'Or type this at ' + location.host + location.pathname), el('p', 'code', c.code), el('p', 'mute', text), button('btn main', () => { closeSheet(); load(); }, 'Close'));
-  } catch (err) { say(err.message[0].toUpperCase() + err.message.slice(1) + '.'); }
+  } catch (err) { say(sentence(err.message)); }
 }
 function letIn(j, boss) {
   askFor({title: 'Let ' + j.name + ' in?', about: el('div', '', el('p', '', 'Ask to see the number on their phone and type it here.'),
@@ -75,6 +77,7 @@ function organisationView(o) {
     const li = el('li'); li.append(button('person', () => personSheet(p, o), el('b', '', name(p)), el('span', '', [p.person.title, ROLE_WORDS[p.role] || words(p.role)].filter(Boolean).join(', ')))); return li;
   })), button('btn', () => askFor({title: 'Make a join code?', about: el('p', '', 'For the wall or a new colleague. It replaces the code you made before, and only opens "ask to join". You still let each person in.'),
     fields: [], action: 'Make it', send: async () => null, after: () => showCode('Scan to join', 'Whoever scans it asks to join, and shows you a number.', '/join-code', {})}), 'Bring someone in')));
+  if (o.staff) out.push(awayPart(o));
   out.push(el('section', '', el('h2', '', 'Where you are signed in'), el('ul', 'rows', ...o.devices.map(d => row(d.name, d.this ? 'This one' : since(d.seen_at).replace('since', 'Last used'),
     !d.this && button('btn', () => act(() => call('POST', '/sign-out', {device: d.id}), 'Signed out there.'), 'Sign out')))),
     !o.devices.length && el('p', 'mute', 'You came in with an access key.'),
