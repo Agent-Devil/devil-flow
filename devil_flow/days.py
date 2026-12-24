@@ -7,8 +7,11 @@
 So on a day more can be done than was due. Counts only: no names, no order of people, nothing about what it was.
 
 A person sees their own numbers and those of the teams they are in, the owner those of every team. A team is a role
-(rooms.py). Its numbers come only when it has at least four people, and not when it is another team that is shown with
-fewer than four left out, because then the numbers of those few could be worked out.
+(rooms.py). Its numbers come only when it has at least four people, and only when nobody can work out from all the teams
+on the same page, by adding and subtracting, what one or two people did.
+
+What this does not stop: a team's old days are counted with the people who are in it today. So an owner who puts
+someone into a team, and compares the page before and after, sees what that one person adds.
 """
 from __future__ import annotations
 
@@ -21,6 +24,32 @@ from .store import loads
 
 DAYS = 35
 FEWEST = 4
+_PRIME = 2**61 - 1
+
+
+def gives_away(teams: list[set], me: str) -> bool:
+    """Do the sums of these teams, and my own numbers, tell what one or two other people did? People who are in exactly
+    the same teams can't be told apart, so each such group is one unknown. A group's sum follows from the teams if,
+    after solving the equations, one line is left with that group alone."""
+    groups: dict[tuple, int] = {}
+    for p in set().union(*teams) - {me}:
+        key = tuple(p in t for t in teams)
+        groups[key] = groups.get(key, 0) + 1
+    few = [n < 3 for n in groups.values()]
+    lines = [[int(key[i]) for key in groups] for i in range(len(teams))]
+    top = 0
+    for col in range(len(groups)):
+        at = next((i for i in range(top, len(lines)) if lines[i][col]), None)
+        if at is None:
+            continue
+        lines[top], lines[at] = lines[at], lines[top]
+        inverse = pow(lines[top][col], -1, _PRIME)
+        lines[top] = [x * inverse % _PRIME for x in lines[top]]
+        for i, line in enumerate(lines):
+            if i != top and line[col]:
+                lines[i] = [(x - line[col] * y) % _PRIME for x, y in zip(line, lines[top])]
+        top += 1
+    return any(few[line.index(1)] for line in lines[:top] if sum(map(bool, line)) == 1)
 
 
 def _day(ts: float) -> str:
@@ -52,7 +81,7 @@ class Days:
         shown: list[set] = []
         for r in sorted(mine, key=lambda r: -len(inside[r["role_id"]])):  # the largest first
             who = inside[r["role_id"]]
-            if len(who) >= FEWEST and not any(who < other and len(other - who) < FEWEST for other in shown):
+            if len(who) >= FEWEST and who not in shown and not gives_away([*shown, who], self.user.user_id):
                 shown.append(who)
         return [(r, inside[r["role_id"]], inside[r["role_id"]] in shown) for r in mine]
 

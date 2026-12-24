@@ -63,7 +63,13 @@ class Lessons:
         return {"items": [{"id": r["lesson_id"], "title": r["title"], "kind": r["kind"], "link": r["link"], "words": r["words"],
                            "file": {"name": r["file_name"], "type": "application/pdf", "size": r["size"]} if r["file_name"] else None,
                            "by": person(r["made_by"]), "at": r["made_at"], "done_at": done.get(r["lesson_id"]), "given_to_me": r["lesson_id"] in given,
-                           "mine": r["made_by"] == self.user.user_id} for r in rows if self._sees(r, given)], "may_add": self.may_add}
+                           "mine": r["made_by"] == self.user.user_id} for r in rows if self._sees(r, given)],
+                "may_add": self.may_add, "teams": self._teams() if self.may_add else []}
+
+    def _teams(self) -> list[dict]:
+        """The roles to choose from when giving a lesson. Names only, not who is in them."""
+        return self.store.all("SELECT r.role_id AS id, r.name, s.name AS server FROM chat_roles r JOIN chat_servers s ON s.tenant = r.tenant AND s.server_id = r.server_id "
+                              "WHERE r.tenant = ? ORDER BY s.made_at, s.server_id, r.everyone DESC, r.made_at, r.role_id", (self.user.tenant,))
 
     def _one(self, lesson_id: str) -> dict:
         row = self.store.one(f"SELECT {_COLUMNS} FROM lessons l WHERE l.tenant = ? AND l.lesson_id = ?", (self.user.tenant, lesson_id))

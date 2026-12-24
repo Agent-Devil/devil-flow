@@ -126,7 +126,7 @@ maps how the company works and ranks its problems by cost. It is tested with a s
 | [devil_flow/originals.py](devil_flow/originals.py) | The message, photo or recording a request came from: encrypted, outside the record, can be erased |
 | [devil_flow/rooms.py](devil_flow/rooms.py) | Servers, rooms and roles, and the messages in them: read only through a role, and really erased when deleted |
 | [devil_flow/lessons.py](devil_flow/lessons.py) | What people are given to learn, and "I finished it" |
-| [devil_flow/days.py](devil_flow/days.py) | How many things were due and finished each day: a person's own, and a team's from four people on |
+| [devil_flow/days.py](devil_flow/days.py) | How many things were due and finished each day: a person's own, and a team's from four people on, unless they would give away one person's |
 | [devil_flow/away.py](devil_flow/away.py) | Who is away until when, who stands in, and what waits instead |
 | [devil_flow/day_sheet.py](devil_flow/day_sheet.py) | The Day Sheet: at most seven lines that need the owner or a lead today |
 | [devil_flow/signin.py](devil_flow/signin.py) | Codes, one token per device, joining face to face, names and job titles |
