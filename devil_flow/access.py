@@ -47,6 +47,7 @@ from .questions import Questions
 from .rooms import Rooms, Servers
 from .rooms import forget_person as forget_rooms
 from .security import client_file, sign
+from . import together
 from .sight import ASKER, Sight, person, plain
 from .signin import STAFF, SignIn, hashed, words
 from .store import check_tenant
@@ -427,6 +428,19 @@ class Session:
         self._need("fix")
         self.need_full(case_id)
         self._engine.resolve(case_id, step_id, action, self.user.user_id, output, note)
+
+    def stopped(self) -> list[dict]:
+        """Steps that stopped for the same reason, as groups. Only cases this person sees in full."""
+        self._need("fix")
+        out = together.groups(self._engine, self._full_ones)
+        return [{**{k: v for k, v in g.items() if k != "steps"}, "cases": [c for c, _ in g["steps"][:5]]} for g in out]
+
+    def retry_stopped(self, group: str, note: str) -> dict:
+        self._need("fix")
+        return together.retry(self._engine, group, self.user.user_id, note, self._full_ones)
+
+    def _full_ones(self, case_ids) -> set[str]:
+        return {c for c, level in self._sight.levels(case_ids).items() if level == "full"}
 
     def cancel(self, case_id: str, reason: str) -> None:
         self._need("fix")

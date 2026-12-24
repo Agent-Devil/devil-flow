@@ -189,6 +189,17 @@ def cmd_resolve(args):
     print("ok")
 
 
+def cmd_stopped(args):
+    from . import together
+    eng = _engine(args).for_tenant(args.tenant)
+    if args.retry:
+        r = together.retry(eng, args.retry, args.actor, args.note)
+        print(f"sent off again: {r['sent']}" + (f". Left: {r['left']}, run it once more" if r["left"] else ""))
+        return
+    for g in together.groups(eng):
+        print(f"{g['group']}  {g['count']:>5}  {g['flow']}/{g['step']}: {g['error'][:120]}")
+
+
 def cmd_cancel(args):
     _engine(args).cancel(args.case, args.actor, args.reason)
     print("cancelled")
@@ -436,6 +447,11 @@ def main(argv=None):
     sp.add_argument("--actor", required=True)
     sp.add_argument("--note", required=True)
     sp.add_argument("--output", help="JSON result for 'output' or 'confirm_effect'")
+    sp = add("stopped", cmd_stopped, "steps that stopped for the same reason; --retry sends a group off again")
+    sp.add_argument("--tenant", required=True)
+    sp.add_argument("--retry", metavar="GROUP")
+    sp.add_argument("--actor", default="ops")
+    sp.add_argument("--note")
     sp = add("cancel", cmd_cancel, "cancel a case")
     sp.add_argument("case")
     sp.add_argument("--actor", required=True)
