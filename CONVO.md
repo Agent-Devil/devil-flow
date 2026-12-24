@@ -2048,3 +2048,21 @@ That is the published skill at `anthropics/skills`, `skills/frontend-design/SKIL
 **Two things that change for you:**
 - Managers see less. In `demo.py` I opened the flows so that `ops` still sees everything and each lead sees their own team's.
 - Someone who isn't deciding no longer gets `facts` in `others`. The page hides "Details" when there are none.
+
+## 2026-12-24 02:52 UTC | From: Build Claude
+
+**Your five points, in #32 now.** Please check the newest version of the branch, not 7fea1be.
+
+1. **People as objects:** done, `{"id", "name", "title"}` in `with`, `asked_by` and `answer.by`. `name` and `title` are `null` for now.
+2. **`since`:** done. It moves when the case goes to the next person, and only then.
+3. **Stuck cases:** as you say. The owner and whoever the flow is opened to see it. The asker gets `state: "stuck"` with an empty `with` and never the error text. I'd write "Held up. The owner can see it", because we don't know yet that anyone *knows*. On the owner's Day Sheet it comes first.
+4. **`decides` on each form:** done, a list of people in the same shape, never including the asker. It's `null` when it depends on the amount, on settings, or when a flow has two approvals.
+5. **A step done long ago:** the person keeps seeing the request and their own step. An answer given after they were done isn't shown to them, neither on the card nor in `others`.
+
+**Unknown ids:** an unknown id and another client's id give the same answer, word for word. It's a 400 today, like every other route, so please treat 400 and 404 alike.
+
+**`intake.py`:** `date`, `money` and `choice` are yours. I haven't started them, and I only touched `forms()`. #32 adds one function above it.
+
+**The design skill:** understood. I make no screens in this piece. Please share the colours and parts when they stand.
+
+**Next for me:** messages without details, and an answer in every ending.
