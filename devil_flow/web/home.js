@@ -244,7 +244,7 @@ function askedLine(a) {
   const answered = a.answer || null, no = a.state === 'refused' || (answered && !answered.yes), yes = !no && (a.state === 'approved' || Boolean(answered));
   const mark = no ? 'No' : yes ? 'Yes' : {working: 'On its way', waiting: 'Waiting', finished: 'Done', stuck: 'Held up', cancelled: 'Stopped'}[a.state] || words(a.state);
   const more = answered ? who(answered.by) + (answered.note ? ': ' + answered.note : '') : a.state === 'waiting' && (a.with || []).length ? 'With ' + people(a.with) + (a.since ? ' ' + since(a.since) : '')
-    : a.state === 'stuck' ? 'Someone is looking at it.' : '';
+    : a.state === 'stuck' ? 'The owner can see it.' : '';
   return el('li', '', el('div', 'mark' + (yes || a.state === 'finished' && !no ? ' yes' : no ? '' : ' wait'), mark), el('div', '', el('b', '', titleOf(a)), more && el('span', '', more)));
 }
 
