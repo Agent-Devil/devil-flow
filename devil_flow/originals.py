@@ -20,6 +20,7 @@ import base64
 import binascii
 
 from .errors import AccessDenied, PermanentError
+from .points import wants_photo
 from .questions import CLOSES, decided
 from .security import seal, unseal
 from .sight import OPEN, person
@@ -83,7 +84,7 @@ class Originals:
                 raise ValueError("send a photo (JPEG, PNG, WebP), a sound recording or a PDF")
         elif not words:
             raise ValueError("write something first")
-        if not self.sight.may_read_request(case_id):
+        if not self.sight.may_read_request(case_id) and not (kind == "picture" and self.sight.level(case_id) and wants_photo(self.engine, case_id, self.user.user_id)):
             raise KeyError(f"no case {case_id}")
         row = {"tenant": self.user.tenant, "original_id": new_id("org")}
         size = len(words.encode()) + len(data or b"")

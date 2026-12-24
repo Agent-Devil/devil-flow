@@ -50,7 +50,7 @@ _CASE = r"/cases/case_[0-9a-f]+"
 OPEN = {
     "GET": re.compile(rf"/me|/app/data|/colleagues|/news|/questions|/look|/look/logo|{_CASE}/(card|people|questions|originals)|/originals/org_[0-9a-f]+"),
     "POST": re.compile(rf"/sign-out|/app/submit|/news/seen|/questions/seen|/questions/que_[0-9a-f]+/(answer|later|not-me|withdraw|again)"
-                       rf"|{_CASE}/(questions|originals)|{_CASE}/steps/[a-z][a-z0-9_]*/(finish|new-date|cannot|hand-on)"),
+                       rf"|{_CASE}/(questions|originals)|{_CASE}/steps/[a-z][a-z0-9_]*/(finish|tick|new-date|cannot|hand-on)"),
 }
 
 
