@@ -1049,7 +1049,7 @@ class Engine:
                        facts: dict, maker: str | None = None, not_by: list[str] | None = None, escalate_to: list[dict] | None = None,
                        channel: str = "console", round_: int = 1, own_limits: dict | None = None,
                        agreed: list[str] | None = None, prefix: str = "", seats: list[str] | None = None,
-                       line: str | None = None, failed: list[str] | None = None, lock: bool = False) -> None:
+                       line: str | None = None, failed: list[str] | None = None, lock: bool = False, picture: str | None = None) -> None:
         """Ask people for a yes. `quorum` is how many of them are still needed, `agreed` who said yes before, and
         `seats` for whom they said it: a stand-in's yes and that of the person they stood in for are one."""
         from .away import Away
@@ -1067,7 +1067,7 @@ class Engine:
         deadline = self.clock.now() + timeout_s
         request = {"quorum": quorum, "timeout_s": timeout_s, "message": message, "facts": facts, "maker": maker, "not_by": own,
                    "escalate_to": escalate_to or [], "channel": channel, "own_limits": own_limits or {},
-                   "agreed": agreed or [], "seats": seats or [], "line": line, "failed": failed or [], "lock": lock}
+                   "agreed": agreed or [], "seats": seats or [], "line": line, "failed": failed or [], "lock": lock, "picture": picture}
         with self.store.tx():
             private = self.store.one("SELECT 1 AS x FROM private_cases WHERE case_id = ?", (ctx.case_id,)) is not None
             if not private:
@@ -1109,6 +1109,7 @@ class Engine:
                                         (case_id, other))
         text = request["message"] + (f" (for {other}, who {'has left' if gone else 'is away'})" if other else "")
         body = {"kind": "approval_request", "approval_id": aid, "text": text, **({"facts": request["facts"]} if to == "console" else {}),
+                **({"picture": request["picture"]} if request.get("picture") else {}),
                 "approve": {"decision": "approve", "sig": sign(aid, "approve")},
                 "reject": {"decision": "reject", "sig": sign(aid, "reject")}}
         locked = needs_lock(self.store, self.case(case_id)["tenant"], request)
@@ -1309,7 +1310,7 @@ class Engine:
         with self.store.tx():
             self._open_approval(ctx, people, missing, req["timeout_s"], req["message"], req["facts"], maker=req.get("maker"),
                                 not_by=req.get("not_by"), channel=req.get("channel", "console"), round_=2, own_limits=req.get("own_limits"),
-                                agreed=agreed, seats=seats, line=req.get("line"), failed=req.get("failed"), lock=bool(req.get("lock")),
+                                agreed=agreed, seats=seats, line=req.get("line"), failed=req.get("failed"), lock=bool(req.get("lock")), picture=req.get("picture"),
                                 prefix="[Escalated] " if enough else "[Reminder] ")
             if enough:
                 self._tell(case_id, "passed_on")
