@@ -55,6 +55,9 @@ summary{min-height:2.5rem;display:flex;align-items:center;font-weight:600;text-d
 .stub button{flex:1 1 0;font-size:1.6rem;font-weight:700;display:flex;align-items:center;justify-content:center;gap:.5rem;margin:.6rem .15rem .75rem}
 .stub button+button{border-inline-start:2px dashed #0008}
 .stub .yes{background:#000;color:var(--gold);border:0!important;border-radius:3px}
+.slip.three{--stub:8.6rem}
+.three .stub{display:grid;grid-template-columns:1fr 1fr;row-gap:0}.three .stub .yes{grid-column:1/-1;min-height:3.6rem;margin-bottom:.1rem}
+.three .stub button:not(.yes){font-size:1.2rem;min-height:3rem;margin:.3rem .15rem .6rem}.three .stub .yes+button{border:0}
 .after{margin:.7rem 0 0;color:var(--mute)}
 dl{display:grid;grid-template-columns:minmax(min(4.5rem,30%),auto) 1fr;gap:.25rem 1rem;margin:0}
 dt{opacity:.75}dd{margin:0;font-weight:500}

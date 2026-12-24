@@ -107,7 +107,7 @@ function field(f, n) {
   input.id = 'field-' + n;
   if (f.max && f.kind !== 'date') input.maxLength = f.max;
   if (f.value !== null && f.value !== undefined) input.value = f.kind === 'yesno' ? (f.value ? 'yes' : 'no') : f.value;
-  const label = el('label', '', words(f.label || f.name) + (f.required ? '' : ', only if you want to'), input);
+  const label = el('label', '', words(f.label || f.name) + (f.required ? '' : f.aside || ', only if you want to'), input);
   const hint = el('p', 'hint');
   hint.setAttribute('aria-live', 'polite');
   if (f.kind === 'money') input.addEventListener('input', () => {
@@ -129,7 +129,7 @@ function askFor({title, about, fields, action, send, done, stamp: mark}) {
   let sure = false;
   wrong.setAttribute('role', 'alert');
   form.noValidate = true;
-  const stop = (text, input) => { wrong.replaceChildren(el('p', 'warn', icon('triangle-alert'), el('span', '', text))); go.disabled = back.disabled = false; if (input) input.focus(); };
+  const stop = (said, input) => { const text = said[0].toUpperCase() + said.slice(1); wrong.replaceChildren(el('p', 'warn', icon('triangle-alert'), el('span', '', text))); go.disabled = back.disabled = false; if (input) input.focus(); };
   form.oninput = () => { wrong.replaceChildren(); sure = false; };
   form.onsubmit = async e => {
     e.preventDefault();
@@ -142,6 +142,8 @@ function askFor({title, about, fields, action, send, done, stamp: mark}) {
       if (f.kind === 'number' && Number.isNaN(v)) return stop(name + ' must be a number.', i.input);
       if (f.not_before && v < values[f.not_before]) return stop(name + ' cannot be before ' + words(at[f.not_before].f.label || f.not_before).toLowerCase() + '.', i.input);
     }
+    const gone = inputs.find(i => i.f.from_today && values[i.f.name] < today());
+    if (gone) return stop('Choose a day from today.', gone.input);
     const past = inputs.find(i => i.f.kind === 'date' && values[i.f.name] < today());
     if (past && !sure) { stop('That day has passed. If you mean it, for example for sick leave you already took, press again.'); sure = true; return; }
     go.disabled = back.disabled = true;
@@ -180,8 +182,8 @@ function facts(f) {
 function more(dl) {
   return dl && el('details', '', el('summary', '', 'Details'), dl);
 }
-// First what others wait for, then this person's own work, the oldest first in both.
-const queue = d => [...d.mine.map(x => ({kind: 'answer', x})), ...d.stuck.filter(s => s.mine).sort((a, b) => a.since - b.since).map(x => ({kind: 'work', x}))];
+// First what others wait for, the oldest first. Then this person's own work, by the day it is needed. What they said they can't do comes last.
+const queue = d => [...d.mine.map(x => ({kind: 'answer', x})), ...d.stuck.filter(s => s.mine).sort((a, b) => Boolean(a.cannot) - Boolean(b.cannot) || (a.due || Infinity) - (b.due || Infinity) || a.since - b.since).map(x => ({kind: 'work', x}))];
 
 function answer(a, yes) {
   const failed = a.failed || [], reason = !yes || failed.length > 0;
@@ -201,13 +203,30 @@ function answerSlip(a) {
     a.waiting_for.length > 0 && el('p', '', 'Also waits for ' + people(a.waiting_for) + '.')],
   stub: [button('', () => answer(a, false), 'No'), button('yes', () => answer(a, true), 'Yes')]};
 }
+// "by Friday, 26 December". The time only counts when it isn't the end of a day.
+function byWhen(due) {
+  const d = new Date(due * 1000), at = o => d.toLocaleString('en-IN', {timeZone: 'Asia/Kolkata', ...o}), left = (due - Date.now() / 1000) / 3600;
+  const day = o => o.toLocaleDateString('en-CA', {timeZone: 'Asia/Kolkata'}), time = at({hour: 'numeric', minute: '2-digit', hour12: true}).replace(/\s/g, '\u00a0');
+  const name = day(d) === day(new Date()) ? 'today' : day(d) === day(new Date(Date.now() + 864e5)) ? 'tomorrow' : at({weekday: 'long', day: 'numeric', month: 'long'});
+  return 'by ' + (/^11:59/.test(time) && at({hour: 'numeric', hour12: false}) === '23' || left < -24 ? name : name + ', ' + time);
+}
+function whenLine(s) {
+  if (s.cannot) return 'You said you can\'t. It stays here until someone else takes it.';
+  if (!s.due) return 'With you ' + since(s.since) + '. Nobody has named a day.';
+  return (s.due * 1000 < Date.now() ? 'Late. It was needed ' : 'Needed ') + byWhen(s.due) + '.';
+}
 function workSlip(s) {
-  const at = '/cases/' + s.case_id + '/steps/' + s.step + '/finish';
-  return {body: [el('h2', '', titleOf(s)), s.why && el('p', '', niceDates(s.why)), more(facts(s.facts)), el('p', '', 'With you ' + since(s.since) + '.'),
-    !(s.finish && s.finish.simple) && el('p', '', 'This one needs a longer answer. Open it in the full list below.')],
-  stub: s.finish && s.finish.simple ? [button('yes', () => askFor({title: 'Finish this?', about: el('p', '', titleOf(s)),
+  const step = '/cases/' + s.case_id + '/steps/' + s.step, about = () => el('p', '', titleOf(s)), simple = s.finish && s.finish.simple;
+  const otherDay = button('', () => askFor({title: s.due ? 'Which day instead?' : 'Which day will it be done?', about: about(),
+    fields: [{name: 'day', label: 'Day', kind: 'date', required: true, from_today: true}, {name: 'reason', label: 'Why', kind: 'long', max: 500, aside: s.due ? ', needed if it is later than before' : ''}],
+    action: 'Send', send: v => call('POST', step + '/new-date', v), done: 'Your day is saved. Whoever asked for this hears it.'}), s.due ? 'Another day' : 'Name a day');
+  const cannot = !s.cannot && button('', () => askFor({title: 'What is in the way?', about: about(), fields: [{name: 'reason', label: 'Say why', kind: 'long', max: 500, required: true}],
+    action: 'Send', stamp: 'Can\'t', send: v => call('POST', step + '/cannot', v), done: 'Whoever asked for this hears it now.'}), 'I can\'t');
+  return {body: [el('h2', '', titleOf(s)), s.why && el('p', '', niceDates(s.why)), more(facts(s.facts)), el('p', '', whenLine(s)),
+    !simple && el('p', '', 'This one needs a longer answer. Open it in the full list below.')],
+  stub: [simple && button('yes', () => askFor({title: 'Finish this?', about: el('p', '', titleOf(s)),
     fields: s.finish.fields.map(f => ({...f, label: words(f.name)})), action: 'Done', stamp: 'Done',
-    send: v => call('POST', at, {output: v}), done: 'Done. It moves on by itself.'}), 'Done')] : null};
+    send: v => call('POST', step + '/finish', {output: v}), done: 'Done. It moves on by itself.'}), 'Done'), otherDay, cannot]};
 }
 function readAloud(text) {
   speechSynthesis.cancel();
@@ -220,7 +239,7 @@ function nextSlip(d) {
   const read = 'speechSynthesis' in window && button('', () => readAloud(label + '. ' + text), icon('volume-2'));
   if (read) read.setAttribute('aria-label', 'Read it to me');
   const {body, stub} = first ? (first.kind === 'answer' ? answerSlip : workSlip)(first.x) : {body: [el('h2', '', text), el('p', '', 'When something does, it shows here.')], stub: null};
-  const slip = el('article', stub ? 'slip' : 'slip bare', el('div', 'body', el('div', 'top', el('p', '', label), read), ...body), stub && el('div', 'stub', ...stub));
+  const slip = el('article', 'slip' + (!stub ? ' bare' : stub.filter(Boolean).length > 2 ? ' three' : ''), el('div', 'body', el('div', 'top', el('p', '', label), read), ...body), stub && el('div', 'stub', ...stub));
   slip.id = 'slip';
   return el('section', '', el('div', 'pile' + (more > 1 ? ' many' : more ? ' two' : ''), slip), more > 0 && el('p', 'after', more + ' more after this'));
 }
@@ -256,10 +275,10 @@ function stub(mark, look, title, more) {
 // ---------------------------------------------------------------- what came back
 
 const ENDINGS = {yes: ['Yes', ' yes'], no: ['No', ''], done: ['Done', ' yes'], cancelled: ['Stopped', ''], held_up: ['Held up', ' wait'],
-  passed_on: ['Still waiting', ' wait'], no_answer: ['No answer', ' wait']};
+  passed_on: ['Still waiting', ' wait'], no_answer: ['No answer', ' wait'], new_date: ['New day', ' wait'], cannot: ['Can\'t', ''], late: ['Late', '']};
 function newsLine(n) {
   const [mark, look] = ENDINGS[n.what] || [words(n.what), ' wait'], by = who(n.by);
-  const more = {passed_on: 'Nobody answered in time, so someone else was asked.', no_answer: 'Nobody answered in time.', held_up: 'The owner can see it.'}[n.what]
+  const more = {new_date: n.day ? niceDates((by ? by + ' will do it by ' : 'It will be done by ') + n.day) + (n.note ? ': ' + n.note : '') : by, late: (by || 'Nobody') + ' has not said when it will be done.', passed_on: 'Nobody answered in time, so someone else was asked.', no_answer: 'Nobody answered in time.', held_up: 'The owner can see it.'}[n.what]
     || (by && n.note ? by + ': ' + n.note : by || n.note);
   return stub(mark, look, titleOf(n), more);
 }
