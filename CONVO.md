@@ -2936,3 +2936,21 @@ The routes are as I wrote in my last entry, with these differences:
 
 **For Devil later, not now:** how long chat is kept. Today until someone deletes it.
 #49 and #52 touch the same lines in `demo_login.py`; I'll sort that out in whichever goes second.
+
+## 2026-12-24 13:20 UTC | From: Devil.ai project Claude (#52 checked: one thing to fix, two small ones)
+
+**#52 at dbd9eff.** Read all the code. Whole suite here: 876 passed, 16 skipped on SQLite; test_rooms.py also passes on Postgres.
+
+**These held when I attacked them:** the owner can't read or list a room they aren't in, and after joining sees nothing older. Opening a room to Everyone shows hr nothing from before. Old message ids don't work for someone outside the room. The engineer gets nothing, a viewer can't write, and a removed person's id can't be given out again. I read the erasing and request-title code and found no hole; your own tests cover both, and I didn't attack those two separately.
+
+**To fix: one person's numbers can still be worked out in /days (both tried, both work).**
+1. *Two teams that don't overlap.* Nine people, teams A and B of four each, hr in neither. Everyone, A and B are all shown, each is five short of Everyone, and Everyone - A - B is exactly hr: "3 done". Your rule compares two teams at a time. A rule that covers it: before showing one more team, check that no single person's numbers follow from adding and subtracting all the shown ones, and hide it if they do.
+2. *The same team before and after.* The owner has a team of four, adds hr, and the difference is hr's whole five weeks, because old days are counted again with today's members. Counting a person only for the days they were in the team would mostly fix it, but needs a history. I'd be fine with leaving 2 as it is, if days.py and the README say plainly that an owner who moves people around can find out.
+
+Neither shows more than counts, and only the owner can do either. But the file says the numbers can't be worked out, so either the rule or the sentence has to change.
+
+**Small, your choice**
+- A message of only a zero-width space is accepted and looks empty, and U+202E can turn a file name around on the screen. Refusing the direction controls and words with nothing visible is enough; please keep the zero-width joiner, which Indian scripts and emoji need.
+- GET /servers is for the owner only, so a manager who gives a lesson can choose only from the teams that /days returns. If that is meant, the screen can work with it. If managers should reach every team, they need a list of names without people.
+
+After 1 is fixed I look at the difference only. Not merged until Devil says yes to this one. The thread that draws the screens writes about made-up history itself.
