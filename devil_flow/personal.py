@@ -19,6 +19,7 @@ responsible), and then the setting DEVIL_FLOW_PERSONAL=on turns it on.
 """
 from __future__ import annotations
 
+import contextlib
 import datetime as dt
 import os
 import re
@@ -39,6 +40,10 @@ ITEMS, FRIENDS, POSTS, FAST = 500, 500, 2000, 30  # the last: posts in a minute
 NEW_A_DAY = 200  # accounts on one server
 SHOWN = 100
 _TABLES = ("personal_devices", "personal_codes", "personal_list", "personal_posts", "personal_friends", "personal_people")
+
+
+class SignedOut(AccessDenied):
+    """This phone was signed out, or the account erased, while the request was on its way."""
 
 
 def _id(prefix: str) -> str:
@@ -70,6 +75,12 @@ class Personal:
 
     def _now(self) -> float:
         return self.engine.clock.now()
+
+    def _hold(self, *pids: str) -> set[str]:
+        """Inside a transaction: whatever else changes these accounts waits until it is over. Answers who still exists.
+        Always in the same order, so that two friends who act on each other at once don't wait for each other."""
+        lock = self.store.lock_row_sql("SELECT person_id FROM personal_people WHERE person_id = ?")
+        return {pid for pid in sorted(set(pids)) if self.store.one(lock, (pid,))}
 
     def start(self, name, adult) -> dict:
         name = words(name, "your name", 60)
@@ -107,13 +118,15 @@ class Personal:
         replaced, because whoever needs it has lost a phone."""
         with self.store.tx():
             made = self._code(code, "enter")
+            mine = made or self._recovers(code)
+            if mine is None or not self._hold(mine["person_id"]):
+                raise AccessDenied("this code doesn't work")
             if made:
                 if self.store.run("DELETE FROM personal_codes WHERE code_hash = ?", (made["code_hash"],)) == 1:
                     return {"key": self._device(made["person_id"]), "recovery": None}
             else:
-                mine = self._recovers(code)
                 # used up first, so that two who type it at the same moment don't both get in
-                if mine and self.store.run("UPDATE personal_people SET recovery_hash = '' WHERE person_id = ? AND recovery_hash = ?", (mine["person_id"], _read_code(code))) == 1:
+                if self.store.run("UPDATE personal_people SET recovery_hash = '' WHERE person_id = ? AND recovery_hash = ?", (mine["person_id"], _read_code(code))) == 1:
                     for table in ("personal_devices", "personal_codes"):
                         self.store.run(f"DELETE FROM {table} WHERE person_id = ?", (mine["person_id"],))
                     return {"key": self._device(mine["person_id"]), "recovery": self._recovery(mine["person_id"])}
@@ -139,38 +152,49 @@ class Me:
     def _now(self) -> float:
         return self.all._now()
 
-    def _name(self, pid: str) -> str:
-        return _open("name", pid, self.store.one("SELECT name FROM personal_people WHERE person_id = ?", (pid,))["name"])
+    @contextlib.contextmanager
+    def _change(self, *others: str):
+        """Every change goes through here. The key was looked at when the request came in; since then the account may
+        have been erased or this phone signed out by the recovery code, so it is looked at again with the account held.
+        Gives who of the others still exists."""
+        with self.store.tx():
+            there = self.all._hold(self.pid, *others)
+            if self.pid not in there or self.store.one("SELECT 1 AS x FROM personal_devices WHERE key_hash = ? AND person_id = ?", (self._key, self.pid)) is None:
+                raise SignedOut("sign in on the personal side first")
+            yield there
+
+    def _name(self, pid: str) -> str | None:
+        """None for someone who has left, which can happen between two looks at the database."""
+        row = self.store.one("SELECT name FROM personal_people WHERE person_id = ?", (pid,))
+        return _open("name", pid, row["name"]) if row else None
 
     def _room(self, table: str, most: int) -> None:
         if self.store.one(f"SELECT COUNT(*) AS n FROM {table} WHERE person_id = ?", (self.pid,))["n"] >= most:
             raise ValueError(f"there can be {most} at most; remove something first")
 
-    def _mine(self, table: str, column: str, id_: str) -> dict:
-        row = self.store.one(f"SELECT * FROM {table} WHERE {column} = ? AND person_id = ?", (id_, self.pid))
-        if row is None:
-            raise KeyError("this is not there")
-        return row
-
     # ------------------------------------------------------------------ the account
 
     def me(self) -> dict:
-        return {"id": self.pid, "name": self._name(self.pid)}
+        name = self._name(self.pid)
+        if name is None:
+            raise SignedOut("sign in on the personal side first")
+        return {"id": self.pid, "name": name}
 
     def code(self, what: str) -> dict:
         """'enter' signs one more device in, 'friend' lets one person ask to be a friend. The one before stops working."""
         code, ends = _new_code(), self._now() + CODE_LASTS
-        with self.store.tx():
+        with self._change():
             self.store.run("DELETE FROM personal_codes WHERE person_id = ? AND what = ?", (self.pid, what))
             self.store.run("INSERT INTO personal_codes (code_hash, person_id, what, expires_at) VALUES (?, ?, ?, ?)", (_read_code(code), self.pid, what, ends))
         return {"code": code, "expires_at": ends}
 
     def sign_out(self) -> None:
-        self.store.run("DELETE FROM personal_devices WHERE key_hash = ?", (self._key,))
+        with self._change():
+            self.store.run("DELETE FROM personal_devices WHERE key_hash = ?", (self._key,))
 
     def leave(self) -> None:
         """The account and everything in it, erased."""
-        with self.store.tx():
+        with self._change():
             self.store.run("DELETE FROM personal_friends WHERE friend_id = ?", (self.pid,))
             for table in _TABLES:
                 self.store.run(f"DELETE FROM {table} WHERE person_id = ?", (self.pid,))
@@ -189,34 +213,37 @@ class Me:
                     raise ValueError
             except ValueError:
                 raise ValueError("the day must be written like 2026-12-30") from None
-        with self.store.tx():
+        with self._change():
             self._room("personal_list", ITEMS)
             self.store.run("INSERT INTO personal_list (item_id, person_id, words, day, done, made_at) VALUES (?, ?, ?, ?, 0, ?)",
                            (iid, self.pid, _seal("list", iid, what), day, self._now()))
         return {"id": iid}
 
     def item_done(self, item_id: str, done) -> None:
-        self._mine("personal_list", "item_id", item_id)
-        self.store.run("UPDATE personal_list SET done = ? WHERE item_id = ? AND person_id = ?", (int(_yes_or_no(done, "done")), item_id, self.pid))
+        done = int(_yes_or_no(done, "done"))
+        with self._change():
+            if self.store.run("UPDATE personal_list SET done = ? WHERE item_id = ? AND person_id = ?", (done, item_id, self.pid)) != 1:
+                raise KeyError("this is not there")
 
     def remove_item(self, item_id: str) -> None:
-        self.store.run("DELETE FROM personal_list WHERE item_id = ? AND person_id = ?", (item_id, self.pid))
+        with self._change():
+            self.store.run("DELETE FROM personal_list WHERE item_id = ? AND person_id = ?", (item_id, self.pid))
 
     # ------------------------------------------------------------------ friends
 
     def friends(self) -> dict:
         rows = self.store.all("SELECT friend_id, state, close_since FROM personal_friends WHERE person_id = ?", (self.pid,))
-        people = sorted(((self._name(r["friend_id"]), r) for r in rows), key=lambda x: (x[0].casefold(), x[1]["friend_id"]))
+        people = sorted(((n, r) for r in rows if (n := self._name(r["friend_id"])) is not None), key=lambda x: (x[0].casefold(), x[1]["friend_id"]))
         return {"friends": [{"id": r["friend_id"], "name": n, "close": r["close_since"] is not None} for n, r in people if r["state"] == "yes"],
                 "asking": [{"id": r["friend_id"], "name": n} for n, r in people if r["state"] == "asking"]}
 
     def ask(self, code) -> dict:
         """Type in a friend's code. They then see this person's name and say yes or no."""
-        with self.store.tx():
-            made = self.all._code(code, "friend")
-            if made is None:
+        made = self.all._code(code, "friend")
+        to = made["person_id"] if made else self.pid
+        with self._change(to) as there:
+            if made is None or to not in there:
                 raise AccessDenied("this code doesn't work any more; ask for a new one")
-            to = made["person_id"]
             if to == self.pid:
                 raise ValueError("this is your own code")
             if self.store.one("SELECT 1 AS x FROM personal_friends WHERE person_id = ? AND friend_id = ? AND state = 'yes'", (self.pid, to)):
@@ -230,7 +257,7 @@ class Me:
             return {"name": self._name(to)}
 
     def answer(self, friend_id: str, yes: bool) -> None:
-        with self.store.tx():
+        with self._change(friend_id):
             if not yes:
                 self.store.run("DELETE FROM personal_friends WHERE person_id = ? AND friend_id = ? AND state = 'asking'", (self.pid, friend_id))
                 return
@@ -243,13 +270,14 @@ class Me:
     def close(self, friend_id: str, close: bool) -> None:
         """They see what is posted to close friends from now on. They are not told."""
         value, only = (self._now(), " AND close_since IS NULL") if close else (None, "")
-        if self.store.one("SELECT 1 AS x FROM personal_friends WHERE person_id = ? AND friend_id = ? AND state = 'yes'", (self.pid, friend_id)) is None:
-            raise KeyError("this is not a friend of yours")
-        self.store.run(f"UPDATE personal_friends SET close_since = ? WHERE person_id = ? AND friend_id = ?{only}", (value, self.pid, friend_id))
+        with self._change(friend_id):
+            if self.store.one("SELECT 1 AS x FROM personal_friends WHERE person_id = ? AND friend_id = ? AND state = 'yes'", (self.pid, friend_id)) is None:
+                raise KeyError("this is not a friend of yours")
+            self.store.run(f"UPDATE personal_friends SET close_since = ? WHERE person_id = ? AND friend_id = ?{only}", (value, self.pid, friend_id))
 
     def unfriend(self, friend_id: str) -> None:
         """For both, at once."""
-        with self.store.tx():
+        with self._change(friend_id):
             for a, b in ((self.pid, friend_id), (friend_id, self.pid)):
                 self.store.run("DELETE FROM personal_friends WHERE person_id = ? AND friend_id = ?", (a, b))
 
@@ -266,7 +294,7 @@ class Me:
         names = {pid: self._name(pid) for pid in {r["person_id"] for r in rows}}
         return [{"id": r["post_id"], "by": {"id": r["person_id"], "name": names[r["person_id"]]}, "mine": r["person_id"] == self.pid,
                  "words": _open("post", r["post_id"], r["words"]), "at": r["at"], "until": r["until"],
-                 **({"to": r["to_whom"]} if r["person_id"] == self.pid else {})} for r in rows]
+                 **({"to": r["to_whom"]} if r["person_id"] == self.pid else {})} for r in rows if names[r["person_id"]] is not None]
 
     def post(self, what, to, for_a_day, send_id) -> dict:
         what, now, post_id = text(what), self._now(), _id("post")
@@ -275,16 +303,20 @@ class Me:
         if not isinstance(send_id, str) or not re.fullmatch(r"[A-Za-z0-9_-]{8,64}", send_id):
             raise ValueError("send_id must be 8 to 64 letters or digits")
         until = now + DAY if _yes_or_no(for_a_day, "for_a_day") else None
-        with self.store.tx():
+        with self._change():
+            sent = self.store.one("SELECT post_id FROM personal_posts WHERE person_id = ? AND send_id = ?", (self.pid, send_id))
+            if sent:  # the phone didn't hear the first answer and sends it again
+                return {"id": sent["post_id"]}
             self._room("personal_posts", POSTS)
             if self.store.one("SELECT COUNT(*) AS n FROM personal_posts WHERE person_id = ? AND at > ?", (self.pid, now - 60))["n"] >= FAST:
                 raise ValueError("that is a lot at once; wait a minute")
-            self.store.run("INSERT INTO personal_posts (post_id, person_id, send_id, words, to_whom, until, at) VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING",
+            self.store.run("INSERT INTO personal_posts (post_id, person_id, send_id, words, to_whom, until, at) VALUES (?, ?, ?, ?, ?, ?, ?)",
                            (post_id, self.pid, send_id, _seal("post", post_id, what), to, until, now))
-            return {"id": self.store.one("SELECT post_id FROM personal_posts WHERE person_id = ? AND send_id = ?", (self.pid, send_id))["post_id"]}
+        return {"id": post_id}
 
     def remove_post(self, post_id: str) -> None:
-        self.store.run("DELETE FROM personal_posts WHERE post_id = ? AND person_id = ?", (post_id, self.pid))
+        with self._change():
+            self.store.run("DELETE FROM personal_posts WHERE post_id = ? AND person_id = ?", (post_id, self.pid))
 
 
 def forget_old(store, now: float) -> None:
@@ -336,7 +368,10 @@ def handle(engine, demo, method: str, path: str, key: str, body, code_page) -> t
     me = next(filter(None, (p.login(key) for p in places)), None)
     if me is None:
         return 401, {"error": "sign in on the personal side first"}
-    return _mine(me, route, body, code_page) or (404, {"error": "not found"})
+    try:
+        return _mine(me, route, body, code_page) or (404, {"error": "not found"})
+    except SignedOut as e:
+        return 401, {"error": str(e)}
 
 
 def _mine(me: Me, route: tuple, body: dict, code_page) -> tuple[int, dict] | None:

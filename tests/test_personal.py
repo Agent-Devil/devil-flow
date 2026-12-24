@@ -1,5 +1,6 @@
 """The personal side belongs to the person: the company finds nothing, friends see only what was meant for them."""
 import json
+import threading
 
 import pytest
 
@@ -7,7 +8,7 @@ from devil_flow import AccessDenied, TenantBreach, Users
 from devil_flow.access import Session, User
 from devil_flow.api import Api
 from devil_flow.demo_login import DemoLogin
-from devil_flow.personal import CODE_LASTS, DAY, NEW_A_DAY, VARIABLE, Personal, _TABLES
+from devil_flow.personal import CODE_LASTS, DAY, FAST, NEW_A_DAY, VARIABLE, Personal, SignedOut, _TABLES
 from devil_flow.store import CLIENT_TABLES, PERSONAL_SCHEMA, PERSONAL_TABLES
 from test_api import call, serve
 
@@ -163,6 +164,77 @@ def test_leaving_erases_everything(engine, people):
     post(asha, "goodbye"), asha.add_item("pack"), asha.code("enter")
     asha.leave()
     assert asha.pid not in raw(engine.store) and sees(ravi) == [] and ravi.friends()["friends"] == []
+
+
+def everything_that_changes(me, friend, code, item, post_id):
+    return [lambda: me.ask(code), lambda: me.post("still here", "all", False, "late-send"), lambda: me.add_item("still here"), lambda: me.code("enter"),
+            lambda: me.code("friend"), lambda: me.answer(friend, True), lambda: me.answer(friend, False), lambda: me.close(friend, True), lambda: me.unfriend(friend),
+            lambda: me.item_done(item, True), lambda: me.remove_item(item), lambda: me.remove_post(post_id), me.sign_out, me.leave]
+
+
+def test_a_request_on_its_way_changes_nothing_after_leaving(engine, people):
+    asha, ravi, meena = people.values()
+    befriend(asha, ravi)
+    late = everything_that_changes(asha, ravi.pid, meena.code("friend")["code"], asha.add_item("pack")["id"], post(asha, "hi"))
+    asha.leave()
+    before = raw(engine.store)
+    for change in [*late, asha.me]:
+        with pytest.raises(SignedOut):
+            change()
+    assert raw(engine.store) == before and asha.pid not in before
+    assert ravi.friends() == {"friends": [], "asking": []} and meena.friends()["asking"] == []
+
+
+def test_a_stolen_phone_changes_nothing_after_recovery(engine, place, people):
+    _, ravi, meena = people.values()
+    made = place.start("Asha", True)
+    thief = place.login(made["key"])
+    befriend(thief, ravi)
+    late = everything_that_changes(thief, ravi.pid, meena.code("friend")["code"], thief.add_item("pack")["id"], post(thief, "hi"))
+    owner = place.login(place.enter(made["recovery"])["key"])
+    before = raw(engine.store)
+    for change in late:
+        with pytest.raises(SignedOut):
+            change()
+    assert raw(engine.store) == before and [i["words"] for i in owner.items()] == ["pack"] and sees(owner) == ["hi"]
+
+
+def test_leaving_at_the_same_moment_as_everything_else(engine, place):
+    for n in range(12):
+        asha, ravi = (place.login(place.start(name, True)["key"]) for name in ("Asha", "Ravi"))
+        asha.ask(ravi.code("friend")["code"])
+        code, gate, wrong = ravi.code("friend")["code"], threading.Barrier(6), []
+
+        def go(what):
+            gate.wait()
+            try:
+                what()
+            except (AccessDenied, KeyError, ValueError):
+                pass
+            except Exception as e:  # a deadlock, or a name that is gone
+                wrong.append(repr(e))
+
+        jobs = [asha.leave, lambda: asha.ask(code), lambda: post(asha, "late"), lambda: asha.code("enter"), lambda: ravi.answer(asha.pid, True), ravi.friends]
+        threads = [threading.Thread(target=go, args=(j,)) for j in jobs]
+        [t.start() for t in threads], [t.join(30) for t in threads]
+        assert wrong == [] and asha.pid not in raw(engine.store)
+        assert ravi.friends() == {"friends": [], "asking": []} and sees(ravi) == []
+
+
+def test_a_friend_who_is_gone_is_passed_over(engine, people):
+    asha, ravi, _ = people.values()
+    befriend(asha, ravi)
+    post(asha, "hello"), post(ravi, "mine")
+    engine.store.run("DELETE FROM personal_people WHERE person_id = ?", (asha.pid,))
+    assert ravi.friends()["friends"] == [] and sees(ravi) == ["mine"]
+
+
+def test_sending_again_is_not_counted_as_too_fast(people):
+    asha = people["asha"]
+    ids = [asha.post("hi", "all", False, f"again-{n:04}")["id"] for n in range(FAST)]
+    assert asha.post("hi", "all", False, "again-0003") == {"id": ids[3]} and len(sees(asha)) == FAST
+    with pytest.raises(ValueError, match="wait a minute"):
+        asha.post("hi", "all", False, "one-more-now")
 
 
 def test_only_adults_with_a_name_and_not_too_many(place, clock):
