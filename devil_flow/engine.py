@@ -862,11 +862,10 @@ class Engine:
     def _breaker_failure(self, system: str, task: dict) -> None:
         with self.store.tx():
             now = self.clock.now()
-            row = self.store.one("SELECT * FROM breakers WHERE tenant = ? AND connector = ?", (self.tenant, system))
-            if row is None:
-                self.store.run("INSERT INTO breakers (tenant, connector, failures, window_start, open_until) VALUES (?, ?, 1, ?, 0)",
-                               (self.tenant, system, now))
-                return
+            # two workers can be the first to notice at the same moment, and each failure has to count
+            self.store.run("INSERT INTO breakers (tenant, connector, failures, window_start, open_until) VALUES (?, ?, 0, ?, 0) "
+                           "ON CONFLICT (tenant, connector) DO NOTHING", (self.tenant, system, now))
+            row = self.store.one(self.store.lock_row_sql("SELECT * FROM breakers WHERE tenant = ? AND connector = ?"), (self.tenant, system))
             failures, start, open_until = row["failures"] + 1, row["window_start"], row["open_until"]
             costly = task.get("trial") and task.get("unsure")  # it cost a person's time
             if open_until and not costly:
@@ -874,9 +873,8 @@ class Engine:
             if failures == 1 or now - (open_until or start) > self.breaker_window_s:
                 failures, start, open_until = 1, now, 0  # the earlier ones were another time
             if open_until or failures >= self.breaker_threshold:
-                open_until = now + self.breaker_open_s
-                if costly:
-                    open_until = now + min(self.breaker_open_s * 2 ** min(max(failures - self.breaker_threshold, 0), 20), LONGEST_PAUSE)
+                pause = min(self.breaker_open_s * 2 ** min(max(failures - self.breaker_threshold, 0), 20), LONGEST_PAUSE) if costly else 0
+                open_until = max(open_until, now + max(pause, self.breaker_open_s))  # one that began earlier doesn't make it shorter
             self.store.run("UPDATE breakers SET failures = ?, window_start = ?, open_until = ? WHERE tenant = ? AND connector = ?",
                            (failures, start, open_until, self.tenant, system))
             if open_until and now - start >= TELL_AFTER:
