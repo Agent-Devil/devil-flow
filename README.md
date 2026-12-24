@@ -296,6 +296,16 @@ To try joining and signing in with real phones, open `/home` as the owner and ma
 Postgres: `export DEVIL_FLOW_DB=postgresql://user:pass@host/db`. Tests run on both when
 `DEVIL_FLOW_TEST_PG` is set.
 
+**A backup, or moving to another database** ([devil_flow/backup.py](devil_flow/backup.py)):
+
+```bash
+python -m devil_flow backup devil-2026-12-25.backup          # while the server runs; one encrypted file, read again to check it
+python -m devil_flow --db postgresql://... restore devil-2026-12-25.backup   # only into an empty database
+```
+
+The file opens only with the same `DEVIL_FLOW_MASTER_KEY`, so keep that key somewhere else than the file. To move, stop
+the old server first and add `--moved` to the second command. A backup still holds what was erased later: delete old ones.
+
 ## Results
 
 The marketing, sales and data-sync flows are tested against a stand-in HTTP server

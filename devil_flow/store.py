@@ -811,6 +811,7 @@ CREATE TABLE IF NOT EXISTS discovery_questions (
 CREATE INDEX IF NOT EXISTS discovery_bookings_due ON discovery_bookings (next_at);
 CREATE INDEX IF NOT EXISTS discovery_bookings_phone ON discovery_bookings (phone);
 """
+ALL_TABLES = tuple(re.findall(r"CREATE TABLE IF NOT EXISTS (\w+)", SCHEMA + PERSONAL_SCHEMA))
 
 
 def dumps(obj: Any) -> str:
@@ -906,6 +907,15 @@ class Store:
         return rows[0] if rows else None
 
     def all(self, sql: str, params: tuple = ()) -> list[dict]:
+        raise NotImplementedError
+
+    @contextlib.contextmanager
+    def snapshot(self) -> Iterator["Store"]:
+        """Everything read inside is from one moment, while others go on writing. Only for reading."""
+        raise NotImplementedError
+
+    def each(self, sql: str) -> Iterator[dict]:
+        """The rows one after another, for a table that may not fit into memory. Inside tx() or snapshot()."""
         raise NotImplementedError
 
     def claim_sql(self) -> str:
@@ -1041,6 +1051,18 @@ class SQLiteStore(Store):
 
     def all(self, sql, params=()):
         return [dict(r) for r in self.conn.execute(sql, params).fetchall()]
+
+    @contextlib.contextmanager
+    def snapshot(self):
+        self.conn.execute("BEGIN")  # a plain one: with a file (WAL) nobody has to wait for it
+        try:
+            yield self
+        finally:
+            self.conn.execute("ROLLBACK")
+
+    def each(self, sql):
+        for r in self.conn.execute(sql):
+            yield dict(r)
 
     def close(self):
         c = getattr(self._local, "conn", None)
@@ -1193,6 +1215,18 @@ class PostgresStore(Store):
         with self.tx(), self.conn.cursor() as cur:
             cur.execute(self._q(sql), params)
             return list(cur.fetchall()) if cur.description else []
+
+    @contextlib.contextmanager
+    def snapshot(self):
+        with self.tx():
+            self.run("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
+            yield self
+
+    def each(self, sql):
+        with self.conn.cursor(name="each") as cur:
+            cur.itersize = 20
+            cur.execute(sql)
+            yield from cur
 
     def claim_sql(self):
         return super().claim_sql() + " FOR UPDATE SKIP LOCKED"
