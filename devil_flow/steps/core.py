@@ -295,6 +295,7 @@ class _Http(StepType):
         "safe_to_resend": {"type": "bool"},
     }
     connector = "http"
+    usual_empty = ("auth_as", "query_names", "query_always")
     method = "GET"
 
     def check(self, step, flow):
@@ -364,33 +365,37 @@ class HttpGetStep(_Http):
     name = "http.get"
     side_effect = "read"
     method = "GET"
-    params = {**_Http.params, "pages": {"type": "object"}}
+    params = {**_Http.params, "query_names": {"type": "object"}, "query_always": {"type": "object"}, "pages": {"type": "object"}}
     description = ("Read from an HTTP API. Put values that come from outside in query, not in the url: {email: \"=trigger.from\"}. "
+                   "query_names: {since: \"updated_at_min\"} sends a value under the name this API has for it (null leaves it out), and "
+                   "query_always adds what every call needs; both can come from config, so one flow fits several shops. "
                    "Most APIs give a long list one page at a time: with pages: {list: \"orders\"} all pages are read and json.orders "
-                   "holds the whole list (list: \"\" when the answer itself is the list). The next page comes from the answer's Link "
+                   "holds the whole list (list: \".\" when the answer itself is the list). The next page comes from the answer's Link "
                    "header; if the API names it in a field, add next: \"field\", and as: \"parameter\" when that field is a mark to "
-                   "send back and not an address. Without pages, the output's more is true when the answer said there is more.")
+                   "send back and not an address. as_list: \"orders\" gives the list back as json.orders whatever the API calls it. Without pages, the output's more is true when the answer said there is more.")
 
     def check(self, step, flow):
         c, problems = step.params.get("pages"), super().check(step, flow)
         if not isinstance(c, dict):
             return problems
-        problems += [f"pages: unknown key '{k}'" for k in c if k not in ("list", "next", "as")]
+        problems += [f"pages: unknown key '{k}'" for k in c if k not in ("list", "next", "as", "as_list")]
         if not isinstance(c.get("list"), str):
-            problems.append("pages needs list: the field that holds the list, or \"\" when the answer itself is the list")
+            problems.append("pages needs list: the field that holds the list, or \".\" when the answer itself is the list")
         if c.get("as") and not c.get("next"):
             problems.append("pages.as needs pages.next, the field to send back")
         return problems
 
     def run(self, ctx, p):
-        url = with_query(p["url"], p.get("query"))
+        names = p.get("query_names") or {}
+        query = {names.get(k, k): v for k, v in (p.get("query") or {}).items() if names.get(k, k)}
+        url = with_query(p["url"], {**(p.get("query_always") or {}), **query})
         out, headers, size = self._ask(ctx, p, url)
         c = p.get("pages")
         if not c:
             return {**out, "more": bool(outgoing.next_page(url, headers))}
         rows = _field(out["json"], c["list"])
         if not isinstance(rows, list):
-            return {**out, "more": False}  # not the answer that was expected; the flow decides what that means
+            return {**out, **({"json": {c["as_list"]: None}} if c.get("as_list") else {}), "more": False}  # not the answer that was expected; the flow decides what that means
         rows, page, seen, waited = list(rows), out, {url}, 0.0
         while (now := self._next(c, url, page["json"], headers)) is not None:
             now = outgoing.kept_safe(now, url)
@@ -421,7 +426,7 @@ class HttpGetStep(_Http):
             rows += more
         if len(seen) > 1:
             ctx.note("read a list of several pages", pages=len(seen), rows=len(rows))
-        return {**out, "json": _with_field(out["json"], c["list"], rows), "more": False}
+        return {**out, "json": {c["as_list"]: rows} if c.get("as_list") else _with_field(out["json"], c["list"], rows), "more": False}
 
     @staticmethod
     def _next(c, url, answer, headers):
@@ -456,14 +461,14 @@ def _reason(body: str) -> tuple[str, bool]:
 
 
 def _field(doc, path: str):
-    """`a.b` of a JSON answer; the answer itself for \"\"; None when it is not there."""
-    for k in path.split(".") if path else ():
+    """`a.b` of a JSON answer; the answer itself for \"\" or \".\"; None when it is not there."""
+    for k in path.split(".") if path not in ("", ".") else ():
         doc = doc.get(k) if isinstance(doc, dict) else None
     return doc
 
 
 def _with_field(doc, path: str, value):
-    if not path:
+    if path in ("", "."):
         return value
     k, _, rest = path.partition(".")
     return {**doc, k: _with_field(doc[k], rest, value)}

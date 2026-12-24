@@ -169,7 +169,8 @@ class Check:
             free = step.type != "approval.gate" and kind and name in kind.params and not kind.params[name].get("required")
             for part in _parts(value):
                 alone = isinstance(part, str) and part.startswith("=") and _chain(expr.parse(part[1:]))
-                self._read(part, f"step {step.id}: {name}", LOOK if alone and free else MISSING)
+                if not (alone and name in (kind.usual_empty if kind else ())):
+                    self._read(part, f"step {step.id}: {name}", LOOK if alone and free else MISSING)
 
     def _keys_of(self, step) -> None:
         urls = _may_be(step.params.get("url"), self.config)

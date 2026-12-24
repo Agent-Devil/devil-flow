@@ -113,5 +113,5 @@ first.
 - It drafts new flows only; it cannot change one that is already live.
 - A practice run plays one example, so some branches may not run. The approver is told which steps did not.
 - It does not set the timer or connect the form that starts a flow. It does design scheduled work around the fields a timer
-  gives (`window`, `since`, `until`), so our engineer can put a timer on it afterwards.
+  gives (`window`, `since`, `until`, `early`), so our engineer can put a timer on it afterwards.
 - Sample answers from systems come from the company profile. If they are wrong, a draft can pass here and fail live.

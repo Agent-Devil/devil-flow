@@ -212,6 +212,24 @@ python -m devil_flow secret kaveri crm_token < zoho.json
 {"renew_at": "https://accounts.zoho.in/oauth/v2/token", "send": {"grant_type": "refresh_token", "client_id": "...", "client_secret": "...", "refresh_token": "..."}}
 ```
 
+**A real shop.** Every shop has its own names for the same things. They go into the client's settings (`config.shop`), so the
+flow stays one flow. `query_names` gives a value the name this shop has for it, `query_always` is sent with every question,
+`list` says where the orders are in the answer (`"."` when the answer itself is the list) and `total` which field is the amount:
+
+```
+Shopify:      {"orders_url": "https://<shop>.myshopify.com/admin/api/<version>/orders.json", "auth_as": "X-Shopify-Access-Token: {key}",
+               "query_names": {"since": "updated_at_min", "until": "updated_at_max"}, "query_always": {"status": "any", "limit": 250},
+               "total": "total_price"}
+WooCommerce:  {"orders_url": "https://<shop>/wp-json/wc/v3/orders", "auth_as": "basic",
+               "query_names": {"since": "modified_after", "until": "modified_before"},
+               "query_always": {"dates_are_gmt": true, "per_page": 100, "orderby": "id", "order": "asc"}, "list": "."}
+```
+
+Without `status: any` Shopify leaves out closed orders. The sync asks from two minutes before its window, because WooCommerce
+leaves out what changed exactly at the moment asked for; an order seen twice is stored once. These settings follow the shops'
+own pages and were tried on stand-ins, not yet on a real shop. WooCommerce sends amounts as text (`"10.50"`), which the version that
+saves files (`data_sync_files`) still refuses: there the case stops for a person and nothing is saved.
+
 **Posts are looked at first.** `post.check` counts the letters, hashtags and @ names of a post and opens the link to its
 picture, before anybody is asked to approve it. The writer hears in plain words what the site would refuse ("The picture is
 too tall ..."). The limits stand in the flow, so each site has its own. The Instagram flow uses Meta's: JPEG, 8 MB, 4:5 to
