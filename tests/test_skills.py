@@ -1,5 +1,7 @@
 """Classify, Match and Report: the general step skills, alone and inside whole flows on the practice world."""
+import io
 import json
+import urllib.error
 import os
 
 import pytest
@@ -59,10 +61,10 @@ def test_classify_with_claude_stand_in(engine, world):
 def test_classify_masks_what_claude_sees_and_restores_its_answer(engine, monkeypatch):
     sent = []
 
-    def fake_claude(ctx, model, system, user, max_tokens=300):
+    def fake_claude(ctx, model, system, user, schema):
         sent.append(system + user)
         item = json.loads(user.split("<item>")[1].split("</item>")[0])
-        return {"model": "fake", "content": [{"type": "text", "text": json.dumps(
+        return {"model": "fake", "stop_reason": "end_turn", "content": [{"type": "text", "text": json.dumps(
             {"label": "delivery", "confidence": 0.9, "reason": f"{item['from']} at {item['phone']} asks about a parcel"})}]}
 
     monkeypatch.setattr("devil_flow.steps.skills.call_claude", fake_claude)
@@ -86,6 +88,84 @@ def test_classify_claude_bad_key_stops_for_a_person(engine, world):
     cid, _ = engine.start_case(fid, {"id": "1"}, tenant="t", config=world.config())
     engine.run_until_idle()
     assert engine.case(cid)["status"] == "blocked"  # a refused key is permanent: a person must fix the key
+
+
+@pytest.fixture
+def claude(engine, monkeypatch):
+    """Claude as its documentation describes it: it thinks first, and what it thinks counts towards max_tokens."""
+    class Claude:
+        sent, thinks, answer, fails = [], 900, {"label": "delivery", "confidence": 0.9, "reason": "asks about a parcel"}, None
+        stop = "end_turn"
+
+        def start(self, model=None):
+            engine.secrets.put("t", "anthropic_api_key", "k")
+            engine.publish({"flow": "c9", "case_key": "=trigger.id", "steps": {"sort": {"type": "classify.item", "params": {
+                "item": "where is my parcel", "engine": "claude", "labels": LABELS, **({"model": model} if model else {})}}}, "edges": []})
+            cid, _ = engine.start_case("c9", {"id": "1"}, tenant="t")
+            engine.run_until_idle()
+            return cid
+    c = Claude()
+
+    def call(method, url, headers, data, timeout):
+        assert (method, url) == ("POST", "https://api.anthropic.com/v1/messages")
+        body = json.loads(data)
+        c.sent.append(body)
+        if c.fails:
+            raise urllib.error.HTTPError(url, c.fails[0], "", c.fails[2] if len(c.fails) > 2 else {}, io.BytesIO(json.dumps({"error": {"message": c.fails[1]}}).encode()))
+        content = [{"type": "thinking", "thinking": "", "signature": "x"}]
+        stop = "max_tokens" if body["max_tokens"] <= c.thinks else c.stop
+        if stop == "end_turn":
+            content.append({"type": "text", "text": json.dumps(c.answer)})
+        return 200, json.dumps({"model": body["model"], "content": content, "stop_reason": stop, "usage": {}}).encode()
+    monkeypatch.setattr("devil_flow.outgoing.call", call)
+    return c
+
+
+def test_claude_has_room_to_think_and_a_fixed_form_for_the_answer(engine, claude):
+    out = engine.state(claude.start()).outputs["sort"]
+    assert out["label"] == "delivery" and not out["needs_human"]
+    asked = claude.sent[0]
+    assert asked["output_config"]["effort"] == "low" and "temperature" not in asked
+    label = asked["output_config"]["format"]["schema"]["properties"]["label"]["anyOf"]
+    assert label == [{"type": "string", "enum": [lab["label"] for lab in LABELS]}, {"type": "null"}]
+
+
+def test_an_older_model_is_not_sent_an_effort(engine, claude):
+    assert engine.state(claude.start("claude-haiku-4-5")).outputs["sort"]["label"] == "delivery"
+    assert "effort" not in claude.sent[0]["output_config"]
+
+
+@pytest.mark.parametrize("stop,why", [("refusal", "declined"), ("max_tokens", "cut off"), ("something_new", "something_new")])
+def test_no_whole_answer_goes_to_a_person(engine, claude, stop, why):
+    claude.stop = stop
+    out = engine.state(claude.start()).outputs["sort"]
+    assert out["label"] is None and out["needs_human"] and why in out["reason"]
+
+
+@pytest.mark.parametrize("fails,status,says", [
+    ((400, "Your credit balance is too low to access the Anthropic API"), "blocked", "no credit"),
+    ((402, "billing"), "blocked", "no credit"),
+    ((404, "model: claude-x"), "blocked", "no model called"),
+    ((400, "prompt is too long"), "needs_human", "rejected"),
+    ((500, "oops", {"x-should-retry": "false"}), "needs_human", "rejected"),
+    ((529, "overloaded"), "running", "busy")])
+def test_what_claude_says_when_it_does_not_answer(engine, claude, fails, status, says):
+    claude.fails = fails
+    cid = claude.start()
+    assert engine.case(cid)["status"] == status
+    assert says in [e for e in engine.journal(cid) if e["kind"] in ("step_failed", "step_retry_scheduled")][-1]["data"]["error"]
+
+
+def test_claude_is_not_asked_before_it_wants_to_be(engine, claude, clock):
+    claude.fails = (429, "rate limit", {"Retry-After": "90"})
+    cid = claude.start()
+    clock.advance(80)
+    engine.run_until_idle()
+    assert len(claude.sent) == 1
+    claude.fails = None
+    clock.advance(20)
+    engine.run_until_idle()
+    assert engine.case(cid)["status"] == "completed"
 
 
 def test_classify_validation():
