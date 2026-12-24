@@ -16,7 +16,6 @@ secret by its name as always and gets the key of the moment. That key is kept, e
 """
 from __future__ import annotations
 
-import http.client
 import json
 import time
 import urllib.error
@@ -129,10 +128,7 @@ def _fetch(doc: dict, name: str, secrets) -> dict:
         _, raw = outgoing.call("POST", doc["renew_at"], {"Content-Type": "application/x-www-form-urlencoded", "Accept": "application/json"},
                                urlencode(doc["send"]).encode(), 30)
     except urllib.error.HTTPError as e:
-        try:
-            said = scrub(e.read(20_000).decode("utf-8", "replace"), hide)[:300]
-        except (OSError, http.client.HTTPException):
-            said = ""
+        said = scrub(outgoing.said(e, 20_000).decode("utf-8", "replace"), hide)[:300]
         if e.code in (408, 429) or e.code >= 500:
             wait = outgoing.wait_asked(e.headers, secrets.clock.now())
             # "answered" is about the system the step wanted to call: it is not the one that is away
