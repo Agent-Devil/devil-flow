@@ -1,6 +1,7 @@
 // The Chats page: servers, their rooms and what is said in them (rooms.py), and how the owner sets them up.
 
-let inServer = '', room = null; // room: the open one, with its messages and what this person is typing
+let inServer = '', room = null; // room: the open one, with its messages
+const drafts = new Map(); // what this person is writing, by room, until it is sent
 
 const face = (p, size) => { // a person's own pattern, from their id
   const id = String((p && p.id) || p), r = Muggu.rng(id), shape = ['plus', 'oblong', 'bow', 'tall', 'step', 'hut', 'nine', 'four'][r() * 8 | 0], a = r() * 4 | 0, b = (a + 1 + (r() * 3 | 0)) % 4;
@@ -33,9 +34,11 @@ function chatsView(d) {
 
 function openRoom(r, s) {
   const list = el('div', 'said'), words = el('textarea'), send = el('button', 'btn main', 'Send'), form = el('form', 'write'), older = button('link', () => earlier(), 'Show what was said before'), note = el('p', 'mute');
-  room = {id: r.id, name: r.name, server: s.name, may: r.may_write, all: new Map(), last: 0, list, words, about: null, sendId: '', older, note, mine: key};
-  words.rows = 1; words.maxLength = 4000; words.placeholder = 'Message'; words.setAttribute('aria-label', 'Your message');
-  words.oninput = () => { words.style.height = 'auto'; words.style.height = Math.min(160, words.scrollHeight) + 'px'; if (room) room.sendId = ''; };
+  const draft = drafts.get(r.id) || {words: '', sendId: '', about: null}; drafts.set(r.id, draft);
+  room = {id: r.id, name: r.name, server: s.name, may: r.may_write, all: new Map(), last: 0, list, words, draft, older, note, mine: key};
+  words.rows = 1; words.maxLength = 2000; words.value = draft.words; words.placeholder = 'Message'; words.setAttribute('aria-label', 'Your message');
+  const grow = () => { words.style.height = 'auto'; words.style.height = Math.min(160, words.scrollHeight) + 'px'; };
+  words.oninput = () => { draft.words = words.value; draft.sendId = ''; grow(); };
   words.onkeydown = e => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && matchMedia('(hover:hover)').matches) { e.preventDefault(); form.requestSubmit(); } };
   const chosen = el('p', 'chosen'); chosen.hidden = true; room.chosen = chosen;
   const link = button('plus', pickRequest, '+'); link.setAttribute('aria-label', 'Add one of your requests');
@@ -43,20 +46,22 @@ function openRoom(r, s) {
   form.onsubmit = async e => {
     e.preventDefault();
     const here = room, text = words.value.trim();
-    if (!text && !here.about) return words.focus();
-    here.sendId = here.sendId || (crypto.randomUUID ? crypto.randomUUID() : Date.now() + '-' + Math.random().toString(36).slice(2));
+    if (!text && !draft.about) return words.focus();
+    const sent = draft.sendId = draft.sendId || (crypto.randomUUID ? crypto.randomUUID() : Date.now() + '-' + Math.random().toString(36).slice(2));
     send.disabled = true;
     try {
-      await call('POST', '/rooms/' + here.id + '/messages', {words: text || 'Please look at this.', send_id: here.sendId, ...(here.about ? {case_id: here.about.case_id} : {})});
+      await call('POST', '/rooms/' + here.id + '/messages', {words: text || 'Please look at this.', send_id: sent, ...(draft.about ? {case_id: draft.about.case_id} : {})});
+      if (draft.sendId === sent) { Object.assign(draft, {words: '', sendId: '', about: null}); if (room && room.draft === draft) { room.words.value = ''; room.words.style.height = 'auto'; showChosen(); } }
       if (room !== here) return;
-      words.value = ''; words.style.height = 'auto'; here.sendId = ''; choose(null); const at = send.getBoundingClientRect(); puff(at.left + at.width / 2, at.top + 10, Muggu.shades(floor.gold), 90, 2.6);
+      const at = send.getBoundingClientRect(); puff(at.left + at.width / 2, at.top + 10, Muggu.shades(floor.gold), 90, 2.6);
       await listen(true);
     } catch (err) { say(err.status ? sentence(err.message) : 'No connection. Press Send again, it will not arrive twice.'); } finally { send.disabled = false; }
   };
   room.view = [button('link', () => { room = null; shown = ''; load(); draw(); scrollTo(0, 0); }, 'All rooms'), el('section', 'first', el('h2', 'large', r.name), button('link quiet', () => peopleOf(room), 'Who can read this?')), older, list, note, r.may_write ? form : el('p', 'mute', 'You can read here. Writing is for others.')];
-  shown = ''; draw(); listen(true);
+  shown = ''; draw(); showChosen(); if (draft.words) grow(); listen(true);
 }
-function choose(x) { room.about = x; room.sendId = ''; room.chosen.hidden = !x; room.chosen.replaceChildren(...(x ? [el('span', '', 'With: ' + titleOf(x)), button('link', () => choose(null), 'Take it off')] : [])); }
+function choose(x) { room.draft.about = x; room.draft.sendId = ''; showChosen(); }
+function showChosen() { const x = room.draft.about; room.chosen.hidden = !x; room.chosen.replaceChildren(...(x ? [el('span', '', 'With: ' + titleOf(x)), button('link', () => choose(null), 'Take it off')] : [])); }
 function pickRequest() {
   const seen = new Set(), all = [...now.mine, ...now.stuck, ...(now.asked || [])].filter(x => x.case_id && !seen.has(x.case_id) && seen.add(x.case_id)).slice(0, 30);
   sheet('Which request?', el('p', 'mute', 'Everyone in the room sees that you talk about one. Only those who may see it can read what it is.'), all.length ? el('ul', 'lines', ...all.map(x => { const li = el('li'); li.append(button('', () => { choose(x); closeSheet(); }, loopPicture(44, false), el('span', '', el('b', '', titleOf(x))))); return li; })) : el('p', '', 'You have no requests now.'), button('btn', closeSheet, 'Close'));
@@ -86,11 +91,11 @@ function showSaid(toEnd) {
   if (!all.length) room.list.replaceChildren(el('p', 'mute', room.may ? 'Nothing said yet. You can start.' : 'Nothing said yet.'));
   if (toEnd) scrollTo(0, document.documentElement.scrollHeight);
 }
-let listening = false;
 async function listen(toEnd) {
   const here = room;
-  if (!here || listening) return;
-  listening = true;
+  if (!here) return;
+  if (here.busy) { here.again = here.again || toEnd; return; } // after sending: look once more when this look is over
+  here.busy = true;
   try {
     const low = innerHeight + scrollY > document.documentElement.scrollHeight - 120, first = !here.last;
     let got, change = false;
@@ -107,9 +112,9 @@ async function listen(toEnd) {
   } catch (err) {
     if (room === here && key) {
       if (err.status === 401) load();
-      else if (err.status) { room = null; shown = ''; say('This room is not open to you any more.'); load(); } else here.note.textContent = 'No connection. This may be out of date.';
+      else if ([400, 403, 404].includes(err.status)) { drafts.delete(here.id); room = null; shown = ''; say('This room is not open to you any more.'); load(); } else here.note.textContent = (err.status ? 'Something went wrong.' : 'No connection.') + ' This may be out of date.';
     }
-  } finally { listening = false; }
+  } finally { here.busy = false; if (here.again) { here.again = false; if (room === here) listen(true); } }
 }
 async function earlier() {
   const here = room, first = Math.min(...[...here.all.values()].map(m => m.n)), tall = document.documentElement.scrollHeight;
@@ -124,12 +129,14 @@ async function earlier() {
 function messageSheet(m) {
   const again = async () => { const here = room; closeSheet(); if (here) { await listen(false); } };
   sheet(m.mine ? 'Your message' : 'Message from ' + who(m.by), el('p', '', m.words),
-    m.mine && button('btn main', () => askFor({title: 'Change your message', about: null, fields: [{name: 'words', label: 'Message', kind: 'long', max: 4000, required: true, value: m.words}], action: 'Save', send: v => call('POST', '/messages/' + m.id + '/edit', {words: v.words}), after: again}), 'Change it'),
+    m.mine && button('btn main', () => askFor({title: 'Change your message', about: null, fields: [{name: 'words', label: 'Message', kind: 'long', max: 2000, required: true, value: m.words}], action: 'Save', send: v => call('POST', '/messages/' + m.id + '/edit', {words: v.words}), after: again}), 'Change it'),
     button('btn', async () => { try { await call('POST', '/messages/' + m.id + '/delete'); await again(); } catch (err) { say(err.status ? sentence(err.message) : 'No connection. Try again.'); } }, 'Delete it for everyone'), button('btn', closeSheet, 'Go back'));
 }
 async function peopleOf(r) {
+  const asked = key;
   try {
     const got = await call('GET', '/rooms/' + r.id + '/people');
+    if (asked !== key) return;
     sheet('Who can read ' + r.name + '?', el('ul', 'lines', ...got.people.map(p => { const li = el('li'); li.append(el('div', '', face(p.person, 44), el('span', '', el('b', '', who(p.person)), el('small', '', p.may_write ? 'Reads and writes' : 'Reads')))); return li; })),
       el('p', 'mute', 'The owner is only in rooms where they are listed here.'), button('btn main', closeSheet, 'Close'));
   } catch (err) { say(err.status ? sentence(err.message) : 'No connection. Try again.'); }
@@ -144,16 +151,20 @@ const line = (title, text, onclick, picture) => { const li = el('li'); li.append
 const nameIt = (title, path, value, after) => askFor({title, about: null, fields: [{name: 'name', required: true, max: 60, value}], action: 'Save', send: v => call('POST', path, v), after});
 
 async function serversSheet() {
+  const asked = key;
   try {
     const {servers} = await call('GET', '/servers');
+    if (asked !== key) return;
     sheet('Your servers', el('p', 'mute', 'A server is a place for a team. Its rooms are where people talk, and its roles say who sees which room.'),
       el('ul', 'lines', ...servers.map((s, i) => line(s.name, s.rooms.length + (s.rooms.length === 1 ? ' room, ' : ' rooms, ') + s.roles.length + (s.roles.length === 1 ? ' role' : ' roles'), () => serverSheet(s.id), serverPicture(s, i, 56)))),
       button('btn main', () => nameIt('Name the new server', '/servers', '', () => serversSheet()), 'Make a server'), button('btn', () => { closeSheet(); load(); }, 'Close'));
   } catch (err) { say(err.status ? sentence(err.message) : 'No connection. Try again.'); }
 }
 async function serverSheet(id) {
+  const asked = key;
   try {
     const {servers} = await call('GET', '/servers'), s = servers.find(x => x.id === id), back = () => serverSheet(id);
+    if (asked !== key) return;
     if (!s) return serversSheet();
     sheet(s.name, el('h3', '', 'Rooms'), el('ul', 'lines', ...s.rooms.map(r => line(r.name, r.roles.map(x => { const role = s.roles.find(y => y.id === x.id); return role ? role.name + (x.may_write ? '' : ' (only reads)') : ''; }).filter(Boolean).join(', ') || 'Nobody can see it yet', () => roomSheet(s, r)))),
       button('btn', () => askFor({title: 'Make a room', about: el('p', 'mute', 'Choose what each role may do in it.'), fields: [{name: 'name', required: true, max: 60}, ...seesFields(s.roles, [])], action: 'Make it',
