@@ -540,6 +540,8 @@ class Api:
                     ours = insights.route(eng, method, path, q, body)
                     if ours:
                         return self._send(*ours)
+                    if path == "/storage" and method == "GET":  # only with the admin token: it counts all clients
+                        return self._send(200, eng.storage.report())
                     if path == "/flows" and method == "POST":
                         fid, ver = insights.release(eng, body, by=body.get("_published_by"))
                         return self._send(201, {"flow": fid, "version": ver})

@@ -25,6 +25,7 @@ from .engine import Clock, Engine
 from .intake import Doors
 from .practice import PracticeServer
 from .security import new_master_key, sign
+from .storage import MB
 from .store import SQLiteStore
 from .stories import MADE_UP, put
 
@@ -133,6 +134,7 @@ class Demo:
         self.folder = tempfile.TemporaryDirectory(prefix="devil-flow-demo-", ignore_cleanup_errors=True)
         self.clock = SkippingClock()
         self.engine = Engine(SQLiteStore(os.path.join(self.folder.name, "demo.db")), clock=self.clock, worker_id="demo")
+        self.engine.storage.limit = 100 * MB  # on a server it shares the disk with the real one
         self.messages = PlainMessages(self.engine, printer=say)
         self.cases: dict[str, str] = {}
         prepare(self.engine)

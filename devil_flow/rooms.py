@@ -339,6 +339,7 @@ class Rooms:
             raise ValueError("send_id must be 8 to 64 letters or digits")
         if case_id is not None and (not isinstance(case_id, str) or self.sight.level(case_id) is None):
             raise KeyError(f"no case {case_id}")
+        self.engine.storage.need(len(words.encode()))
         me = (self.user.tenant, room_id, self.user.user_id)
         with self.store.tx():
             self._write_in(room_id)

@@ -39,6 +39,7 @@ from .lock import needs_lock
 from .limits import may_decide
 from .security import SecretStore, mask, scrub, sign, verify
 from .steps.base import NOT_DONE
+from .storage import Storage
 from .store import SHARED, Store, check_tenant, dumps, loads
 
 GENESIS = "0" * 64
@@ -168,6 +169,7 @@ class Engine:
         self.breaker_window_s = breaker_window_s
         self.breaker_open_s = breaker_open_s
         self.secrets = SecretStore(store, self.clock)
+        self.storage = Storage(store, self.clock)
         self._flows: dict[tuple[str, str, int], Flow] = {}
         self._memory: dict[tuple[str, bool], dict] = {}
         self._seed = seed
@@ -1034,6 +1036,7 @@ class Engine:
         self._duties().chase()
         forget_old(self)
         forget_personal(self.store, self.clock.now())
+        self.storage.warn(self)
         happened = []
         now = self.clock.now()
         overdue = self.store.all("SELECT * FROM approvals WHERE status = 'pending' AND deadline < ?", (now,))

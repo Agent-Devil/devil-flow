@@ -18,6 +18,7 @@ from .engine import Engine
 from .errors import ApprovalError, FlowInvalid
 from .flow import advice, parse_flow
 from .security import new_master_key
+from .storage import MB
 from .store import open_store
 
 
@@ -289,6 +290,12 @@ def cmd_client(args):
         sys.exit(str(e.args[0] if e.args else e))
 
 
+def cmd_storage(args):
+    r = _engine(args).storage.report()
+    print(f"database {r['total'] / MB:.1f} MB" + (f" of {r['limit'] / MB:.0f}" if r["limit"] else ", no limit set"))
+    print(f"photos and files {r['files'] / MB:.1f} MB" + (f" of {r['files_limit'] / MB:.0f}" if r["limit"] else ""))
+
+
 def cmd_rotate(args):
     print(f"encrypted {_engine(args).secrets.rotate()} secret(s) again with the current master key")
 
@@ -455,6 +462,7 @@ def main(argv=None):
     sp.add_argument("door", nargs="?")
     sp.add_argument("--file", help="JSON settings of the door, for add")
     add("rotate-secrets", cmd_rotate, "after changing the master key, encrypt every secret with the new one")
+    add("storage", cmd_storage, "how full the database is, for all clients together (storage.py)")
     sp = add("serve", cmd_serve, "run the HTTP API")
     sp.add_argument("--host", default=os.environ.get("HOST", "127.0.0.1"))
     sp.add_argument("--port", type=int, default=int(os.environ.get("PORT", "8080")))
