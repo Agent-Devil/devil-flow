@@ -5,7 +5,9 @@ How a case runs
 1. ``start_case`` checks the case key (the same bill never starts two cases), writes ``case_started``
    and queues every root step.
 2. A worker ``claim``s the next ready step (a row lock in Postgres, a write lock in SQLite) and holds a
-   lease on it. If the worker dies, the lease runs out and another worker takes the step again.
+   lease on it. While the step runs, the worker keeps renewing the lease, so a slow step is not run twice. If the
+   worker dies, the lease runs out and another worker takes the step again. After ``longest_s`` a step counts as
+   stuck: the lease is no longer renewed. A step that brought its worker down ``MAX_LAPSES`` times goes to a person.
 3. The step runs outside any transaction. Side effects go through ``ctx.effect`` so they happen once.
 4. The result is written to the journal in one transaction with the queue update. Outgoing edges are
    evaluated, and each target is scheduled or skipped by its join rule (all / any / n_of).
@@ -19,12 +21,14 @@ rebuilt from the journal, not from a separate cache.
 """
 from __future__ import annotations
 
+import contextlib
 import copy
 import datetime as dt
 import hashlib
 import json
 import random
 import socket
+import threading
 import time
 import uuid
 from dataclasses import dataclass, field
@@ -45,6 +49,8 @@ GENESIS = "0" * 64
 ACTIVE = ("ready", "running")
 PAUSED = ("waiting", "needs_human", "blocked")
 DONE = ("done", "skipped", "cancelled")
+MAX_LAPSES = 3
+OURS = "case_id = ? AND step_id = ? AND lease_owner = ? AND attempt = ? AND status = 'running'"  # with Engine._ours()
 
 
 class Clock:
@@ -154,7 +160,7 @@ class Ctx:
 
 class Engine:
     def __init__(self, store: Store, registry=None, clock: Clock | None = None, worker_id: str | None = None,
-                 lease_s: float = 300, breaker_threshold: int = 5, breaker_window_s: float = 60,
+                 lease_s: float = 300, longest_s: float = 3600, breaker_threshold: int = 5, breaker_window_s: float = 60,
                  breaker_open_s: float = 120, seed: int | None = None):
         from .steps import default_registry
 
@@ -163,6 +169,9 @@ class Engine:
         self.clock = clock or Clock()
         self.worker_id = worker_id or f"{socket.gethostname()}:{uuid.uuid4().hex[:6]}"
         self.lease_s = lease_s
+        self.longest_s = longest_s
+        self.seen_at = time.monotonic()  # when this worker last looked for work: does it still go round?
+        self._everyones = store  # for the lease, which is the worker's and not a client's
         self.breaker_threshold = breaker_threshold
         self.breaker_window_s = breaker_window_s
         self.breaker_open_s = breaker_open_s
@@ -481,6 +490,7 @@ class Engine:
     def claim(self) -> dict | None:
         """Take the next ready step and hold a lease on it. Steps of a connector whose breaker is open wait."""
         self._all_clients_only("the worker queue")
+        self.seen_at = time.monotonic()
         for _ in range(50):
             with self.store.tx():
                 now = self.clock.now()
@@ -516,8 +526,52 @@ class Engine:
         if task is None:
             return False
         # from here on the step can only reach its own client's data
-        self.for_tenant(task["tenant"])._execute(task)
+        own = self.for_tenant(task["tenant"])
+        if own._lapses(task) >= MAX_LAPSES:
+            own._finish(task, "needs_human", "step_failed", {"kind": "data", "attempt": task["attempt"], "error":
+                        f"the worker stopped {MAX_LAPSES} times in the middle of this step. Running it again could bring it down again"})
+        else:
+            own._execute(task)
         return True
+
+    def _lapses(self, task: dict) -> int:
+        """How many workers have stopped in the middle of this step since a person last looked at it."""
+        n = 0
+        for e in self.store.all("SELECT kind FROM journal WHERE case_id = ? AND step_id = ? ORDER BY n DESC", (task["case_id"], task["step_id"])):
+            if e["kind"] == "lease_expired":
+                n += 1
+            elif e["kind"] not in ("step_started", "note") and not e["kind"].startswith("effect_"):
+                break
+        return n
+
+    @contextlib.contextmanager
+    def _keep_lease(self, task: dict, lease: float):
+        """Renew the lease three times per lease while the step runs, from a thread of its own."""
+        over, end = threading.Event(), time.monotonic() + max(self.longest_s, lease)
+
+        def beat():
+            store = self._everyones
+            try:
+                while not over.wait(lease / 3):
+                    if time.monotonic() >= end:
+                        print(f"step {task['step_id']} of {task['case_id']} has run for {max(self.longest_s, lease):.0f} s and counts as stuck", flush=True)
+                        return
+                    try:
+                        with store.tx():
+                            if not store.run(f"UPDATE tasks SET lease_until = ? WHERE {OURS}", (self.clock.now() + lease, *self._ours(task))):
+                                return
+                    except Exception as e:  # noqa: BLE001 - the database may be back at the next beat
+                        print(f"could not renew a lease: {type(e).__name__}", flush=True)
+            finally:
+                store.close()  # this thread's own connection
+
+        t = threading.Thread(target=beat, daemon=True, name="lease")
+        t.start()
+        try:
+            yield
+        finally:
+            over.set()
+            t.join(5)
 
     def run_until_idle(self, max_steps: int = 100_000) -> int:
         n = 0
@@ -568,10 +622,8 @@ class Engine:
             if st.side_effect == "money":
                 self._check_money_guard(flow, state, step.id)
             params = expr.render(step.params, env, ctx.now)
-            if ctx.dry_run and st.side_effect in ("write", "money"):
-                out = st.simulate(ctx, params)
-            else:
-                out = st.run(ctx, params)
+            with self._keep_lease(task, step.lease_s or self.lease_s):
+                out = st.simulate(ctx, params) if ctx.dry_run and st.side_effect in ("write", "money") else st.run(ctx, params)
             if out is None:
                 out = {}
             if not isinstance(out, dict):
@@ -611,11 +663,12 @@ class Engine:
         if not any(state.status.get(g) == "done" and (state.outputs.get(g) or {}).get("approved") is True for g in gates):
             raise PermanentError("money step reached without an approved gate before it; refusing to run")
 
+    def _ours(self, task: dict) -> tuple:
+        # the attempt too: after a deploy the new worker can have the same name as the old one
+        return task["case_id"], task["step_id"], self.worker_id, task["attempt"]
+
     def _owned(self, task: dict) -> None:
-        n = self.store.run(
-            "UPDATE tasks SET lease_owner = lease_owner WHERE case_id = ? AND step_id = ? AND lease_owner = ? AND status = 'running'",
-            (task["case_id"], task["step_id"], self.worker_id))
-        if n == 0:
+        if not self.store.run(f"UPDATE tasks SET lease_owner = lease_owner WHERE {OURS}", self._ours(task)):
             raise LeaseLost()
 
     def _succeed(self, task: dict, flow: Flow, out: dict, edges: dict, actor: str | None = None,
@@ -748,6 +801,7 @@ class Engine:
             self._commit_effect(ctx, key, name, result, reconciled=True)
             return result
         with self.store.tx():
+            self._owned({"case_id": ctx.case_id, "step_id": ctx.step_id, "attempt": ctx.attempt})  # not if another worker took over
             now = self.clock.now()
             self.store.run("INSERT INTO effects (tenant, idem_key, case_id, step_id, name, status, created_at, updated_at) "
                            "VALUES (?, ?, ?, ?, ?, 'intent', ?, ?)", (ctx.tenant, key, ctx.case_id, ctx.step_id, name, now, now))

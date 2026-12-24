@@ -161,8 +161,10 @@ cut in UTC, which is 5:30 in the morning in India.
 ### 2. Claiming a step
 A worker runs one query to take the oldest ready step. In Postgres the query uses `FOR UPDATE SKIP LOCKED`,
 so many workers can run side by side and never take the same step (a test runs 6 workers on 100 steps
-to check this). The worker gets a **lease** (default 5 minutes). If it dies, the lease runs out and another
-worker takes the step over.
+to check this). The worker gets a **lease** (default 5 minutes) and renews it while the step runs.
+If it dies, the lease runs out and another worker takes the step over. After an hour a step counts as stuck and its
+lease is no longer renewed. A step in which a worker stopped three times goes to a person. When the worker inside the
+web service no longer goes round, `/health` answers 503, so that the host starts the service again.
 
 ### 3. Running it
 The step's params are filled in from earlier steps' results with expressions like `=read.amounts.total`
@@ -346,6 +348,4 @@ For anything that changes another system, wrap the call: `ctx.effect("name", lam
 - **No loops** inside a flow: start one case per item instead.
 - **The Architect's drafting is untested with real Claude** (no API key yet). The code around it is tested with a
   stand-in; see [docs/architect.md](docs/architect.md).
-- **Leases are fixed**: a step that runs longer than its lease (`lease_s`) may be taken over; set
-  `lease_s` on slow steps. There is no heartbeat yet.
 - Expressions are checked for syntax and for which steps they read, not yet for types.
