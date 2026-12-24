@@ -31,9 +31,11 @@ from dataclasses import dataclass, field
 from typing import Any, Callable
 
 from . import expr
+from .contacts import ops
 from .errors import (AccessDenied, ApprovalError, DataError, FlowInvalid, PermanentError, StepError, Suspend,
                      TenantBreach, TransientError)
 from .flow import Flow, canonical, parse_flow, validate
+from .limits import may_decide
 from .security import SecretStore, mask, scrub, sign, verify
 from .steps.base import NOT_DONE
 from .store import SHARED, Store, check_tenant, dumps, loads
@@ -641,6 +643,8 @@ class Engine:
                 self._append(task["case_id"], kind, task["step_id"], data)
                 if kind == "step_waiting":
                     self._involve(task["case_id"], data.get("assignee"), "does", task["step_id"])
+                    if data.get("assignee"):
+                        self._duties().given(task["case_id"], task["step_id"], data["assignee"], data.get("due"))
                 self._refresh_case(task["case_id"])
                 if status in ("needs_human", "blocked"):
                     self._alert(task["case_id"], task["step_id"], status, data)
@@ -799,6 +803,10 @@ class Engine:
             r["body"] = loads(r["body"])
         return rows
 
+    def _duties(self):
+        from .duties import Duties
+        return Duties(self)
+
     def _tell(self, case_id: str, what: str, **more) -> None:
         """Tell whoever asked for this (answers.py)."""
         from .answers import tell
@@ -806,9 +814,9 @@ class Engine:
 
     def _alert(self, case_id: str, step_id: str, status: str, data: dict) -> None:
         cfg = loads(self.store.one("SELECT config FROM cases WHERE case_id = ?", (case_id,))["config"]) or {}
-        ops = (cfg.get("contacts") or {}).get("ops")
-        if ops:
-            self.enqueue_message(case_id, (cfg.get("channels") or {}).get("ops", "console"), ops,
+        to = ops(cfg)
+        if to:
+            self.enqueue_message(case_id, *to,
                                  {"kind": "alert", "status": status, "case_id": case_id, "step": step_id,
                                   "text": f"Case {case_id}: step '{step_id}' {status.replace('_', ' ')}: {data.get('error', '')}"})
 
@@ -816,7 +824,10 @@ class Engine:
 
     def _open_approval(self, ctx: Ctx, approvers: list[dict], quorum: int, timeout_s: float, message: str,
                        facts: dict, maker: str | None = None, not_by: list[str] | None = None, escalate_to: list[dict] | None = None,
-                       channel: str = "console", round_: int = 1) -> None:
+                       channel: str = "console", round_: int = 1, own_limits: dict | None = None,
+                       agreed: list[str] | None = None, prefix: str = "") -> None:
+        """Ask people for a yes. `quorum` is how many of them are still needed, `agreed` who said yes before."""
+        from .duties import SHORTEST
         own = not_by or []
         eligible = [a for a in approvers if a["id"] not in own]
         if len(eligible) < len(approvers):
@@ -826,7 +837,7 @@ class Engine:
             raise DataError(f"only {len(eligible)} eligible approver(s) for a quorum of {quorum}", maker=maker)
         deadline = self.clock.now() + timeout_s
         request = {"quorum": quorum, "timeout_s": timeout_s, "message": message, "facts": facts, "maker": maker, "not_by": own,
-                   "escalate_to": escalate_to or [], "channel": channel}
+                   "escalate_to": escalate_to or [], "channel": channel, "own_limits": own_limits or {}, "agreed": agreed or []}
         with self.store.tx():
             if not self.store.one("SELECT 1 AS x FROM private_cases WHERE case_id = ?", (ctx.case_id,)):
                 self._involve(ctx.case_id, maker, "asked")  # can be a typed name, so it opens nothing private
@@ -837,15 +848,26 @@ class Engine:
                     "INSERT INTO approvals (tenant, approval_id, case_id, step_id, approver, round, status, request, deadline) "
                     "VALUES (?, ?, ?, ?, ?, ?, 'pending', ?, ?)",
                     (ctx.tenant, aid, ctx.case_id, ctx.step_id, a["id"], round_, dumps({**request, "approver": a}), deadline))
-                to = a.get("channel", channel)
-                # The facts stay inside, except on our own console. Whoever wants them opens the app.
-                body = {"kind": "approval_request", "approval_id": aid, "text": "[Escalated] " * (round_ > 1) + message, **({"facts": facts} if to == "console" else {}),
-                        "approve": {"decision": "approve", "sig": sign(aid, "approve")},
-                        "reject": {"decision": "reject", "sig": sign(aid, "reject")}}
-                self.enqueue_message(ctx.case_id, to, a.get("address", a["id"]), body)
+                self._ask_approver(ctx.case_id, aid, a, {**request, "message": prefix + message})
+                if timeout_s >= SHORTEST:
+                    self._duties().given(ctx.case_id, ctx.step_id, a["id"], None, chase_at=self.clock.now() + timeout_s / 2)
             self._append(ctx.case_id, "approval_requested", ctx.step_id,
                          {"approvers": [a["id"] for a in eligible], "quorum": quorum, "round": round_,
                           "deadline": deadline, "facts": facts})
+
+    def _ask_approver(self, case_id: str, aid: str, a: dict, request: dict) -> None:
+        to = a.get("channel", request["channel"])
+        # The facts stay inside, except on our own console. Whoever wants them opens the app.
+        body = {"kind": "approval_request", "approval_id": aid, "text": request["message"], **({"facts": request["facts"]} if to == "console" else {}),
+                "approve": {"decision": "approve", "sig": sign(aid, "approve")},
+                "reject": {"decision": "reject", "sig": sign(aid, "reject")}}
+        self.enqueue_message(case_id, to, a.get("address", a["id"]), body)
+
+    def _remind_approver(self, approval_id: str) -> None:
+        row = self.store.one("SELECT case_id, step_id, approver, request FROM approvals WHERE approval_id = ?", (approval_id,))
+        req = loads(row["request"])
+        self._append(row["case_id"], "reminded", row["step_id"], {"who": row["approver"]})
+        self._ask_approver(row["case_id"], approval_id, req["approver"], {**req, "message": "[Reminder] " + req["message"]})
 
     def approvals(self, case_id: str | None = None, status: str | None = None) -> list[dict]:
         sql, params = "SELECT * FROM approvals WHERE 1=1", []
@@ -891,18 +913,15 @@ class Engine:
             event = self._append(row["case_id"], "approval_given", row["step_id"],
                                  {"approval_id": approval_id, "decision": decision, "note": note, "round": row["round"],
                                   **({"via": via} if via else {})}, actor=approver)
-            rows = self.store.all("SELECT * FROM approvals WHERE case_id = ? AND step_id = ? AND round = ?",
-                                  (row["case_id"], row["step_id"], row["round"]))
-            approved = [r["approver"] for r in rows if r["status"] == "approved"]
-            rejected = [r for r in rows if r["status"] == "rejected"]
+            approved = self._agreed(row["case_id"], row["step_id"], row, req)
+            needed = req["quorum"] + len(req.get("agreed") or [])
             result = None
-            if rejected:
-                r0 = rejected[0]
-                result = {"approved": False, "rejected_by": r0["approver"], "note": r0["note"], "approvers": approved}
-            elif len(approved) >= req["quorum"]:
+            if decision == "reject":
+                result = {"approved": False, "rejected_by": approver, "note": note, "approvers": approved}
+            elif len(approved) >= needed:
                 result = {"approved": True, "approvers": approved, "facts": req.get("facts")}
             if result is None:
-                return {"pending": True, "approved_so_far": approved, "quorum": req["quorum"]}
+                return {"pending": True, "approved_so_far": approved, "quorum": needed}
             self.store.run("UPDATE approvals SET status = 'closed' WHERE case_id = ? AND step_id = ? AND status = 'pending'",
                            (row["case_id"], row["step_id"]))
             result["decided_at"] = dt.datetime.fromtimestamp(self.clock.now(), dt.timezone.utc).isoformat()
@@ -930,12 +949,14 @@ class Engine:
         self._succeed(task, flow, output, edges, actor=actor, check_lease=False)
 
     def tick(self) -> list[dict]:
-        """Start the cases that timers owe (schedule.py), then handle approvals past their deadline: escalate once
+        """Start the cases that timers owe (schedule.py), remind people (duties.py), then handle approvals past their
+        deadline: ask once more
         if the gate says so, else hand to a person. Returns what happened to the approvals."""
         from .schedule import Timers
 
         self._all_clients_only("the approval clock")
         Timers(self).start_due()
+        self._duties().chase()
         happened = []
         now = self.clock.now()
         overdue = self.store.all("SELECT * FROM approvals WHERE status = 'pending' AND deadline < ?", (now,))
@@ -943,7 +964,12 @@ class Engine:
         for r in overdue:
             groups.setdefault((r["tenant"], r["case_id"], r["step_id"], r["round"]), []).append(r)
         for (tenant, case_id, step_id, round_), rows in groups.items():
-            happened.append(self.for_tenant(tenant)._approval_overdue(case_id, step_id, round_, rows))
+            one = self.for_tenant(tenant)
+            try:
+                with one.store.tx():
+                    happened.append(one._approval_overdue(case_id, step_id, round_, rows))
+            except Exception as e:  # noqa: BLE001 - whatever is wrong with this case, the others must still be handled
+                print(f"overdue approval in {case_id}, step {step_id}: {type(e).__name__}: {e}", flush=True)
         return happened
 
     def _approval_overdue(self, case_id: str, step_id: str, round_: int, rows: list[dict]) -> dict:
@@ -953,18 +979,7 @@ class Engine:
                            "AND status = 'pending'", (case_id, step_id, round_))
             self._append(case_id, "approval_timed_out", step_id, {"round": round_})
         if req.get("escalate_to") and round_ == 1:
-            case = self.case(case_id)
-            flow = self._case_flow(case_id)
-            ctx = Ctx(self, case, flow, step_id, 0, self._env(case, self.state(case_id)))
-            try:
-                self._open_approval(ctx, req["escalate_to"], min(req["quorum"], len(req["escalate_to"])),
-                                    req["timeout_s"], req["message"], req["facts"],
-                                    maker=req.get("maker"), not_by=req.get("not_by"), channel=req.get("channel", "console"), round_=2)
-                with self.store.tx():
-                    self._tell(case_id, "passed_on")
-                return {"case_id": case_id, "step": step_id, "action": "escalated"}
-            except DataError:
-                pass
+            return self._ask_once_more(case_id, step_id, req, rows)
         with self.store.tx():
             self.store.run("UPDATE tasks SET status = 'needs_human' WHERE case_id = ? AND step_id = ?", (case_id, step_id))
             self._append(case_id, "step_failed", step_id,
@@ -973,6 +988,35 @@ class Engine:
             self._alert(case_id, step_id, "needs_human", {"error": "approval timed out"})
             self._tell(case_id, "no_answer")
         return {"case_id": case_id, "step": step_id, "action": "needs_human"}
+
+    def _ask_once_more(self, case_id: str, step_id: str, req: dict, silent: list[dict]) -> dict:
+        """The time ran out once. Waiting must not make a yes easier: as many people as before have to agree, a yes that
+        was given stands, and someone new is asked only within their own limit. With too few new people, whoever
+        was silent is reminded."""
+        agreed = self._agreed(case_id, step_id, silent[0], req)
+        missing, asked = req["quorum"] - len(agreed), {r["approver"] for r in silent} | set(agreed)
+        amount = (req.get("facts") or {}).get("amount") or 0
+        new = [a for a in req["escalate_to"] if a["id"] not in asked and a["id"] not in (req.get("not_by") or [])
+               and may_decide(a["id"], amount, req.get("own_limits") or {})]
+        enough = len(new) >= missing
+        people = new if enough else [*new, *(loads(r["request"])["approver"] for r in silent)]
+        ctx = Ctx(self, self.case(case_id), self._case_flow(case_id), step_id, 0, {})
+        with self.store.tx():
+            self._open_approval(ctx, people, missing, req["timeout_s"], req["message"], req["facts"], maker=req.get("maker"),
+                                not_by=req.get("not_by"), channel=req.get("channel", "console"), round_=2, own_limits=req.get("own_limits"),
+                                agreed=agreed, prefix="[Escalated] " if enough else "[Reminder] ")
+            if enough:
+                self._tell(case_id, "passed_on")
+            else:
+                self._alert(case_id, step_id, "waiting", {"error": f"no answer yet from {', '.join(r['approver'] for r in silent)}"})
+        return {"case_id": case_id, "step": step_id, "action": "escalated" if enough else "reminded"}
+
+    def _agreed(self, case_id: str, step_id: str, row: dict, req: dict) -> list[str]:
+        """Who has said yes, each person once. People asked together share a deadline, so a yes from before the step
+        was run again does not count."""
+        rows = self.store.all("SELECT approver FROM approvals WHERE case_id = ? AND step_id = ? AND round = ? AND deadline = ? "
+                              "AND status = 'approved' ORDER BY decided_at, approver", (case_id, step_id, row["round"], row["deadline"]))
+        return list(dict.fromkeys([*(req.get("agreed") or []), *(r["approver"] for r in rows)]))
 
     # ------------------------------------------------------------------ people resolving stuck steps
 

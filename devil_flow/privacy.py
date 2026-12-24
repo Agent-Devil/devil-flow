@@ -23,6 +23,7 @@ import os
 import re
 from typing import Any, Callable, Iterable
 
+from .contacts import contact
 from .errors import PermanentError
 from .security import MASK, SECRET_KEY_PATTERN
 
@@ -121,9 +122,10 @@ class Masker:
     def for_client(cls, config: dict | None, secrets: Iterable[str] = ()) -> "Masker":
         config = config or {}
         names = []
-        for person in (config.get("people") or {}).values():
-            if isinstance(person, dict):
-                names += [person.get("name"), person.get("address")]
+        people = config.get("people")
+        for who in people if isinstance(people, dict) else ():
+            person = contact(config, who) or {}
+            names += [person.get("name"), person.get("address")]
         return cls(names, secrets, allow_documents=(config.get("ai") or {}).get("allow_documents") is True)
 
     def _token(self, kind: str, value: Any) -> str:

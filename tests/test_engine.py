@@ -259,7 +259,7 @@ def _key(eng, cid, step, name):
 GATE = {"type": "approval.gate", "params": {
     "amount": "=trigger.amount", "message": "Pay {{ trigger.vendor }} {{ format_inr(trigger.amount) }}?",
     "facts": {"vendor": "=trigger.vendor"}, "maker": "=trigger.uploaded_by", "timeout_hours": 24,
-    "escalate_to": ["accountant"],
+    "escalate_to": ["partner"],
     "policy": {"bands": [{"up_to": 50000, "approvers": ["owner"], "quorum": 1},
                          {"up_to": None, "approvers": ["owner", "partner"], "quorum": 2}]}}}
 PAY = {"type": "payout.transfer", "params": {"payee": {"vpa": "vendor@upi"}, "amount": "=trigger.amount"}}
@@ -327,14 +327,76 @@ def test_forged_or_misdirected_decisions_are_refused(engine):
 
 
 def test_timeout_escalates_once_then_hands_to_person(engine, clock):
-    cid = gated(engine, 5000, maker="partner")
+    cid = gated(engine, 5000)
     clock.advance(25 * 3600)
     assert engine.tick() == [{"case_id": cid, "step": "gate", "action": "escalated"}]
     pending = engine.approvals(cid, "pending")
-    assert [a["approver"] for a in pending] == ["accountant"]
+    assert [a["approver"] for a in pending] == ["partner"]
     clock.advance(25 * 3600)
     assert engine.tick()[0]["action"] == "needs_human"
     assert engine.case(cid)["status"] == "needs_human"
+
+
+def paid(engine):
+    return engine.store.all("SELECT * FROM sandbox_payouts")
+
+
+def test_waiting_does_not_make_a_payment_easier(engine, clock):
+    """Rs 60,000 needs two people. The owner says yes, the time runs out, and it still needs the second one."""
+    cid = gated(engine, 60000)
+    owner, partner = engine.approvals(cid, "pending")
+    assert decide(engine, owner if owner["approver"] == "owner" else partner)["pending"]
+    clock.advance(25 * 3600)
+    assert engine.tick() == [{"case_id": cid, "step": "gate", "action": "reminded"}]
+    (a,) = engine.approvals(cid, "pending")
+    assert a["approver"] == "partner"  # the owner's yes stands, so only the missing one is asked for
+    texts = [(m["recipient"], m["body"]["text"]) for m in engine.outbox()]
+    assert [t for r, t in texts if t.startswith("[Reminder]")] == ["[Reminder] Pay Golconda ₹60,000.00?"]
+    engine.run_until_idle()
+    assert paid(engine) == [] and engine.case(cid)["status"] == "waiting"
+    assert sorted(decide(engine, a)["approvers"]) == ["owner", "partner"]
+    engine.run_until_idle()
+    assert len(paid(engine)) == 1
+
+
+def test_nobody_answered_a_payment_for_two(engine, clock):
+    cid = gated(engine, 60000)
+    clock.advance(25 * 3600)
+    engine.tick()
+    pending = engine.approvals(cid, "pending")
+    assert sorted(a["approver"] for a in pending) == ["owner", "partner"]
+    assert decide(engine, pending[0])["pending"]
+    clock.advance(25 * 3600)
+    assert engine.tick()[0]["action"] == "needs_human"
+    assert paid(engine) == []
+
+
+def test_asked_again_one_person_does_not_count_twice(engine, clock):
+    cid = gated(engine, 60000)
+    decide(engine, next(a for a in engine.approvals(cid, "pending") if a["approver"] == "owner"))
+    for _ in range(2):
+        clock.advance(25 * 3600)
+        engine.tick()
+    engine.resolve(cid, "gate", "retry", "asha", note="ask both again")
+    engine.run_until_idle()
+    again = next(a for a in engine.approvals(cid, "pending") if a["approver"] == "owner")
+    assert decide(engine, again)["pending"]
+    engine.run_until_idle()
+    assert paid(engine) == []
+
+
+def test_the_next_person_is_only_asked_within_their_own_limit(engine, clock):
+    gate = {**GATE, "params": {**GATE["params"], "escalate_to": ["accountant"], "maker": "partner",
+                               "policy": {"bands": [{"up_to": 1000, "approvers": ["accountant"]}, {"up_to": None, "approvers": ["owner"]}]}}}
+    for amount, who, action in ((5000, "owner", "reminded"), (0, "accountant", "escalated")):
+        gate["params"]["amount"] = amount
+        doc = flow({"gate": gate, "pay": PAY}, [("gate", "pay", "=gate.approved")])
+        if not amount:
+            gate["params"]["policy"] = {"bands": [{"up_to": None, "approvers": ["owner"]}]}
+        cid = run(engine, doc, {"id": str(amount), "amount": amount, "vendor": "Golconda"}, config={"people": PEOPLE})
+        clock.advance(25 * 3600)
+        assert [h["action"] for h in engine.tick() if h["case_id"] == cid] == [action]
+        assert [a["approver"] for a in engine.approvals(cid, "pending")] == [who]
 
 
 def test_money_step_refuses_to_run_without_approval_at_runtime(engine, registry):
