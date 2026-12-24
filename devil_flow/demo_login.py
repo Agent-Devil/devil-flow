@@ -75,6 +75,7 @@ class DemoLogin:
                 demo = Demo(world, say=self.say)
                 try:
                     demo.play()
+                    demo.open_flows()
                 except BaseException:
                     demo.close()
                     world.stop()

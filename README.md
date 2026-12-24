@@ -110,6 +110,7 @@ maps how the company works and ranks its problems by cost. It is tested with a s
 | [devil_flow/security.py](devil_flow/security.py) | Encrypted secrets per client, signed approvals, masking secrets in the journal |
 | [devil_flow/privacy.py](devil_flow/privacy.py) | Masks private details before anything goes to an AI model |
 | [devil_flow/access.py](devil_flow/access.py) | People, roles, and sessions limited to one client |
+| [devil_flow/sight.py](devil_flow/sight.py) | Who sees which case: what involves them, flows the owner opened to them, and private requests |
 | [SECURITY.md](SECURITY.md) | What is protected, on which database, and what is not yet |
 | [devil_flow/cli.py](devil_flow/cli.py) | Command line |
 | [devil_flow/agents/](devil_flow/agents/README.md) | Each AI agent as three files: who it is, its rules, and its skill (in [devil_flow/skills/](devil_flow/skills)) |
@@ -177,7 +178,7 @@ that connector wait 2 minutes instead of hammering it. **Money steps never retry
 
 ### 7. Approvals
 `approval.gate` picks approvers by amount band (e.g. up to ₹50,000 the owner; above, owner and partner),
-removes the maker (maker-checker), sends each approver a request with signed Approve and Reject buttons,
+removes the maker and whoever started the case (maker-checker), sends each approver a request with signed Approve and Reject buttons,
 and pauses. A decision is accepted only if its signature matches, it comes from the person it was sent to
 (for WhatsApp, the same phone number), and it is before the deadline. One rejection rejects. If nobody
 answers, it escalates once, then hands the case to a person.

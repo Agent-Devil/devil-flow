@@ -76,6 +76,9 @@ CLIENT_TABLES = {
     "discovery_links": "SELECT, INSERT",
     "discovery_bookings": "SELECT, INSERT, UPDATE",
     "discovery_questions": "SELECT, INSERT, UPDATE",
+    "case_people": "SELECT, INSERT",
+    "private_cases": "SELECT, INSERT",
+    "flow_openings": "SELECT",  # only Users (access.py) changes them, for the owner
     "users": "SELECT",  # only Users (access.py) changes people, after checking the role
     "doors": "SELECT",  # only Doors (intake.py) changes them: a door's settings decide who approves
 }
@@ -131,6 +134,28 @@ CREATE TABLE IF NOT EXISTS tasks (
     PRIMARY KEY (case_id, step_id)
 );
 CREATE INDEX IF NOT EXISTS tasks_ready ON tasks (status, available_at);
+CREATE TABLE IF NOT EXISTS case_people (
+    tenant  TEXT NOT NULL,
+    case_id TEXT NOT NULL,
+    user_id TEXT NOT NULL,
+    part    TEXT NOT NULL,
+    step_id TEXT NOT NULL DEFAULT '',
+    since   DOUBLE PRECISION NOT NULL,
+    PRIMARY KEY (case_id, user_id, part, step_id)
+);
+CREATE INDEX IF NOT EXISTS case_people_person ON case_people (tenant, user_id);
+CREATE TABLE IF NOT EXISTS private_cases (
+    case_id TEXT PRIMARY KEY,
+    tenant  TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS flow_openings (
+    tenant    TEXT NOT NULL,
+    flow_id   TEXT NOT NULL,
+    user_id   TEXT NOT NULL,
+    opened_by TEXT NOT NULL,
+    opened_at DOUBLE PRECISION NOT NULL,
+    PRIMARY KEY (tenant, flow_id, user_id)
+);
 CREATE TABLE IF NOT EXISTS journal (
     tenant       TEXT NOT NULL,
     case_id   TEXT NOT NULL,
@@ -372,9 +397,13 @@ class Store:
 
     def _create_tables(self, real: str) -> None:
         self._migrate()
+        old = self.columns("cases") and not self.columns("case_people")
         for stmt in SCHEMA.split(";"):
             if stmt.strip() and not self._put_off(stmt):
                 self.run(stmt.replace("DOUBLE PRECISION", real))
+        if old:
+            from .sight import note_people_of_old_cases
+            note_people_of_old_cases(self)
 
     def _put_off(self, stmt: str) -> bool:
         """Hook: say that a statement of the schema is not needed, or keep it for later."""

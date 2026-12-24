@@ -215,6 +215,14 @@ def cmd_user(args):
     if args.action == "add":
         token = users.add(args.tenant, args.user, args.role, args.days)
         print(f"{args.user} is {args.role} at {args.tenant}. Token (shown once, valid {args.days:g} days):\n{token}")
+    elif args.action in ("open", "close"):
+        if not args.flow:
+            raise SystemExit("say which flow: --flow")
+        if args.action == "open":
+            users.open_flow(args.tenant, args.flow, args.user, by="devil.ai")
+            print(f"{args.user} sees every case of {args.flow}")
+        else:
+            print("closed" if users.close_flow(args.tenant, args.flow, args.user) else "it was not open")
     elif args.action == "remove":
         print("removed" if users.remove(args.tenant, args.user) else "no such person")
     else:
@@ -412,8 +420,9 @@ def main(argv=None):
     sp.add_argument("name", nargs="?")
     sp.add_argument("value", nargs="?", help="better left out: you are then asked for it, so it stays out of your shell history")
     sp.add_argument("--delete", action="store_true")
-    sp = add("user", cmd_user, "add, remove or list the people of a client")
-    sp.add_argument("action", choices=["add", "remove", "list"])
+    sp = add("user", cmd_user, "add, remove or list the people of a client, or open a flow to one of them")
+    sp.add_argument("action", choices=["add", "remove", "list", "open", "close"])
+    sp.add_argument("--flow", help="for open and close: the flow whose cases the person may see")
     sp.add_argument("tenant")
     sp.add_argument("user", nargs="?")
     sp.add_argument("--role", default="viewer")

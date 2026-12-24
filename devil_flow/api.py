@@ -132,6 +132,13 @@ def person_route(s: Session, method: str, path: str, q: dict, body: dict) -> tup
         return (201 if created else 200), {"case_id": cid, "created": created}
     if route == ("GET", "/approvals"):
         return 200, {"approvals": s.approvals(q.get("case"), q.get("status"))}
+    if route == ("GET", "/flows/open"):
+        return 200, {"open": s.openings()}
+    if route == ("POST", "/flows/open"):
+        s.open_flow(body["flow"], body["user_id"])
+        return 200, {"ok": True}
+    if route == ("POST", "/flows/close"):
+        return 200, {"closed": s.close_flow(body["flow"], body["user_id"])}
     if route == ("POST", "/flows"):
         fid, ver = s.publish(body)
         return 201, {"flow": fid, "version": ver}
@@ -152,12 +159,14 @@ def person_route(s: Session, method: str, path: str, q: dict, body: dict) -> tup
     m = re.fullmatch(r"/approvals/(apr_[0-9a-f]+)/decide", path)
     if m and method == "POST":
         return 200, s.decide(m.group(1), body["decision"], body.get("note"))
-    m = re.fullmatch(r"/cases/(case_[0-9a-f]+)(?:/(journal|audit|cancel)|/steps/([a-z][a-z0-9_]*)/(resolve|finish))?", path)
+    m = re.fullmatch(r"/cases/(case_[0-9a-f]+)(?:/(card|journal|audit|cancel)|/steps/([a-z][a-z0-9_]*)/(resolve|finish))?", path)
     if m:
         cid, what, step, act = m.groups()
         if method == "GET" and not step:
             if what is None:
                 return 200, s.case(cid)
+            if what == "card":
+                return 200, s.card(cid)
             if what == "journal":
                 return 200, {"events": s.journal(cid)}
             if what == "audit":

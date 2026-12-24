@@ -216,6 +216,9 @@ def test_a_call_is_recorded_on_the_screen(site):
     engine.run_until_idle()
     [t] = call(base, "GET", "/app/data", headers=as_["ravi"])[1]["stuck"]
     assert t["mine"] and t["finish"] == {"simple": True, "fields": [{"name": "outcome", "kind": "text", "required": True, "value": None}]}
+    for who, user_id in (("asha", "asha"), ("viewer", "vik")):
+        assert call(base, "GET", "/app/data", headers=as_[who])[1]["stuck"] == []
+        Users(engine).open_flow("kaveri", WEB["flow"], user_id, "owner")
     assert not call(base, "GET", "/app/data", headers=as_["asha"])[1]["stuck"][0]["mine"]
     assert "finish" not in call(base, "GET", "/app/data", headers=as_["viewer"])[1]["stuck"][0]
     assert call(base, "POST", f"/cases/{t['case_id']}/steps/{t['step']}/finish", {"output": {"outcome": "quote sent"}}, as_["ravi"])[0] == 200
@@ -237,12 +240,15 @@ def test_a_stuck_step_says_which_ways_out_are_safe(engine, registry, clock):
     member = users.login(users.add("kaveri", "asha", "member"))
     from devil_flow import screen
     for f in ("s", "w"):
+        users.open_flow("kaveri", f, "ravi", "owner")
+        users.open_flow("kaveri", f, "asha", "owner")
         engine.start_case(f, {"id": "1"}, tenant="kaveri")
     engine.run_until_idle()
     ways = {s["step"]: s["fix"] for s in screen.data(boss)["stuck"]}
     assert ways["send"] == {"unsure": True, "can_confirm": True, "approval": False}
     assert ways["look"]["unsure"] is False
-    assert all("fix" not in s for s in screen.data(member)["stuck"])
+    seen = screen.data(member)["stuck"]
+    assert len(seen) == 2 and all("fix" not in s for s in seen)
 
 
 # ------------------------------------------------------------------ which answers a task needs

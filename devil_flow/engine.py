@@ -327,9 +327,19 @@ class Engine:
             self._append(case_id, "case_started", None,
                          {"flow": flow_id, "version": flow.version, "case_key": key, "trigger": trigger,
                           "dry_run": dry_run, "flow_hash": flow.doc_hash()}, actor)
+            if flow.private:
+                self.store.run("INSERT INTO private_cases (case_id, tenant) VALUES (?, ?)", (case_id, tenant))
+            self._involve(case_id, actor, "started")
             for sid in flow.roots():
                 self._schedule(case_id, flow, sid, now)
         return case_id, True
+
+    def _involve(self, case_id: str, user_id: Any, part: str, step_id: str = "") -> None:
+        """Note that a person has a part in this case, so that they may see it (sight.py)."""
+        if user_id and isinstance(user_id, str):
+            self.store.run("INSERT INTO case_people (tenant, case_id, user_id, part, step_id, since) "
+                           "VALUES ((SELECT tenant FROM cases WHERE case_id = ?), ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING",
+                           (case_id, case_id, user_id, part, step_id, self.clock.now()))
 
     def case(self, case_id: str) -> dict:
         self._own_case(case_id)
@@ -625,7 +635,9 @@ class Engine:
                     "WHERE case_id = ? AND step_id = ?",
                     (status, available_at if available_at is not None else self.clock.now(), task["case_id"], task["step_id"]))
                 self._append(task["case_id"], kind, task["step_id"], data)
-                new = self._refresh_case(task["case_id"])
+                if kind == "step_waiting":
+                    self._involve(task["case_id"], data.get("assignee"), "does", task["step_id"])
+                self._refresh_case(task["case_id"])
                 if status in ("needs_human", "blocked"):
                     self._alert(task["case_id"], task["step_id"], status, data)
         except LeaseLost:
@@ -789,18 +801,22 @@ class Engine:
     # ------------------------------------------------------------------ approvals
 
     def _open_approval(self, ctx: Ctx, approvers: list[dict], quorum: int, timeout_s: float, message: str,
-                       facts: dict, maker: str | None = None, escalate_to: list[dict] | None = None,
+                       facts: dict, maker: str | None = None, not_by: list[str] | None = None, escalate_to: list[dict] | None = None,
                        channel: str = "console", round_: int = 1) -> None:
-        eligible = [a for a in approvers if a["id"] != maker]
-        if maker and len(eligible) < len(approvers):
-            ctx.note("maker removed from approvers (maker-checker)", maker=maker)
+        own = not_by or []
+        eligible = [a for a in approvers if a["id"] not in own]
+        if len(eligible) < len(approvers):
+            ctx.note("maker removed from approvers (maker-checker)", maker=maker,
+                     removed=[a["id"] for a in approvers if a["id"] in own])
         if len(eligible) < quorum:
             raise DataError(f"only {len(eligible)} eligible approver(s) for a quorum of {quorum}", maker=maker)
         deadline = self.clock.now() + timeout_s
-        request = {"quorum": quorum, "timeout_s": timeout_s, "message": message, "facts": facts, "maker": maker,
+        request = {"quorum": quorum, "timeout_s": timeout_s, "message": message, "facts": facts, "maker": maker, "not_by": own,
                    "escalate_to": escalate_to or [], "channel": channel}
         with self.store.tx():
+            self._involve(ctx.case_id, maker, "asked")
             for a in eligible:
+                self._involve(ctx.case_id, a["id"], "decides", ctx.step_id)
                 aid = new_id("apr")
                 self.store.run(
                     "INSERT INTO approvals (tenant, approval_id, case_id, step_id, approver, round, status, request, deadline) "
@@ -847,7 +863,7 @@ class Engine:
             if row["approver"] != approver:
                 raise ApprovalError("this approval was sent to someone else")
             req = loads(row["request"])
-            if req.get("maker") and req["maker"] == approver:
+            if approver in (req.get("not_by") or [req.get("maker")]):
                 raise ApprovalError("the person who made this request cannot approve it")
             if row["status"] != "pending":
                 raise ApprovalError(f"this approval is already {row['status']}")
@@ -917,7 +933,7 @@ class Engine:
             try:
                 self._open_approval(ctx, req["escalate_to"], min(req["quorum"], len(req["escalate_to"])),
                                     req["timeout_s"], "[Escalated] " + req["message"], req["facts"],
-                                    maker=req.get("maker"), channel=req.get("channel", "console"), round_=2)
+                                    maker=req.get("maker"), not_by=req.get("not_by"), channel=req.get("channel", "console"), round_=2)
                 return {"case_id": case_id, "step": step_id, "action": "escalated"}
             except DataError:
                 pass
@@ -930,6 +946,11 @@ class Engine:
         return {"case_id": case_id, "step": step_id, "action": "needs_human"}
 
     # ------------------------------------------------------------------ people resolving stuck steps
+
+    def assignee(self, case_id: str, step_id: str) -> str | None:
+        """Who a human.task step was given to, or None when it has not been given to a person."""
+        return next((e["data"].get("assignee") for e in reversed(self.journal(case_id))
+                     if e["step_id"] == step_id and e["kind"] == "step_waiting"), None)
 
     def complete_human(self, case_id: str, step_id: str, output: dict, actor: str) -> None:
         """Finish a waiting human.task step with the data the person entered."""

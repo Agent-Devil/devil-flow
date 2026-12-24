@@ -29,6 +29,7 @@ FIRST_FLOWS = ("instagram_post", "data_sync", "lead_followup")
 ASK_FLOWS = ("leave_request", "spend_request")  # what the staff can ask for on the start page (/home)
 TENANT = "kaveri"
 PEOPLE = {"brand_manager": "manager", "marketing_head": "manager", "asha": "member", "ravi": "manager", "ops": "manager"}
+OPEN_TO = {"ops": FIRST_FLOWS, "marketing_head": ("instagram_post",), "brand_manager": ("instagram_post",), "ravi": ("lead_followup",)}
 
 POSTS = [
     {"post_id": "POST-1", "submitted_by": "asha", "image_url": "https://images.example.com/chilli.jpg",
@@ -194,7 +195,19 @@ class Demo:
     def keys(self) -> dict[str, str]:
         from .access import Users
         users = Users(self.engine)
-        return {who: users.add(TENANT, who, role) for who, role in PEOPLE.items()}
+        keys = {who: users.add(TENANT, who, role) for who, role in PEOPLE.items()}
+        self.open_flows()
+        return keys
+
+    def open_flows(self) -> None:
+        """Who sees more than their own part: ops sees everything, the leads see their own team's flow."""
+        from .access import Users
+        users = Users(self.engine)
+        for who, flows in OPEN_TO.items():
+            if not any(p["user_id"] == who for p in users.list(TENANT)):
+                users.add(TENANT, who, PEOPLE[who])
+            for flow in flows:
+                users.open_flow(TENANT, flow, who, by="demo")
 
     def start_worker(self) -> None:
         """Carry on in the background with whatever people answer on the screen."""

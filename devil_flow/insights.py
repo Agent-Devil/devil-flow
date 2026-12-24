@@ -7,8 +7,8 @@
   POST /corrections/{id}/retire  {tenant, actor, reason}
   POST /flows/check            {flow document}   run past corrections against a new version, publish nothing
 
-With a person's token the same routes work for that person's own client: every role may read the corrections,
-managers, owners and engineers may add and retire them, owners and engineers see the savings report, and only
+With a person's token the same routes work for that person's own client. Managers, owners and engineers may read, add
+and retire corrections, each only for cases they see in full (sight.py), owners and engineers see the savings report, and only
 engineers enter baselines or check a flow. Their name comes from the token.
 """
 from __future__ import annotations
@@ -54,7 +54,7 @@ def route(eng, method: str, path: str, q: dict, body: dict):
     return None
 
 
-PERSON_MAY = {("GET", "/savings"): "savings", ("POST", "/savings/baselines"): "build", ("GET", "/corrections"): "look",
+PERSON_MAY = {("GET", "/savings"): "savings", ("POST", "/savings/baselines"): "build", ("GET", "/corrections"): "fix",
               ("POST", "/flows/check"): "build"}
 
 
@@ -67,7 +67,17 @@ def person_route(session, method: str, path: str, q: dict, body: dict):
     eng, me = session.engine_for(action), {"tenant": session.user.tenant}
     if path != "/flows/check":
         body = {**body, **me, "actor": session.user.user_id, "by": session.user.user_id}
-    return route(eng, method, path, {**q, **me}, body)
+    if fixing:
+        retired = re.fullmatch(r"/corrections/(cor_[0-9a-f]+)/retire", path)
+        row = eng.store.one("SELECT case_id FROM corrections WHERE correction_id = ? AND tenant = ?", (retired[1], me["tenant"])) if retired else body
+        if row:
+            session.need_full(row["case_id"])
+    answer = route(eng, method, path, {**q, **me}, body)
+    if action == "fix" and not fixing:
+        rows = answer[1]["corrections"]
+        levels = session.sight.levels(r["case_id"] for r in rows)
+        answer[1]["corrections"] = [r for r in rows if levels.get(r["case_id"]) == "full"]
+    return answer
 
 
 # ------------------------------------------------------------------------------ commands

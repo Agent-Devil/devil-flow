@@ -20,19 +20,22 @@ import base64
 import hashlib
 
 from . import asks, company_screen, design_screen, intake
+from .sight import ASKER, OPEN, plain
 from .store import loads
 
 RECENT = 20      # finished cases shown
-MAX_CASES = 100  # cases looked at for each status
+MAX_CASES = 100  # cases looked at for each list, oldest first; `more` says how many were left out
 
 
 def _approval_card(r: dict) -> dict:
     return {"message": r["request"].get("message") or "Approval", "facts": r["request"].get("facts") or {}}
 
 
-def _stuck(session, case: dict) -> list[dict]:
-    """Steps of one case that wait for a person other than through an approval, and what this person can do about it."""
+def _stuck(session, case: dict, level: str) -> list[dict]:
+    """Steps of one case that wait for a person other than through an approval, and what this person can do about it.
+    Someone who does not see the whole case gets only the steps given to them."""
     eng = session.engine_for("look")
+    reads = session.sight.may_read_request(case["case_id"], level)
     out = []
     events = None
     for t in eng.tasks(case["case_id"]):
@@ -43,13 +46,15 @@ def _stuck(session, case: dict) -> list[dict]:
                      and e["kind"] in ("step_waiting", "step_failed", "approval_requested")), {})
         if t["status"] == "waiting" and "assignee" not in last:
             continue  # an approval (shown in its own list) or an outside system
+        if level != "full" and (t["status"] != "waiting" or last["assignee"] != session.user.user_id):
+            continue
         sent = _task_message(eng, case["case_id"], t["step_id"])
         item = {"case_id": case["case_id"], "step": t["step_id"], "since": case["updated_at"],
                 "title": last.get("title") or f"{case['flow_id'].replace('_', ' ')}: {t['step_id'].replace('_', ' ')}",
                 "with": last.get("assignee"), "mine": last.get("assignee") == session.user.user_id,
-                "why": last.get("error") or sent.get("text") or "", "facts": _plain(eng.case(case["case_id"])["trigger"])}
+                "why": last.get("error") or sent.get("text") or "", "facts": plain(eng.case(case["case_id"])["trigger"]) if reads else {}}
         flow = eng._case_flow(case["case_id"])
-        if t["status"] == "waiting" and session.can("finish_task"):
+        if t["status"] == "waiting" and (item["mine"] or (session.can("fix") and level == "full")) and session.can("finish_task"):
             asked = asks.fields(flow, t["step_id"], sent.get("data"))
             item["finish"] = {"fields": asked, "simple": asked is not asks.TOO_COMPLEX}
         elif t["status"] != "waiting" and session.can("fix"):
@@ -67,17 +72,6 @@ def _fix(eng, flow, case_id: str, step_id: str) -> dict:
             "approval": flow.steps[step_id].type == "approval.gate"}
 
 
-def _plain(trigger: dict) -> dict:
-    """What started the case, without nested data."""
-    return {k: v for k, v in trigger.items() if isinstance(v, (str, int, float))}
-
-
-def _last_task(eng, case: dict) -> str:
-    """The last task a person did in this case, which says more than the flow's name."""
-    return next((e["data"]["title"] for e in reversed(eng.journal(case["case_id"]))
-                 if e["kind"] == "step_waiting" and e["data"].get("title")), case["flow_id"].replace("_", " "))
-
-
 def _task_message(eng, case_id: str, step_id: str) -> dict:
     """What the person was sent with their task."""
     for r in eng.store.all("SELECT body FROM outbox WHERE case_id = ? AND tenant = ? ORDER BY created_at DESC", (case_id, eng.tenant)):
@@ -88,7 +82,8 @@ def _task_message(eng, case_id: str, step_id: str) -> dict:
 
 
 def data(session) -> dict:
-    """Everything the page shows. The session keeps it inside the person's own client."""
+    """Everything the page shows. The session keeps it inside the person's own client and to what they may see."""
+    sight = session.sight
     rows = session.approvals()
     by_case: dict[str, list[dict]] = {}
     for r in rows:
@@ -109,24 +104,30 @@ def data(session) -> dict:
         else:
             others.append(card)
 
-    stuck = []
+    # this person's own tasks are looked up by name, so a long queue of other work cannot push them out
+    held = {c["case_id"]: c for c in sight.cases("waiting", limit=MAX_CASES, parts=("does",), oldest_first=True)}
     for status in ("blocked", "needs_human", "waiting"):
-        for c in session.engine_for("look").cases(status, limit=MAX_CASES):
-            stuck += _stuck(session, c)
+        held.update((c["case_id"], c) for c in sight.cases(status, limit=MAX_CASES, oldest_first=True))
+    levels = sight.levels(held)
+    stuck = [s for cid, c in held.items() if cid in levels for s in _stuck(session, c, levels[cid])]
 
     stuck.sort(key=lambda s: not s["mine"])  # this person's own first; the rest keep their order
 
     done = []
-    for c in session.engine_for("look").cases("completed", limit=RECENT):
+    for c in sight.cases("completed", limit=RECENT):
         rs = [r for r in by_case.get(c["case_id"], []) if r["status"] in ("approved", "rejected")]
         no = next((r for r in rs if r["status"] == "rejected"), None)
-        card = _approval_card(rs[-1]) if rs else {"message": _last_task(session.engine_for("look"), c), "facts": {}}
+        card = _approval_card(rs[-1]) if rs else {"message": sight.title(c["case_id"]), "facts": {}}
         done.append({**card, "case_id": c["case_id"], "at": c["updated_at"], "note": no["note"] if no else None,
                      "result": "rejected" if no else "approved" if rs else "finished",
                      "by": [no["approver"]] if no else [r["approver"] for r in rs]})
-    working = len(session.engine_for("look").cases("running", limit=MAX_CASES))
+    asked = [sight.card(c["case_id"]) for c in sight.cases(OPEN, limit=RECENT, parts=ASKER, oldest_first=True)]
+    more = {"stuck": sight.count(("blocked", "needs_human", "waiting")) - len(held), "asked": sight.count(OPEN, parts=ASKER) - len(asked)}
+    asked += [sight.card(c["case_id"]) for c in sight.cases(("completed", "cancelled"), limit=RECENT, parts=ASKER)]
+    working = sight.count("running")
     return {"me": {"tenant": session.user.tenant, "user_id": session.user.user_id, "can_approve": session.can("approve")},
             "forms": intake.forms(session), "mine": mine, "others": others, "stuck": stuck, "done": done, "working": working,
+            "asked": asked, "more": more,
             "company": company_screen.data(session), "designs": design_screen.data(session)}
 
 
@@ -233,7 +234,7 @@ function mineCard(a) {
   yes.onclick = () => ask('approve'); no.onclick = () => ask('reject');
   return c;
 }
-function othersCard(a) { const c = card(a); c.append(el('p', 'Waiting for ' + names(a.waiting_for) + '.', 'soft'), more(a)); return c; }
+function othersCard(a) { const c = card(a); c.append(el('p', 'Waiting for ' + names(a.waiting_for) + '.', 'soft')); if (Object.keys(a.facts).length) c.append(more(a)); return c; }
 function more(a) { const d = el('details'); d.append(el('summary', 'Details', 'soft'), facts(a.facts)); return d; }
 function stuckCard(s) {
   const c = card(s);
