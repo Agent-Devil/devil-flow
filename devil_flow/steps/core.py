@@ -5,6 +5,7 @@ import math
 import json
 import socket
 import urllib.error
+from urllib.parse import urlsplit
 
 from .. import expr, outgoing
 from ..contacts import contact, not_a_person
@@ -240,6 +241,10 @@ class _Http(StepType):
     connector = "http"
     method = "GET"
 
+    def line(self, p):
+        a = urlsplit(p["url"])
+        return f"{a.scheme}://{a.hostname}" + (f":{a.port}" if a.port else "")
+
     def _call(self, ctx, p, idem_key=None):
         headers = {"Accept": "application/json", **(p.get("headers") or {})}
         if p.get("auth_secret"):
@@ -264,16 +269,17 @@ class _Http(StepType):
             wait = {k: v for k, v in {"retry_after_s": outgoing.wait_asked(e.headers, ctx.now.timestamp())}.items() if v}
             if 300 <= e.code < 400:  # only a write gets here. After 302 and 303 the other system may well have done it
                 raise DataError(f"HTTP {e.code}: the address has moved to {outgoing.shown(e.headers.get('Location') or 'somewhere else')}. "
-                                "Put the right address in the settings", body=body, not_applied=e.code not in (302, 303))
+                                "Put the right address in the settings", body=body, answered=True, not_applied=e.code not in (302, 303))
             if e.code in (401, 403):
-                raise PermanentError(f"HTTP {e.code}: not allowed (check the credential)", body=body, not_applied=True)
+                raise PermanentError(f"HTTP {e.code}: not allowed (check the credential)", body=body, answered=True, not_applied=True)
             if e.code == 429 or e.code >= 500:
-                raise TransientError(f"HTTP {e.code}", body=body, not_applied=e.code == 429, **wait)
+                raise TransientError(f"HTTP {e.code}", body=body, not_applied=e.code == 429, away=e.code in (502, 503, 504), **wait)
             # 408 and 409 leave room for an earlier copy of the request having worked; the rest are plain refusals
-            raise DataError(f"HTTP {e.code}", body=body, not_applied=e.code not in (408, 409))
+            raise DataError(f"HTTP {e.code}", body=body, answered=True, not_applied=e.code not in (408, 409))
         except (urllib.error.URLError, TimeoutError, ConnectionError) as e:
             why = getattr(e, "reason", e)
-            raise TransientError(f"could not reach {outgoing.shown(p['url'])}: {e}", not_applied=isinstance(why, (ConnectionRefusedError, socket.gaierror)))
+            raise TransientError(f"could not reach {outgoing.shown(p['url'])}: {e}", not_applied=isinstance(why, (ConnectionRefusedError, socket.gaierror)),
+                                 away=getattr(why, "errno", None) != socket.EAI_NONAME)  # no such name: more likely a typing mistake
         body = raw.decode("utf-8", "replace")
         try:
             parsed = json.loads(body) if body else None
@@ -324,7 +330,7 @@ class HttpPostStep(_Http):
         if value in c.get("not_done", []):
             return NOT_DONE
         if value in c.get("wait", []):
-            raise TransientError(f"the other system is still working on it ({c['field']} is {value})")
+            raise TransientError(f"the other system is still working on it ({c['field']} is {value})", answered=True)
         return None
 
     def run(self, ctx, p):

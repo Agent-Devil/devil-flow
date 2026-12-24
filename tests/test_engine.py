@@ -194,7 +194,7 @@ def test_circuit_breaker_holds_steps_while_open(store, registry, clock):
     clock.advance(5)
     assert eng.run_until_idle() == 0  # both retries are held until the breaker closes
     clock.advance(100)
-    assert eng.run_until_idle() == 2
+    assert eng.run_until_idle() == 1  # one tries whether it is back; it isn't, so the other waits on
 
 
 # ------------------------------------------------------------------ exactly-once side effects and crashes

@@ -970,6 +970,10 @@ class Store:
         """The same SELECT, but the row stays held until the transaction ends. SQLite has one writer at a time anyway."""
         return sql
 
+    def passing_over(self) -> str:
+        """The end of a SELECT that leaves out rows another worker holds, instead of waiting for them."""
+        return ""
+
     def lock_case_sql(self) -> str:
         return "SELECT tenant, last_n, last_hash FROM cases WHERE case_id = ?"
 
@@ -1022,6 +1026,9 @@ class ScopedStore(Store):
 
     def lock_case_sql(self):
         return self._base.lock_case_sql()
+
+    def passing_over(self):
+        return self._base.passing_over()
 
 
 class SQLiteStore(Store):
@@ -1273,6 +1280,9 @@ class PostgresStore(Store):
 
     def lock_row_sql(self, sql):
         return sql + " FOR UPDATE"
+
+    def passing_over(self):
+        return " FOR UPDATE SKIP LOCKED"
 
     def lock_case_sql(self):
         return super().lock_case_sql() + " FOR UPDATE"

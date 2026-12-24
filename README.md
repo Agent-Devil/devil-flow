@@ -211,12 +211,15 @@ Every failure is put in a class, and the class decides what happens:
 
 | Class | Example | What happens |
 | --- | --- | --- |
-| transient | Tally not answering, rate limit | retry later: wait doubles each time, with random jitter, up to `max_attempts`; then a person |
+| transient | rate limit, an error on their side | retry later: wait doubles each time, with random jitter, up to `max_attempts`; then a person |
+| transient, and away | Tally not answering, a website that is down | the same, but these tries don't count for the first 4 hours |
 | data | GSTIN invalid, totals don't add up, duplicate bill | stop and wait for a person |
 | permanent | bad credentials, money step without approval | block the case and alert ops |
 
-A **circuit breaker** per connector (e.g. `tally`): after 5 transient failures in 60 seconds, steps for
-that connector wait 2 minutes instead of hammering it. **Money steps never retry on their own.**
+A **circuit breaker** per system (e.g. `tally`, or for web calls the host): after 5 transient failures in a row its
+steps wait 2 minutes, then one of them tries. If that works the others go on at once, otherwise all wait again. Steps
+for other systems don't notice. After 10 minutes the ops contact hears it, once. When a person sends a step off again,
+it has all its tries again. **Money steps never retry on their own.**
 
 ### 7. Approvals
 `approval.gate` picks approvers by amount band (e.g. up to ₹50,000 the owner; above, owner and partner),
