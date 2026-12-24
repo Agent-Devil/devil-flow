@@ -79,6 +79,7 @@ CLIENT_TABLES = {
     "case_people": "SELECT, INSERT",
     "private_cases": "SELECT, INSERT",
     "flow_openings": "SELECT",  # only Users (access.py) changes them, for the owner
+    "former_users": "SELECT",
     "users": "SELECT",  # only Users (access.py) changes people, after checking the role
     "doors": "SELECT",  # only Doors (intake.py) changes them: a door's settings decide who approves
 }
@@ -242,6 +243,12 @@ CREATE TABLE IF NOT EXISTS timers (
     last_error TEXT,
     created_at DOUBLE PRECISION NOT NULL,
     PRIMARY KEY (tenant, name)
+);
+CREATE TABLE IF NOT EXISTS former_users (
+    tenant     TEXT NOT NULL,
+    user_id    TEXT NOT NULL,
+    removed_at DOUBLE PRECISION NOT NULL,
+    PRIMARY KEY (tenant, user_id)
 );
 CREATE TABLE IF NOT EXISTS users (
     tenant       TEXT NOT NULL,

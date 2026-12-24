@@ -315,7 +315,7 @@ class Learning:
                     reason = f"{what}: {why}"
                 elif before and RANK[alone] < RANK[before]:
                     reason = f"{what}: without the saved fix the published version was {before}, the new one is {alone}: {alone_why}"
-                tests.append({"correction_id": c["correction_id"], "tenant": tenant, "skill": c["skill"],
+                tests.append({"correction_id": c["correction_id"], "case_id": c["case_id"], "tenant": tenant, "skill": c["skill"],
                               "expected": c["answer"], "with_fixes": used, "alone": alone, "alone_before": before,
                               "ok": reason is None, "reason": reason})
         return {"flow": candidate.flow_id, "compared_with_version": current.version if current else None,

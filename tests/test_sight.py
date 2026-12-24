@@ -290,3 +290,53 @@ def test_people_of_cases_from_before_are_filled_in_once(tmp_path, registry, cloc
     again = SQLiteStore(path)
     after = again.all("SELECT user_id, part, step_id FROM case_people ORDER BY user_id, part")
     assert [r for r in before if r["part"] != "asked"] == after and {r["user_id"] for r in after} == {"imran", "ravi", "hr"}
+
+
+def test_the_case_key_is_only_for_who_sees_the_whole_case(team, engine):
+    _, s = team
+    engine.publish({**flow("advance", True), "case_key": "=trigger.reason"})
+    cid = ask(engine, s["imran"], "advance")
+    yes(engine, s["ravi"], cid)
+    assert [c["case_key"] for c in s["hr"].cases()] == [None] and SECRET not in everything(s["hr"], cid)
+    assert [c["case_key"] for c in s["boss"].cases()] == [SECRET]
+
+
+def test_a_removed_persons_id_is_not_given_to_someone_else(team, engine):
+    users, s = team
+    cid = ask(engine, s["imran"], "advance")
+    assert users.add(A, "imran", "manager")  # a new key or role for the same person is fine
+    assert users.remove(A, "imran") and not users.remove(A, "imran")
+    with pytest.raises(ValueError, match="another id"):
+        users.add(A, "imran", "member")
+    assert users.login(users.add(A, "imran2", "member")).card(cid)["sees"] == "none"
+    assert users.add("lotus", "imran", "member")  # another client's list is its own
+    assert not users.remove(A, "never_here") and users.add(A, "never_here", "member")
+
+
+@pytest.mark.parametrize("private,sees", [(True, "none"), (False, "own")])
+def test_a_typed_name_opens_nothing_private(team, engine, private, sees):
+    _, s = team
+    doc = flow("typed", private)
+    doc["steps"]["gate"]["params"]["maker"] = "=trigger.for"
+    engine.publish(doc)
+    cid, _ = s["imran"].start_case("typed", {"id": "1", "who": "x", "reason": SECRET, "for": "raju"})
+    engine.run_until_idle()
+    assert s["raju"].card(cid)["sees"] == sees and s["imran"].card(cid)["sees"] == "own"
+
+
+def test_checking_a_new_version_says_nothing_about_private_cases(team, engine, monkeypatch):
+    from devil_flow import insights
+    from devil_flow.learning import Learning, ReleaseBlocked
+    _, s = team
+    seen, hidden = ask(engine, s["imran"], "leave"), ask(engine, s["imran"], "advance")
+
+    def report(self, doc, *a, **k):
+        tests = [{"correction_id": "cor_" + c[-4:], "case_id": c, "expected": {"why": SECRET}, "ok": False, "reason": f"{SECRET} {c}"} for c in (seen, hidden)]
+        return {"flow": "x", "tests": tests, "passed": 0, "ok": False}
+    monkeypatch.setattr(Learning, "check_release", report)
+    answer = insights.person_route(s["dev"], "POST", "/flows/check", {}, {})[1]
+    assert [t["case_id"] for t in answer["tests"]] == [seen, None] and "expected" not in answer["tests"][1]
+    with pytest.raises(ReleaseBlocked) as e:
+        s["dev"].publish({})
+    for text in (json.dumps(answer), str(e.value) + json.dumps(e.value.report)):
+        assert seen in text and hidden not in text and hidden[-4:] not in text.replace(seen, "")
