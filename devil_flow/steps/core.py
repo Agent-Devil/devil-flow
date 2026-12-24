@@ -98,6 +98,8 @@ class ApprovalGateStep(StepType):
       line          the one thing to know before answering ("Third ladder this month"), shown largest
       checks        [{"name": "The payee is on our list", "ok": "=trigger.payee in config.payees"}]. Whatever is not
                     exactly true has failed. Then the message has no button for a yes, and a yes needs a reason
+      lock          true: a yes needs the approver's phone lock and can only be given in the app (lock.py). For a new
+                    payee or changed bank details. For amounts the owner sets it for the whole company
       maker         who created the request; they can never approve it (maker-checker), and
                     neither can whoever started the case, even when the name turns out empty. Without this
                     setting, the person who started the case may approve it
@@ -122,6 +124,7 @@ class ApprovalGateStep(StepType):
         "facts": {"type": "object"},
         "line": {"type": "string"},
         "checks": {"type": "list"},
+        "lock": {"type": "boolean"},
         "maker": {"type": "string"},
         "policy": {"type": "object", "required": True},
         "timeout_hours": {"type": "number"},
@@ -147,6 +150,8 @@ class ApprovalGateStep(StepType):
             last = up if up is not None else last
         if bands[-1].get("up_to") is not None:
             problems.append("the last policy band must have up_to: null (covers any amount)")
+        if not isinstance(step.params.get("lock", False), bool):
+            problems.append("lock must be true or false")  # not worked out from the request, which could switch it off
         checks = step.params.get("checks", [])
         if not isinstance(checks, list) or not all(isinstance(c, dict) and set(c) == {"name", "ok"} and isinstance(c["name"], str) for c in checks):
             problems.append('checks must be a list like [{"name": "The payee is on our list", "ok": "=..."}]')
@@ -169,7 +174,7 @@ class ApprovalGateStep(StepType):
         ctx.open_approval(approvers=approvers, quorum=int(band.get("quorum", 1)),
                           timeout_s=float(p.get("timeout_hours") or 24) * 3600, message=p["message"],
                           facts={**(p.get("facts") or {}), "amount": amount}, line=p.get("line"),
-                          failed=[c["name"] for c in p.get("checks") or [] if c["ok"] is not True], maker=p.get("maker"), not_by=not_by,
+                          failed=[str(c["name"] or "a check without a name") for c in p.get("checks") or [] if c["ok"] is not True], lock=p.get("lock") is True, maker=p.get("maker"), not_by=not_by,
                           escalate_to=escalate, channel=p.get("channel") or "console", own_limits=own_limits(p["policy"]["bands"]))
         raise Suspend("waiting for approval", band=band)
 

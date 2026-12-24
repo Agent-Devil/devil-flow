@@ -18,6 +18,7 @@ that stops at 100 rows stops at 100 rows this person may see.
 from __future__ import annotations
 
 from .away import Away
+from .lock import needs_lock
 from .store import loads
 
 PRIVATE_TITLE = "A private request"
@@ -173,7 +174,9 @@ class Sight:
                 until[cid] = self._only_did_a_step(cid, level)
             if until[cid] is not None and not (r["decided_at"] and r["decided_at"] <= until[cid]):
                 continue
+            lock = asked_me and r["status"] == "pending" and needs_lock(self.store, self.user.tenant, r["request"])
             r["request"] = {k: v for k, v in r["request"].items() if k in ("message", "facts", "quorum", "maker", "for", "line", "failed")}
+            r["request"]["lock"] = lock
             if not (level == "full" or asked_me):
                 for k in ("facts", "line", "failed"):
                     r["request"].pop(k, None)
@@ -205,7 +208,8 @@ class Sight:
         card = {"case_id": case_id, "sees": level, "state": state, "private": self.private(case_id), "title": self.title(case_id, level),
                 "flow": case["flow_id"], "asked_by": person(asker["user_id"]) if asker and reads else None, "asked_at": case["created_at"],
                 "updated_at": case["updated_at"], "with": [person(who, away, stands_for.get(who)) for who in waiting],
-                "since": min(waiting.values()) if waiting else None, "answer": answer, "due": self._due(case_id, waiting)}
+                "since": min(waiting.values()) if waiting else None, "answer": answer, "due": self._due(case_id, waiting),
+                "originals": self.store.one("SELECT COUNT(*) AS n FROM originals WHERE case_id = ? AND erased_at IS NULL", (case_id,))["n"] if reads else 0}
         parts = self.parts(case_id)
         mine = next((r for r in rounds if r["approver"] == self.user.user_id), None)
         if rounds and (level == "full" or mine):

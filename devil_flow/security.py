@@ -67,6 +67,23 @@ def _fernet(master: bytes, info: str):
     return Fernet(base64.urlsafe_b64encode(key))
 
 
+def seal(info: str, data: bytes) -> str:
+    """Encrypted with a key of its own, made from the master key and `info`."""
+    return _fernet(_master_key(), info).encrypt(data).decode()
+
+
+def unseal(info: str, sealed: str) -> bytes | None:
+    """What was sealed, or None when no master key we have opens it."""
+    from cryptography.fernet import InvalidToken
+
+    for master in [_master_key(), *_old_master_keys()]:
+        try:
+            return _fernet(master, info).decrypt(sealed.encode())
+        except InvalidToken:
+            continue
+    return None
+
+
 def scrub(obj: Any, values: set[str]) -> Any:
     """Copy of obj with these exact secret values blanked out, wherever they appear."""
     if not values:
@@ -112,22 +129,18 @@ class SecretStore:
 
     @staticmethod
     def _seal(tenant: str, name: str, value: str) -> str:
-        return "v2:" + _fernet(_master_key(), f"devil-flow:secret-v2:{tenant}:{name}").encrypt(value.encode()).decode()
+        return "v2:" + seal(f"devil-flow:secret-v2:{tenant}:{name}", value.encode())
 
     @staticmethod
     def _open(tenant: str, name: str, sealed: str) -> str:
-        from cryptography.fernet import InvalidToken
-
         info = f"devil-flow:secret-v2:{tenant}:{name}"
         if sealed.startswith("v2:"):
             sealed = sealed[3:]
         else:  # stored before each secret had its own key
             info = f"devil-flow:secrets:{tenant}"
-        for master in [_master_key(), *_old_master_keys()]:
-            try:
-                return _fernet(master, info).decrypt(sealed.encode()).decode()
-            except InvalidToken:
-                continue
+        value = unseal(info, sealed)
+        if value is not None:
+            return value.decode()
         raise PermanentError(f"secret '{name}' of client '{tenant}' does not open: the master key is wrong or the stored value was changed")
 
     def put(self, tenant: str, name: str, value: str) -> None:
@@ -154,7 +167,8 @@ class SecretStore:
         return [self.get(tenant, n) for n in self.names(tenant)]
 
     def rotate(self) -> int:
-        """Encrypt every client's secrets again with the current master key. All or nothing."""
+        """Encrypt every client's secrets, and the originals of their requests, again with the current master key. All or nothing."""
+        from .originals import seal_again
         if self.store.tenant is not None:
             raise TenantBreach("changing the master key works across all clients")
         with self.store.tx():
@@ -163,7 +177,7 @@ class SecretStore:
                 value = self._open(r["tenant"], r["name"], r["ciphertext"])
                 self.store.run("UPDATE secrets SET ciphertext = ? WHERE tenant = ? AND name = ?",
                                (self._seal(r["tenant"], r["name"], value), r["tenant"], r["name"]))
-        return len(rows)
+            return len(rows) + seal_again(self.store)
 
     def names(self, tenant: str) -> list[str]:
         self._own(tenant)

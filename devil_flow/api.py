@@ -29,7 +29,19 @@ These need a person's token:
   POST /people/{id}/known                  the owner knows this person, whom a manager let in
   POST /people/{id}/remove                 {to?}  out at once; `to` takes over. Later: /people/{id}/take-over {to}
   GET  /people/log, /people/left-behind    what happened to people; what still waits for someone who left
+  GET  /questions  POST /questions/seen    open and freshly answered questions; {ids} the asker has read (questions.py)
+  GET  /cases/{id}/people                  who can be asked about this request
+  GET  /locks                              this person's phone locks, and from which amount a yes needs one (lock.py)
+  POST /locks/new, then POST /locks        what the phone needs to make one; {id, key, client, auth, proof?}
+  POST /locks/question                     {approval_id} | {for: "older"|"money"} -> what the phone signs; its answer
+                                           {id, client, auth, signature} goes in as `lock` with the decision
+  POST /locks/money, /locks/{id}/remove    {from_amount, lock}  the owner's rule for the company
   GET  /day-sheet  POST /day-sheet/opened  what needs the owner or a lead today (day_sheet.py)
+  GET|POST /cases/{id}/originals           {words?, content?}  the message, photo, recording or PDF it came from (originals.py)
+  GET  /originals/{id}                     the file; POST /originals/{id}/erase, POST /cases/{id}/erase (owner: all of them)
+                                           a yes can carry `seen`: [ids]; it is refused if others are there by then
+  POST /keeping                            {days}  how long they are kept after the work is over; /keeping/preview
+                                           {days} -> {requests} where something would be erased within the hour
   GET  /colleagues                         who can be given a task, by name
   POST /sign-in/codes                      {user_id?, page?} -> {code, expires_at, link, qr}  one device, ten minutes
   GET  /devices  POST /sign-out            {device?}  this person's own devices
@@ -124,6 +136,13 @@ def _words(body: dict, name: str) -> str | None:
     return (v or "").strip() or None
 
 
+def _ids(body: dict) -> list[str]:
+    ids = body.get("ids")
+    if not isinstance(ids, list) or not all(isinstance(i, str) for i in ids) or len(ids) > 200:
+        raise ValueError("ids must be a list of at most 200 ids")
+    return ids
+
+
 def _code(made: dict, page) -> dict:
     """A new code, with a QR code of the page's own address when it sends one. The code goes after the #, which
     browsers don't send, so it is in no server's log."""
@@ -201,6 +220,20 @@ def _person_route(s: Session, method: str, path: str, q: dict, body: dict) -> tu
             return 200, s.let_in(m[1], body.get("number"), body.get("role", "member"), body.get("title"))
         s.refuse_join(m[1])
         return 200, {"ok": True}
+    if route == ("GET", "/locks"):
+        return 200, s.locks()
+    if route == ("POST", "/locks/new"):
+        return 200, s.lock_to_add()
+    if route == ("POST", "/locks"):
+        return 201, s.add_lock(body, body.get("proof"))
+    if route == ("POST", "/locks/question"):
+        return 200, s.lock_question(body.get("approval_id"), body.get("for"))
+    if route == ("POST", "/locks/money"):
+        s.set_money_lock(body.get("from_amount"), body.get("lock"))
+        return 200, {"ok": True}
+    m = re.fullmatch(r"/locks/(lock_[0-9a-f]+)/remove", path)
+    if m and method == "POST":
+        return 200, {"removed": s.remove_lock(m[1])}
     if route == ("GET", "/colleagues"):
         return 200, {"colleagues": s.colleagues()}
     if route == ("GET", "/cases"):
@@ -214,7 +247,12 @@ def _person_route(s: Session, method: str, path: str, q: dict, body: dict) -> tu
         return 200, s.hand_over(body.get("to"))
     if route == ("GET", "/questions"):
         return 200, s.questions.open()
-    m = re.fullmatch(r"/questions/(que_[0-9a-f]+)/(answer|later|not-me|withdraw|again)", path)
+    if route == ("POST", "/questions/seen"):
+        return 200, {"seen": s.questions.seen(_ids(body))}
+    m = re.fullmatch(r"/cases/(case_[0-9a-f]+)/people", path)
+    if m and method == "GET":
+        return 200, {"people": s.questions.may_be_asked(m[1])}
+    m = re.fullmatch(r"/questions/(que_[0-9a-f]+)/(answer|later|not-me|withdraw|again|erase)", path)
     if m and method == "POST":
         if m[2] == "answer":
             s.questions.answer(m[1], body.get("words"), body.get("elsewhere") is True)
@@ -228,6 +266,25 @@ def _person_route(s: Session, method: str, path: str, q: dict, body: dict) -> tu
         return 200, {"questions": s.questions.about(m[1])}
     if m and method == "POST":
         return 201, {"id": s.questions.ask(m[1], body.get("to"), body.get("words"))}
+    m = re.fullmatch(r"/cases/(case_[0-9a-f]+)/originals", path)
+    if m and method == "GET":
+        return 200, {"originals": s.originals.about(m[1]), "kept_days": s.kept_days()}
+    if m and method == "POST":
+        return 201, {"id": s.add_original(m[1], body.get("words"), body.get("content"))}
+    m = re.fullmatch(r"/cases/(case_[0-9a-f]+)/erase", path)
+    if m and method == "POST":
+        return 200, {"erased": s.originals.erase_all(m[1])}
+    m = re.fullmatch(r"/originals/(org_[0-9a-f]+)(/erase)?", path)
+    if m and method == "GET" and not m[2]:
+        return 200, *s.originals.file(m[1])
+    if m and method == "POST" and m[2]:
+        s.originals.erase(m[1])
+        return 200, {"ok": True}
+    if route == ("POST", "/keeping/preview"):
+        return 200, {"requests": s.keep_preview(body.get("days"))}
+    if route == ("POST", "/keeping"):
+        s.keep(body.get("days"))
+        return 200, {"kept_days": s.kept_days()}
     if route == ("GET", "/away"):
         return 200, {"away": s.away()}
     if route == ("POST", "/away/preview"):
@@ -244,10 +301,7 @@ def _person_route(s: Session, method: str, path: str, q: dict, body: dict) -> tu
     if route == ("GET", "/news"):
         return 200, {"news": s.news(q.get("unseen") == "1")}
     if route == ("POST", "/news/seen"):
-        ids = body.get("ids")
-        if not isinstance(ids, list) or not all(isinstance(i, str) for i in ids) or len(ids) > 200:
-            raise ValueError("ids must be a list of at most 200 news ids")
-        return 200, {"seen": s.news_seen(ids)}
+        return 200, {"seen": s.news_seen(_ids(body))}
     if route == ("GET", "/flows/open"):
         return 200, {"open": s.openings()}
     if route == ("POST", "/flows/open"):
@@ -293,7 +347,7 @@ def _person_route(s: Session, method: str, path: str, q: dict, body: dict) -> tu
         return 200, {"ok": True}
     m = re.fullmatch(r"/approvals/(apr_[0-9a-f]+)/decide", path)
     if m and method == "POST":
-        return 200, s.decide(m.group(1), body["decision"], body.get("note"))
+        return 200, s.decide(m.group(1), body["decision"], body.get("note"), body.get("lock"), body.get("seen"))
     m = re.fullmatch(r"/cases/(case_[0-9a-f]+)(?:/(card|journal|audit|cancel)|/steps/([a-z][a-z0-9_]*)/(resolve|finish|new-date|cannot|hand-on))?", path)
     if m:
         cid, what, step, act = m.groups()
@@ -442,6 +496,10 @@ class Api:
                         if session:
                             body = self._json(raw) if method == "POST" else {}
                             code, res, *ctype = person_route(session, method, path, q, body)
+                            if isinstance(res, bytes):  # a file somebody sent: shown by our page, never opened as a page, and not kept by the browser
+                                return self._send(code, ctype=ctype[0], raw=res, headers={
+                                    "X-Content-Type-Options": "nosniff", "Cache-Control": "no-store", "Content-Disposition": "attachment",
+                                    "Content-Security-Policy": "default-src 'none'; sandbox"})
                             return self._send(code, res, *ctype or ["text/markdown" if isinstance(res, str) else "application/json"])
                         return self._send(401, {"error": "missing or wrong API token"})
                     body = self._json(raw) if method == "POST" else {}

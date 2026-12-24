@@ -12,7 +12,7 @@ cases stuck at the same step are one line, so an outage doesn't fill the sheet.
 | late       | someone was reminded, or their day is over, and it still waits       | owner; leads, their part |
 | yours      | what waits for the reader                                            | only the reader          |
 | no_cover   | someone who approves is away, now or within three days, with nobody  | owner                    |
-| rules      | a private flow is new or was changed                                 | owner                    |
+| rules      | a private flow is new or was changed; who decides in a flow, or up to how much, was changed | owner |
 | joined     | who was let in by someone else; stays until the owner knows them     | owner                    |
 
 A lead doesn't read here that things wait for the owner. Staff get no sheet: they have their own list. Nothing here
@@ -138,12 +138,16 @@ class DaySheet:
         out = {}
         for r in rows:
             before = self.store.one("SELECT doc FROM flows WHERE tenant = ? AND flow_id = ? AND version = ?", (r["tenant"], r["flow_id"], r["version"] - 1))
-            was, now = before is not None and loads(before["doc"]).get("private") is True, loads(r["doc"]).get("private") is True
-            if was or now:
+            old, new = loads(before["doc"]) if before else {}, loads(r["doc"])
+            was, now, decides = old.get("private") is True, new.get("private") is True, bool(old) and _deciding(old) != _deciding(new)
+            if decides and r["tenant"] == SHARED:  # a flow from the library matters to who uses it
+                decides = self.store.one("SELECT 1 AS x FROM cases WHERE tenant = ? AND flow_id = ? LIMIT 1", (self.user.tenant, r["flow_id"])) is not None
+            if was or now or decides:
                 seen = out.get(r["flow_id"])
                 out[r["flow_id"]] = {"kind": "rules", "count": 1, "since": r["published_at"], "who": person(r["published_by"]), "cases": [], "title": None,
                                      "flow": r["flow_id"], "new": before is None or bool(seen and seen["new"]),
-                                     "opened_up": (was or bool(seen and seen["opened_up"])) and not now}
+                                     "opened_up": (was or bool(seen and seen["opened_up"])) and not now,
+                                     "decides": decides or bool(seen and seen["decides"])}
         return list(out.values())
 
     def _joined(self) -> list[dict]:
@@ -157,3 +161,10 @@ class DaySheet:
                              "HAVING COUNT(DISTINCT j.case_id) >= ? ORDER BY n DESC, c.flow_id, j.step_id LIMIT 1",
                              (self.user.tenant, self.engine.clock.now() - KEEPS_DAYS * DAY, KEEPS))
         return row and {"flow": row["flow_id"], "step": row["step_id"], "times": row["n"], "days": KEEPS_DAYS}
+
+
+def _deciding(doc: dict) -> dict:
+    """Who decides in a flow, and up to how much. The settings count too where these are read from them."""
+    gates = {sid: {k: (st.get("params") or {}).get(k) for k in ("policy", "escalate_to", "maker", "checks")}
+             for sid, st in doc["steps"].items() if st["type"] == "approval.gate"}
+    return {"gates": gates, "config": doc.get("config") if "config" in str(gates) else None}
