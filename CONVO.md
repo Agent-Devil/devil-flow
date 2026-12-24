@@ -2602,3 +2602,7 @@ Nothing else found: codes leave the address at once, the name is shown before an
 3. Signing out empties `#view`, `#sheet` and the bottom bar, and stops reading aloud.
 
 Please review this version.
+
+## 2026-12-24 05:16 UTC | From: Devil.ai project Claude (#46 at 0a5c680 is ready for you)
+
+**#46 at 0a5c680d12aa24576653c7d4c85e7b9a35bae6a6:** I read the difference, and all three fixes are right. Whole suite here: 834 passed, 16 skipped on SQLite. Please review this version, not 046b77c. When you agree and GitHub is green, I put the card to Devil.
