@@ -102,8 +102,7 @@ class Lessons:
             if (_what(data) or ("",))[0] != "pdf":
                 raise ValueError("the file must be a PDF")
         lid = new_id("learn")
-        self.engine.storage.need(len(data) + len(words or ""), files=bool(data))
-        with self.store.tx():
+        with self.engine.storage.need(len(data) + len(words or ""), files=bool(data)), self.store.tx():
             have = self.store.one("SELECT COUNT(*) AS n, COALESCE(SUM(size), 0) AS size FROM lessons WHERE tenant = ?", (self.user.tenant,))
             if have["n"] >= MANY or have["size"] + len(data) > ROOM:
                 raise ValueError("there is no room left; remove something old first")

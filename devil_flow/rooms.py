@@ -339,9 +339,8 @@ class Rooms:
             raise ValueError("send_id must be 8 to 64 letters or digits")
         if case_id is not None and (not isinstance(case_id, str) or self.sight.level(case_id) is None):
             raise KeyError(f"no case {case_id}")
-        self.engine.storage.need(len(words.encode()))
         me = (self.user.tenant, room_id, self.user.user_id)
-        with self.store.tx():
+        with self.engine.storage.need(len(words.encode())), self.store.tx():
             self._write_in(room_id)
             n, now, mid = self._next(room_id), self.engine.clock.now(), new_id("msg")
             was = self.store.one("SELECT message_id, n FROM chat_messages WHERE tenant = ? AND room_id = ? AND by_user = ? AND send_id = ?", (*me, send_id))

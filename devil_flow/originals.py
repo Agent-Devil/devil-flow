@@ -87,8 +87,7 @@ class Originals:
             raise KeyError(f"no case {case_id}")
         row = {"tenant": self.user.tenant, "original_id": new_id("org")}
         size = len(words.encode()) + len(data or b"")
-        self.engine.storage.need(size, files=data is not None)
-        with self.store.tx():
+        with self.engine.storage.need(size, files=data is not None), self.store.tx():
             self.store.one(self.store.lock_case_sql(), (case_id,))
             if self.store.one("SELECT COUNT(*) AS n FROM originals WHERE case_id = ? AND erased_at IS NULL", (case_id,))["n"] >= MANY:
                 raise ValueError(f"a request can have {MANY} of these at most")
