@@ -854,8 +854,24 @@ CREATE INDEX IF NOT EXISTS discovery_bookings_phone ON discovery_bookings (phone
 ALL_TABLES = tuple(re.findall(r"CREATE TABLE IF NOT EXISTS (\w+)", SCHEMA + PERSONAL_SCHEMA))
 
 
+# What no database takes: a zero, and half an emoji (somebody's program cut a text in the middle of one).
+_HALF = re.compile("[\ud800-\udfff]")
+_ODD = re.compile("[\x00\ud800-\udfff]")
+
+
+def whole_letters(text: str) -> str:
+    """JSON text without half an emoji in it; a mark (\ufffd) stands in its place."""
+    if text.isascii() or not _HALF.search(text):
+        return text
+    return json.dumps(json.loads(_HALF.sub("\ufffd", text)), sort_keys=True, ensure_ascii=False)
+
+
+def _fit(params) -> tuple:
+    return tuple(_ODD.sub("\ufffd", v) if type(v) is str and not (v.isascii() and "\x00" not in v) else v for v in params)
+
+
 def dumps(obj: Any) -> str:
-    return json.dumps(obj, sort_keys=True, ensure_ascii=False, default=str)
+    return whole_letters(json.dumps(obj, sort_keys=True, ensure_ascii=False, default=str))
 
 
 def loads(s: str | None) -> Any:
@@ -1094,10 +1110,10 @@ class SQLiteStore(Store):
                 lock.release()
 
     def run(self, sql, params=()):
-        return self.conn.execute(sql, params).rowcount
+        return self.conn.execute(sql, _fit(params)).rowcount
 
     def all(self, sql, params=()):
-        return [dict(r) for r in self.conn.execute(sql, params).fetchall()]
+        return [dict(r) for r in self.conn.execute(sql, _fit(params)).fetchall()]
 
     @contextlib.contextmanager
     def snapshot(self):
@@ -1255,12 +1271,12 @@ class PostgresStore(Store):
     # Outside tx() each statement is its own transaction, so it always runs with the right client set.
     def run(self, sql, params=()):
         with self.tx(), self.conn.cursor() as cur:
-            cur.execute(self._q(sql), params)
+            cur.execute(self._q(sql), _fit(params))
             return cur.rowcount
 
     def all(self, sql, params=()):
         with self.tx(), self.conn.cursor() as cur:
-            cur.execute(self._q(sql), params)
+            cur.execute(self._q(sql), _fit(params))
             return list(cur.fetchall()) if cur.description else []
 
     @contextlib.contextmanager
