@@ -65,6 +65,14 @@ def check(look, tabs: tuple = TABS, middle: str = MIDDLE) -> dict:
     return out
 
 
+def _still_fits(name: str, value) -> bool:
+    """A page or a style can get another name later. What was saved before then falls back to the usual, quietly."""
+    try:
+        return name in ("name", "own_colours") or bool(check({name: value}))
+    except ValueError:
+        return False
+
+
 def picture(value) -> bytes:
     """A PNG written in base64, taken apart and put together again from the parts that are the picture."""
     if not isinstance(value, str) or len(value) > LOGO_BYTES * 4 // 3 + 4:
@@ -119,7 +127,7 @@ class Looks:
 
     def _read(self, user_id: str) -> dict:
         row = self.store.one("SELECT look FROM looks WHERE tenant = ? AND user_id = ?", (self.user.tenant, user_id))
-        return loads(row["look"]) if row else {}
+        return {k: v for k, v in loads(row["look"]).items() if _still_fits(k, v)} if row else {}
 
     def _write(self, user_id: str, look: dict) -> None:
         if look:

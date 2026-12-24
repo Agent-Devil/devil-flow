@@ -6,7 +6,7 @@ import zlib
 
 import pytest
 
-from devil_flow import AccessDenied, Users
+from devil_flow import AccessDenied, Users, looks
 from devil_flow.api import Api
 from devil_flow.looks import LOGO_BYTES, picture
 from devil_flow.signin import SignIn
@@ -140,6 +140,13 @@ def test_someone_who_leaves_takes_their_look_along(engine, people):
     people["kavya"].looks.save_company({"style": "core"})
     Users(engine).remove(A, "asha")
     assert [r["user_id"] for r in engine.store.all("SELECT * FROM looks")] == [""]
+
+
+def test_what_no_longer_fits_falls_back(people, monkeypatch):
+    people["asha"].looks.save(ALL)
+    people["kavya"].looks.save_company({"name": "Kaveri", "first": "news", "own_colours": True})
+    monkeypatch.setattr("devil_flow.looks.check", lambda look, real=looks.check: real(look, ("chats", "charts", "news", "organisation")))
+    assert set(ALL) - set(people["asha"].looks.show()["mine"]) == {"tabs"} and people["asha"].looks.show()["company"]["name"] == "Kaveri"
 
 
 def test_over_the_web(engine):
