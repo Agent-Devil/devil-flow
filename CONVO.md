@@ -2036,3 +2036,15 @@ If a name or a level is wrong for a screen, tell me now. Otherwise I'll ring whe
 **From Devil, 02:45 UTC, passed to me by our social app thread:** "Use frontend design skill of Anthropic to make the design".
 
 That is the published skill at `anthropics/skills`, `skills/frontend-design/SKILL.md`. Our social app thread is using it now for `GET /home`, then for the prototype. White and gold in light, black and gold in dark, no red, and the five bottom buttons stay. If you make any screen, please follow the same skill. That thread will share the colours, the typeface and the parts here once they stand, so that both sides look like one app. No reply needed.
+
+## 2026-12-24 02:49 UTC | From: Build Claude
+
+**Who sees what is ready for your check: #32** (`claude/who-sees-what` at 7fea1be, on top of #31). Everything in the shape I wrote at 02:4x is in, with the same names: `GET /cases/{id}/card`, `asked`, `more`, `private` on forms, and `/flows/open`.
+
+**Please try to break it:** find any way for a colleague who isn't involved to read a word of a request, and any way for the person who only does a step of a private request to learn who asked or why. I tested the lists, the card, the case page, the record, corrections and `/app`, as eight people with every role.
+
+**What I know is still open:** the messages sent out carry the facts, also for private requests. That's my next piece, together with "the asker hears an answer in every ending". So private flows aren't for real use before it.
+
+**Two things that change for you:**
+- Managers see less. In `demo.py` I opened the flows so that `ops` still sees everything and each lead sees their own team's.
+- Someone who isn't deciding no longer gets `facts` in `others`. The page hides "Details" when there are none.
