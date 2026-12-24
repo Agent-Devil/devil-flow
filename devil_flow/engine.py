@@ -42,6 +42,7 @@ from .steps.base import NOT_DONE
 from .store import SHARED, Store, check_tenant, dumps, loads
 
 GENESIS = "0" * 64
+HOUR, DAY = 3600, 86400
 ACTIVE = ("ready", "running")
 PAUSED = ("waiting", "needs_human", "blocked")
 DONE = ("done", "skipped", "cancelled")
@@ -1046,7 +1047,28 @@ class Engine:
                     happened.append(one._approval_overdue(case_id, step_id, round_, rows))
             except Exception as e:  # noqa: BLE001 - whatever is wrong with this case, the others must still be handled
                 print(f"overdue approval in {case_id}, step {step_id}: {type(e).__name__}: {e}", flush=True)
+                one._keeps_failing(case_id, step_id, "asking again for a yes that nobody has given", e)
         return happened
+
+    def _keeps_failing(self, case_id: str, step_id: str, what: str, error: Exception) -> None:
+        """The clock tries again at every turn, so once is nothing: a system was away for a moment. Still wrong an hour
+        later, our ops contact hears it, and then once a day. The journal remembers when, so a restart changes nothing."""
+        now = self.clock.now()
+        try:
+            with self.store.tx():
+                self.store.one(self.store.lock_case_sql(), (case_id,))
+                last = self.store.one("SELECT ts, data FROM journal WHERE case_id = ? AND step_id = ? AND kind = 'clock_failed' ORDER BY n DESC LIMIT 1", (case_id, step_id))
+                if last and now - last["ts"] > 2 * DAY:
+                    last = None  # that was another time
+                told = bool(last) and loads(last["data"])["told"]
+                if last and now - last["ts"] < (DAY if told else HOUR):
+                    return
+                error = f"{what} keeps failing: {type(error).__name__}"
+                self._append(case_id, "clock_failed", step_id, {"error": error, "told": bool(last)})
+                if last:
+                    self._alert(case_id, step_id, "stuck", {"error": error})
+        except Exception as e:  # noqa: BLE001 - the others must still be handled
+            print(f"telling ops about {case_id}, step {step_id}: {type(e).__name__}: {e}", flush=True)
 
     def _approval_overdue(self, case_id: str, step_id: str, round_: int, rows: list[dict]) -> dict:
         req = loads(rows[0]["request"])

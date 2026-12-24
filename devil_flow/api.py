@@ -340,7 +340,7 @@ def _person_route(s: Session, method: str, path: str, q: dict, body: dict) -> tu
         return 200, {"closed": s.close_flow(body["flow"], body["user_id"])}
     if route == ("POST", "/flows"):
         fid, ver = s.publish(body)
-        return 201, {"flow": fid, "version": ver}
+        return 201, {"flow": fid, "version": ver, "advice": s.advice(body)}
     if route == ("POST", "/flows/dry-run"):
         return 200, {"results": s.dry_run(body["flow"], body.get("triggers") or [], body.get("config"))}
     if route == ("GET", "/secrets"):

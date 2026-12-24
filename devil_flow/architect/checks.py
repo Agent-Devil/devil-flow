@@ -10,7 +10,7 @@ import re
 
 from .. import expr
 from ..errors import FlowInvalid
-from ..flow import Flow, parse_flow, validate
+from ..flow import Flow, advice, parse_flow, validate
 from .company import Company, dig
 
 PLACEHOLDER = re.compile(r"\b(TODO|TBD|FIXME|lorem ipsum)\b|example\.(com|org)|<[a-z_ ]+>|your[_-](api|token|url)", re.I)
@@ -166,6 +166,7 @@ def check(doc: dict, company: Company, trigger: dict, person_enters: dict) -> Re
     _check_reads(flow, company, trigger, person_enters, r)
     for sid in sorted(r.gated):
         _check_gated(flow, sid, r)
+    r.unchecked += [a[0].upper() + a[1:] + "." for a in advice(flow, company.registry)]
     return r
 
 

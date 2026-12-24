@@ -7,7 +7,7 @@ import urllib.error
 import urllib.request
 
 from .. import expr
-from ..contacts import contact
+from ..contacts import contact, not_a_person
 from ..errors import DataError, PermanentError, Suspend, TransientError
 from ..limits import own_limits
 from .base import NOT_DONE, StepType
@@ -135,22 +135,38 @@ class ApprovalGateStep(StepType):
     description = "Pause until approvers chosen by amount band approve (signed replies, maker-checker, quorum, escalation)."
 
     def check(self, step, flow):
-        bands = (step.params.get("policy") or {}).get("bands")
-        if not isinstance(bands, list) or not bands:
-            return ["policy.bands must be a non-empty list"]
+        policy = step.params.get("policy")
+        if not isinstance(policy, dict):  # worked out from the request, it could name anyone
+            return ["policy must be written out, not computed; only the names in it may be"]
+        bands = policy.get("bands")
+        if not isinstance(bands, list) or not bands or not all(isinstance(b, dict) for b in bands):
+            return ["policy.bands must be a non-empty list, each like {\"up_to\": 50000, \"approvers\": [\"owner\"], \"quorum\": 1}"]
         problems = []
         last = None
         for i, b in enumerate(bands):
-            if not b.get("approvers"):
-                problems.append(f"policy band {i + 1} has no approvers")
-            if int(b.get("quorum", 1)) > len(b.get("approvers") or []):
+            who, quorum, up = b.get("approvers"), b.get("quorum", 1), b.get("up_to")
+            if not isinstance(who, list) or not who:
+                problems.append(f"policy band {i + 1} has no approvers; write them as a list")
+                who = []
+            if not isinstance(quorum, int) or isinstance(quorum, bool) or quorum < 1:
+                problems.append(f"policy band {i + 1}: quorum must be a whole number from 1")
+            elif who and quorum > len(who):
                 problems.append(f"policy band {i + 1}: quorum is larger than its approver list")
-            up = b.get("up_to")
-            if last is not None and up is not None and up <= last:
-                problems.append("policy bands must be in increasing order of up_to")
-            last = up if up is not None else last
+            if up is not None and (not isinstance(up, (int, float)) or isinstance(up, bool)):
+                problems.append(f"policy band {i + 1}: up_to must be a number, or null for any amount")
+            elif i < len(bands) - 1 and up is None:
+                problems.append("only the last policy band can have up_to: null; the ones after it would never be used")
+            elif up is not None:
+                if last is not None and up <= last:
+                    problems.append("policy bands must be in increasing order of up_to")
+                last = up
         if bands[-1].get("up_to") is not None:
             problems.append("the last policy band must have up_to: null (covers any amount)")
+        if len(bands) > 1 and "amount" not in step.params:
+            problems.append("a policy with several bands needs an amount; without one the first band would always be used")
+        escalate = step.params.get("escalate_to")
+        people = [a for b in bands if isinstance(b.get("approvers"), list) for a in b["approvers"]] + (escalate if isinstance(escalate, list) else [])
+        problems += [f"approver '{a}' sounds like a machine, and a yes is given by a person" for a in people if not_a_person(a)]
         if not isinstance(step.params.get("lock", False), bool):
             problems.append("lock must be true or false")  # not worked out from the request, which could switch it off
         checks = step.params.get("checks", [])
@@ -159,6 +175,8 @@ class ApprovalGateStep(StepType):
         return problems
 
     def run(self, ctx, p):
+        if "amount" in p and p["amount"] in (None, ""):  # counted as 0 it would go to whoever decides the smallest amounts
+            raise DataError("the amount is missing")
         amount = float(p.get("amount") or 0)
         if not math.isfinite(amount):  # it compares as false with every limit
             raise DataError("the amount is not a number")
@@ -168,6 +186,8 @@ class ApprovalGateStep(StepType):
             info = contact(ctx.config, pid)
             if info is None:
                 raise DataError(f"approver '{pid}' is not in config.people")
+            if not_a_person(pid):
+                raise DataError(f"approver '{pid}' sounds like a machine, and a yes is given by a person")
             return {"id": pid, **info}
 
         approvers = [person(a) for a in band["approvers"]]

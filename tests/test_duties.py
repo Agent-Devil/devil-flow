@@ -226,7 +226,7 @@ def test_one_broken_case_does_not_stop_the_clock_for_the_others(engine, team, mo
     assert heard(team["imran"]) == ["late"]
 
     gate = {"type": "approval.gate", "params": {"message": "Yes?", "timeout_hours": 1, "policy": {"bands": [{"up_to": None, "approvers": ["boss"]}]}}}
-    engine.publish({"flow": "ask", "config": {"people": {"boss": {}}}, "steps": {"g": gate}})
+    engine.publish({"flow": "ask", "config": {"people": {"boss": {}}, "contacts": {"ops": "ops"}}, "steps": {"g": gate}})
     bad, good = (team[w].start_case("ask", {"who": w})[0] for w in ("imran", "meena"))
     engine.run_until_idle()
 
@@ -239,6 +239,18 @@ def test_one_broken_case_does_not_stop_the_clock_for_the_others(engine, team, mo
     wait(engine, 2 * HOUR)
     assert engine.case(good)["status"] == "needs_human" and engine.case(bad)["status"] == "waiting"
     assert "half" not in [e["kind"] for e in engine.journal(bad)]
+    engine.tick()
+    failed = lambda: [e["data"]["told"] for e in engine.journal(bad) if e["kind"] == "clock_failed"]  # noqa: E731
+    ops = lambda: [m for m in to(engine, "ops") if bad in m]  # noqa: E731
+    assert failed() == [False] and ops() == []
+    wait(engine, HOUR), engine.tick()  # still wrong an hour later: ops hears it, once
+    assert failed() == [False, True] and len(ops()) == 1 and "RuntimeError" in ops()[0]
+    wait(engine, 23 * HOUR), engine.tick()
+    assert len(failed()) == 2
+    wait(engine, HOUR)
+    assert failed() == [False, True, True] and len(ops()) == 2 and engine.verify_chain(bad)[0]
+    wait(engine, 72 * HOUR)
+    assert failed() == [False, True, True, False]  # after a long pause it counts as a new trouble
     monkeypatch.undo()
     engine.tick()
     assert engine.case(bad)["status"] == "needs_human"

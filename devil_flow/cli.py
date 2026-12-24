@@ -16,6 +16,7 @@ from .channels import Dispatcher
 from .discovery import booking, handover
 from .engine import Engine
 from .errors import ApprovalError, FlowInvalid
+from .flow import advice, parse_flow
 from .security import new_master_key
 from .store import open_store
 
@@ -60,12 +61,15 @@ def cmd_validate(args):
 
 
 def cmd_publish(args):
+    eng, doc = _engine(args), _load(args.flow)
     try:
-        fid, ver = insights.release(_engine(args), _load(args.flow), by=args.by)
+        fid, ver = insights.release(eng, doc, by=args.by)
     except FlowInvalid as e:
         print(e)
         sys.exit(1)
     print(f"published {fid} version {ver}")
+    for a in advice(parse_flow(doc), eng.registry):
+        print(f"worth a look: {a}")
 
 
 def _triggers_from(args):
@@ -252,6 +256,8 @@ def cmd_door(args):
         with open(args.file, encoding="utf-8") as fh:
             key = doors.add(args.tenant, args.door, json.load(fh))
         print(f"door {args.door} is open for {args.tenant}")
+        for a in doors.advice(args.tenant, args.door):
+            print(f"worth a look: {a}")
     elif args.action == "new-key":
         key = doors.new_key(args.tenant, args.door)
     else:

@@ -35,6 +35,8 @@ from .away import Away
 from .day_sheet import DaySheet
 from .days import Days
 from .duties import Duties
+from .contacts import not_a_person
+from .flow import advice, parse_flow
 from .errors import AccessDenied
 from .leaving import Leaving
 from .lessons import Lessons
@@ -86,6 +88,8 @@ class Users:
             raise ValueError(f"role must be one of {', '.join(ROLES)}")
         if not isinstance(user_id, str) or not _USER_RE.fullmatch(user_id):
             raise ValueError("user id: lower-case letters, digits, dots, - and _, starting with a letter")
+        if not_a_person(user_id):
+            raise ValueError(f"'{user_id}' sounds like a machine; use the person's own name")
         token = "dfu_" + random_secrets.token_urlsafe(32)
         now = self.engine.clock.now()
         with self.store.tx():
@@ -441,6 +445,10 @@ class Session:
             return release(self.engine_for("build"), doc, by=self.user.user_id)
         except ReleaseBlocked as e:
             raise ReleaseBlocked(self.readable_report(e.report)) from None
+
+    def advice(self, doc: dict) -> list[str]:
+        """What is allowed in this flow, but probably not meant."""
+        return advice(parse_flow(doc), self.engine_for("build").registry)
 
     def readable_report(self, report: dict) -> dict:
         """A check of a new version replays every past correction, also those of private cases. About a case this

@@ -5,6 +5,15 @@ Settings are written by hand, and a slip in them must not undo a decision or sto
 """
 from __future__ import annotations
 
+import re
+
+# A yes is given by a person. Nobody can have one of these names, so the record never says "approved by system".
+NOT_PEOPLE = {"ai", "assistant", "auto", "automatic", "automation", "bot", "chatbot", "claude", "devilai", "devilflow", "dryrun", "engine", "robot", "system", "workflow"}
+
+
+def not_a_person(user_id) -> bool:
+    return isinstance(user_id, str) and re.sub(r"[^a-z0-9]", "", user_id.lower()) in NOT_PEOPLE
+
 
 def _part(config, name: str) -> dict:
     part = config.get(name) if isinstance(config, dict) else None

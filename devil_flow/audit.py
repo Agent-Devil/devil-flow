@@ -36,6 +36,7 @@ SUMMARY = {
                           + (f". Failed checks: {'; '.join(d['failed'])}" if d.get("failed") else ""),
     "approval_given": lambda d: f"{d.get('decision', '').title()}" + (f" for {d['for']}" if d.get("for") else "") + (f" {d['via']}" if str(d.get("via") or "").startswith("on ") else "") + (f' with the lock of "{d["lock"]}"' if d.get("lock") else "") + (f": {d.get('note')}" if d.get("note") else ""),
     "approval_timed_out": lambda d: f"Approval round {d.get('round')} expired",
+    "clock_failed": lambda d: (d.get("error") or "Something keeps failing") + (". Our team was told" if d.get("told") else ""),
     "new_date": lambda d: f"Will be done by {d.get('day')}" + (f": {d.get('note')}" if d.get("note") else ""),
     "cannot_do": lambda d: f"Can't do it: {d.get('note')}",
     "question_asked": lambda d: f"Asked {d.get('to')} a question",
