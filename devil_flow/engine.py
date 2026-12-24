@@ -812,6 +812,11 @@ class Engine:
         row = self.store.one("SELECT role FROM users WHERE tenant = ? AND user_id = ?", (self.tenant, user_id))
         return row is not None and row["role"] != "engineer" and "finish_task" in ROLES[row["role"]]
 
+    def not_by(self, tenant: str, askers: list[str]) -> list[str]:
+        """Who may not answer: whoever asks, and who let them in, as long as the owner hasn't said they know them (signin.py)."""
+        rows = {r["user_id"]: r["by_user"] for r in self.store.all("SELECT user_id, by_user FROM vouched WHERE tenant = ?", (tenant,))} if askers else {}
+        return list(dict.fromkeys([*askers, *(rows[a] for a in askers if a in rows)]))
+
     def lost_the_right(self, tenant: str, user_id: str) -> bool:
         """Has this person left, or a role that may not approve? Approvers who only answer messages need no login, so an
         unknown name is fine."""
@@ -848,7 +853,7 @@ class Engine:
         """Ask people for a yes. `quorum` is how many of them are still needed, `agreed` who said yes before, and
         `seats` for whom they said it: a stand-in's yes and that of the person they stood in for are one."""
         from .away import Away
-        own = not_by or []
+        own = self.not_by(ctx.tenant, not_by or [])
         eligible = [a for a in approvers if a["id"] not in own]
         if len(eligible) < len(approvers):
             ctx.note("maker removed from approvers (maker-checker)", maker=maker,
@@ -891,6 +896,8 @@ class Engine:
                        "VALUES ((SELECT tenant FROM cases WHERE case_id = ?), ?, ?, ?, ?, ?, 'pending', ?, ?)",
                        (case_id, aid, case_id, step_id, a["id"], round_, dumps({**request, "approver": a}), deadline))
         self._ask_approver(case_id, aid, a, {**request, "message": prefix + request["message"]})
+        if self.lost_the_right(self.case(case_id)["tenant"], a["id"]):  # the flow names them, but their yes won't count
+            self._alert(case_id, step_id, "waiting", {"error": f"{a['id']} was asked, but can't approve here any more"})
         if request["timeout_s"] >= SHORTEST:
             self._duties().given(case_id, step_id, a["id"], None, chase_at=max(deadline - request["timeout_s"] / 2, self.clock.now()))
 

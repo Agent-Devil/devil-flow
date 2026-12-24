@@ -136,8 +136,11 @@ def test_changes_to_private_flows_and_new_people_until_the_next_day(engine, team
     for who, name in (("ravi", "Sunil"), ("boss", "Lata")):
         new = door.ask(wall, name)
         team[who].let_in(team[who].joining()[0]["id"], new["number"])
-    assert [(x["who"]["id"], x["by"]["id"]) for x in lines(team["boss"], "joined")] == [("sunil", "ravi")]
+    (line,) = lines(team["boss"], "joined")
+    assert (line["who"]["id"].split("-")[0], line["by"]["id"]) == ("sunil", "ravi")
     assert lines(team["ravi"]) == []
+    team["boss"].know(line["who"]["id"])
+    assert lines(team["boss"], "joined") == []
 
 
 def test_never_more_than_seven(engine, team):  # noqa: F811
