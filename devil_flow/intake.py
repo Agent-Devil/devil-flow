@@ -21,6 +21,10 @@ The key of a web door must stay on the website's server. Do not put it in the pa
 read it. If it does leak, all it can do is send in more of the same kind of entry, up to the door's limits, and
 `door new-key` replaces it.
 
+A field's kind says what is let in. A `date` is a real day written as 2026-12-24, and with ``"not_before": "first_day"`` it
+cannot come before that other field. A `money` field takes 1500, 1,500.50 or ₹1,50,000 and refuses anything it cannot
+read for certain, because a guess would ask for the wrong amount. A `choice` takes one of its ``"options"``.
+
 A sender that may retry should send its own `submission_id` (or an Idempotency-Key header): the same id through the
 same door starts one case, however often it arrives. Without one, every request is a new entry.
 """
@@ -30,6 +34,7 @@ import hashlib
 import re
 import secrets as random_secrets
 import uuid
+from datetime import date
 
 from .errors import AccessDenied
 from .expr import render
@@ -39,12 +44,15 @@ from .store import check_tenant, dumps, loads
 MAX_BYTES = 20_000   # one website entry
 PER_MINUTE = 30      # entries a web door takes, unless the door says otherwise
 PER_DAY = 500
-KINDS = {"text": 300, "long": 5000, "email": 254, "phone": 40, "url": 2000, "number": 30}  # field kind -> longest answer
+KINDS = {"text": 300, "long": 5000, "email": 254, "phone": 40, "url": 2000, "number": 30,  # field kind -> longest answer
+         "date": 10, "money": 30, "choice": 80}
+MAX_OPTIONS = 20
 
 _DOOR_RE = re.compile(r"[a-z][a-z0-9_-]{0,40}")
 _FIELD_RE = re.compile(r"[a-z][a-z0-9_]{0,40}")
 _PREFIX_RE = re.compile(r"[A-Za-z][A-Za-z0-9]{0,11}")
 _SUBMISSION_RE = re.compile(r"[A-Za-z0-9_.:-]{8,100}")
+_MONEY_RE = re.compile(r"(?:₹|rs\.?|inr)?\s*(\d+|\d{1,3}(?:,\d{2,3})*,\d{3})(\.\d{1,2})?(?:\s*/-)?", re.IGNORECASE)
 _CONTROL_RE = re.compile(r"[\x00-\x08\x0b-\x1f\x7f]")
 _SETTINGS = {"kind", "flow", "title", "id_field", "id_prefix", "person_field", "fields", "config", "per_minute", "per_day", "own_id"}
 
@@ -83,8 +91,8 @@ def check_door(doc: dict) -> dict:
     if not isinstance(doc.get("fields"), list) or not doc["fields"]:
         raise ValueError("fields must be a list with at least one field")
     for f in doc["fields"]:
-        if not isinstance(f, dict) or set(f) - {"name", "label", "kind", "required", "max"}:
-            raise ValueError("a field may have name, label, kind, required and max")
+        if not isinstance(f, dict) or set(f) - {"name", "label", "kind", "required", "max", "options", "not_before"}:
+            raise ValueError("a field may have name, label, kind, required, max, options and not_before")
         name, kind = f.get("name"), f.get("kind", "text")
         if not isinstance(name, str) or not _FIELD_RE.fullmatch(name):
             raise ValueError(f"bad field name {name!r}")
@@ -95,9 +103,22 @@ def check_door(doc: dict) -> dict:
         longest = f.get("max", KINDS[kind])
         if type(longest) is not int or not 1 <= longest <= KINDS["long"]:
             raise ValueError(f"field '{name}': max must be 1 to {KINDS['long']}")
+        extra = {}
+        if (kind == "choice") != ("options" in f):
+            raise ValueError(f"field '{name}': a choice, and only a choice, has options")
+        if kind == "choice":
+            options = f["options"]
+            if (not isinstance(options, list) or not 2 <= len(options) <= MAX_OPTIONS or len(set(map(str, options))) != len(options)
+                    or not all(isinstance(o, str) and o == o.strip() and 0 < len(o) <= longest for o in options)):
+                raise ValueError(f"field '{name}': options must be 2 to {MAX_OPTIONS} different texts of at most {longest} characters")
+            extra["options"] = options
+        if "not_before" in f:
+            if kind != "date" or not any(x["name"] == f["not_before"] and x["kind"] == "date" for x in fields):
+                raise ValueError(f"field '{name}': not_before must name a date field above this one, and only a date can have it")
+            extra["not_before"] = f["not_before"]
         names.add(name)
         fields.append({"name": name, "label": f.get("label") or name.replace("_", " ").capitalize(), "kind": kind,
-                       "required": bool(f.get("required")), "max": longest})
+                       "required": bool(f.get("required")), "max": longest, **extra})
     if own_id and not any(f["name"] == doc["id_field"] and f["required"] for f in fields):
         raise ValueError(f"with own_id, '{doc['id_field']}' must be a required field")
     for k, default in (("per_minute", PER_MINUTE), ("per_day", PER_DAY)):
@@ -106,6 +127,22 @@ def check_door(doc: dict) -> dict:
     return {"kind": doc["kind"], "flow": doc["flow"], "title": doc["title"], "id_field": doc["id_field"], "id_prefix": prefix, "own_id": own_id,
             "person_field": person_field, "fields": fields, "config": doc.get("config", {}),
             "per_minute": doc.get("per_minute", PER_MINUTE), "per_day": doc.get("per_day", PER_DAY)}
+
+
+def read_money(text: str) -> int | float | None:
+    """The amount someone typed, or None when it is not certain what they meant."""
+    m = _MONEY_RE.fullmatch(text)
+    if not m:
+        return None
+    whole = int(m[1].replace(",", ""))
+    return float(f"{whole}{m[2]}") if m[2] else whole
+
+
+def _is_day(text: str) -> bool:
+    try:
+        return date.fromisoformat(text).isoformat() == text
+    except ValueError:
+        return False
 
 
 def clean(fields: list[dict], values: dict) -> dict:
@@ -135,6 +172,16 @@ def clean(fields: list[dict], values: dict) -> dict:
             wrong.append(f"{f['label']} must be a number")
         elif v and f["kind"] == "number":
             v = float(v) if "." in v else int(v)
+        elif v and f["kind"] == "date" and not _is_day(v):
+            wrong.append(f"{f['label']} is not a date")
+        elif v and "not_before" in f and v < str(out.get(f["not_before"]) or ""):
+            wrong.append(f"{f['label']} cannot be before {next(x['label'] for x in fields if x['name'] == f['not_before'])}")
+        elif v and f["kind"] == "choice" and v not in f["options"]:
+            wrong.append(f"{f['label']} must be one of: {', '.join(f['options'])}")
+        elif v and f["kind"] == "money":
+            v = read_money(v)
+            if not v:
+                wrong.append(f"{f['label']} is not an amount we can read. Write it like 1500 or 1500.50")
         out[f["name"]] = v
     if wrong:
         raise ValueError(". ".join(wrong) + ".")

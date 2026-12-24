@@ -19,6 +19,7 @@ A message about a private request leaves the building without a word of what it 
 """
 from __future__ import annotations
 
+from .contacts import contact
 from .engine import new_id
 from .sight import ASKER, PRIVATE_TITLE, person
 from .store import loads
@@ -64,7 +65,7 @@ def tell(engine, case_id: str, what: str, by: str | None = None, event: int | No
             continue
         store.run("INSERT INTO news (tenant, news_id, user_id, case_id, what, by_user, event_n, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
                   (case["tenant"], new_id("news"), who, case_id, what, by, event, engine.clock.now()))
-        to = ((case["config"] or {}).get("people") or {}).get(who)
+        to = contact(case["config"], who)
         if to and who not in skip:
             said = _said(store, case_id, event)
             text = WORDS[what].format(by=by, day=said.get("day"), title=_task_title(what, said) or _title(engine, case))
