@@ -111,7 +111,7 @@ def test_that_is_checked_on_a_real_redirect_through_a_name(sites, monkeypatch):
     a.reply = (302, {"Location": b.url.replace("127.0.0.1", "localhost") + "/admin"}, b"")
     real, seen = outgoing._Trail.check, []
 
-    def check(self, sock):
+    def check(self, sock, proxy=False):
         seen.append(1)
         if len(seen) == 1:
             self.began_outside = True
