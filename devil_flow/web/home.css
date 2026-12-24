@@ -77,6 +77,7 @@ section>h2{font-size:1.35rem;font-weight:700;margin:2.5rem 0 .25rem}
 .mark.yes{background:var(--gold);color:#000;border-color:var(--gold);border-inline-end-color:var(--page)}
 .mark.wait{border-color:var(--mute);color:var(--mute);font-weight:600}
 .stubs b,.stubs span{display:block}.stubs b{font-weight:600;line-height:1.2}.stubs span{color:var(--mute)}
+.back .btn{margin-top:1rem;min-height:3.25rem;width:100%}
 .all{margin-top:2.5rem}
 
 /* forms */

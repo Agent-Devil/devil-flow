@@ -57,7 +57,7 @@ code that signs one phone in, once, within ten minutes. The owner makes the othe
 The screens for it are not built yet.
 
 **The start page:** open `/home` with the same key. It shows one thing at a time: what waits for you, forms to ask for
-something (leave, money), and what came of what you asked for ([devil_flow/home_screen.py](devil_flow/home_screen.py)).
+something (leave, money), which answers came back since you last looked, and what came of what you asked for ([devil_flow/home_screen.py](devil_flow/home_screen.py)).
 Chats, Analytics, News and Organisation are in its bottom bar but not built yet. Its typeface is Anek (Ek Type, SIL Open
 Font License, [devil_flow/web/anek-LICENSE.txt](devil_flow/web/anek-LICENSE.txt)).
 
