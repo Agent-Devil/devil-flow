@@ -812,6 +812,15 @@ class Engine:
         row = self.store.one("SELECT role FROM users WHERE tenant = ? AND user_id = ?", (self.tenant, user_id))
         return row is not None and row["role"] != "engineer" and "finish_task" in ROLES[row["role"]]
 
+    def lost_the_right(self, tenant: str, user_id: str) -> bool:
+        """Has this person left, or a role that may not approve? Approvers who only answer messages need no login, so an
+        unknown name is fine."""
+        from .access import ROLES
+        row = self.store.one("SELECT role FROM users WHERE tenant = ? AND user_id = ?", (tenant, user_id))
+        if row:
+            return "approve" not in ROLES[row["role"]]
+        return self.store.one("SELECT 1 AS x FROM former_users WHERE tenant = ? AND user_id = ?", (tenant, user_id)) is not None
+
     def _duties(self):
         from .duties import Duties
         return Duties(self)
@@ -834,8 +843,9 @@ class Engine:
     def _open_approval(self, ctx: Ctx, approvers: list[dict], quorum: int, timeout_s: float, message: str,
                        facts: dict, maker: str | None = None, not_by: list[str] | None = None, escalate_to: list[dict] | None = None,
                        channel: str = "console", round_: int = 1, own_limits: dict | None = None,
-                       agreed: list[str] | None = None, prefix: str = "") -> None:
-        """Ask people for a yes. `quorum` is how many of them are still needed, `agreed` who said yes before."""
+                       agreed: list[str] | None = None, prefix: str = "", seats: list[str] | None = None) -> None:
+        """Ask people for a yes. `quorum` is how many of them are still needed, `agreed` who said yes before, and
+        `seats` for whom they said it: a stand-in's yes and that of the person they stood in for are one."""
         from .away import Away
         own = not_by or []
         eligible = [a for a in approvers if a["id"] not in own]
@@ -850,12 +860,13 @@ class Engine:
             raise DataError(f"only {len(eligible)} eligible approver(s) for a quorum of {quorum}", maker=maker)
         deadline = self.clock.now() + timeout_s
         request = {"quorum": quorum, "timeout_s": timeout_s, "message": message, "facts": facts, "maker": maker, "not_by": own,
-                   "escalate_to": escalate_to or [], "channel": channel, "own_limits": own_limits or {}, "agreed": agreed or []}
+                   "escalate_to": escalate_to or [], "channel": channel, "own_limits": own_limits or {},
+                   "agreed": agreed or [], "seats": seats or []}
         with self.store.tx():
             private = self.store.one("SELECT 1 AS x FROM private_cases WHERE case_id = ?", (ctx.case_id,)) is not None
             if not private:
                 self._involve(ctx.case_id, maker, "asked")  # can be a typed name, so it opens nothing private
-            away, asked = Away(self), {a["id"] for a in eligible} | set(agreed or [])
+            away, asked = Away(self), {a["id"] for a in eligible} | set(agreed or []) | set(seats or [])
             for a in eligible:
                 other = None if private else away.stands_in(a["id"], facts.get("amount") or 0, request["own_limits"], own, asked)
                 if other:
@@ -930,6 +941,8 @@ class Engine:
             req = loads(row["request"])
             if approver in (req.get("not_by") or [req.get("maker")]):
                 raise ApprovalError("the person who made this request cannot approve it")
+            if self.lost_the_right(row["tenant"], approver):  # they may still have the buttons in an old message
+                raise ApprovalError("this person can't approve here any more")
             if row["status"] != "pending":
                 raise ApprovalError(f"this approval is already {row['status']}")
             if self.clock.now() > row["deadline"]:
@@ -1025,7 +1038,8 @@ class Engine:
         agreed = self._agreed(case_id, step_id, silent[0], req)
         owed = [loads(r["request"]) for r in silent]  # who a stand-in answered for is asked again, and may still be away
         owed = [Away(self).contact(case_id, r["for"]) if r.get("for") else r["approver"] for r in owed]
-        missing, asked = req["quorum"] - len(agreed), {r["approver"] for r in silent} | {a["id"] for a in owed} | set(agreed)
+        seats = self._seats(case_id, step_id, silent[0], req)
+        missing, asked = req["quorum"] - len(agreed), {r["approver"] for r in silent} | {a["id"] for a in owed} | set(agreed) | set(seats)
         amount = (req.get("facts") or {}).get("amount") or 0
         new = [a for a in req["escalate_to"] if a["id"] not in asked and a["id"] not in (req.get("not_by") or [])
                and may_decide(a["id"], amount, req.get("own_limits") or {})]
@@ -1035,12 +1049,18 @@ class Engine:
         with self.store.tx():
             self._open_approval(ctx, people, missing, req["timeout_s"], req["message"], req["facts"], maker=req.get("maker"),
                                 not_by=req.get("not_by"), channel=req.get("channel", "console"), round_=2, own_limits=req.get("own_limits"),
-                                agreed=agreed, prefix="[Escalated] " if enough else "[Reminder] ")
+                                agreed=agreed, seats=seats, prefix="[Escalated] " if enough else "[Reminder] ")
             if enough:
                 self._tell(case_id, "passed_on")
             else:
                 self._alert(case_id, step_id, "waiting", {"error": f"no answer yet from {', '.join(r['approver'] for r in silent)}"})
         return {"case_id": case_id, "step": step_id, "action": "escalated" if enough else "reminded"}
+
+    def _seats(self, case_id: str, step_id: str, row: dict, req: dict) -> list[str]:
+        """The people someone else has said yes for."""
+        rows = self.store.all("SELECT request FROM approvals WHERE case_id = ? AND step_id = ? AND round = ? AND deadline = ? AND status = 'approved'",
+                              (case_id, step_id, row["round"], row["deadline"]))
+        return sorted({*(req.get("seats") or []), *(loads(r["request"]).get("for") for r in rows)} - {None})
 
     def _agreed(self, case_id: str, step_id: str, row: dict, req: dict) -> list[str]:
         """Who has said yes, each person once. People asked together share a deadline, so a yes from before the step
