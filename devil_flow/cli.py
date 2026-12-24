@@ -10,6 +10,7 @@ import glob
 import json
 import os
 import sys
+import time
 
 from . import audit, insights, schedule
 from .channels import Dispatcher
@@ -112,7 +113,6 @@ def cmd_work(args):
     eng = _engine(args)
     disp = Dispatcher(eng)
     if args.forever:  # pragma: no cover
-        import time
         _start_handover(args.db)
         while True:
             n = eng.run_until_idle(500)
@@ -290,7 +290,6 @@ def cmd_rotate(args):
 def _start_handover(db: str):  # pragma: no cover
     """In its own thread: one call to Claude can take minutes, and other work must not wait for it."""
     import threading
-    import time
     claude = handover.claude()
     if not claude:
         return
@@ -306,21 +305,34 @@ def _start_handover(db: str):  # pragma: no cover
     threading.Thread(target=loop, daemon=True, name="handover").start()
 
 
-def _worker_loop(db: str, poll: float):  # pragma: no cover
-    import time
-    eng = Engine(open_store(db), worker_id="web-worker")
-    disp = Dispatcher(eng)
-    while True:
-        try:
-            n = eng.run_until_idle(500)
-            eng.tick()
-            booking.tick(eng)
-            disp.deliver()
-        except Exception as e:  # keep the web service up; the step's own error handling has already run
-            print(f"worker loop error: {e!r}", flush=True)
+class Worker:
+    """The worker that runs inside the web service. /health asks it whether it still goes round: a step that never
+    returns would otherwise stop all work while the page looks fine. The host then starts the service again."""
+
+    def __init__(self, db: str, poll: float):
+        self.db, self.poll = db, poll
+        self.engine = None
+        self.began = time.monotonic()
+
+    def alive(self) -> bool:
+        limit = 600 + (self.engine.longest_s + self.engine.lease_s if self.engine else 0)
+        return time.monotonic() - (self.engine.seen_at if self.engine else self.began) < limit
+
+    def loop(self):  # pragma: no cover
+        while True:
             n = 0
-        if not n:
-            time.sleep(poll)
+            try:
+                if self.engine is None:  # the database may not be up yet
+                    self.engine = Engine(open_store(self.db), worker_id="web-worker")
+                    disp = Dispatcher(self.engine)
+                n = self.engine.run_until_idle(500)
+                self.engine.tick()
+                booking.tick(self.engine)
+                disp.deliver()
+            except Exception as e:  # keep the web service up; the step's own error handling has already run
+                print(f"worker loop error: {e!r}", flush=True)
+            if not n:
+                time.sleep(self.poll)
 
 
 def cmd_serve(args):  # pragma: no cover
@@ -329,9 +341,11 @@ def cmd_serve(args):  # pragma: no cover
     if eng.store.kind == "sqlite" and eng.store.one("SELECT COUNT(DISTINCT tenant) AS n FROM cases")["n"] > 1:
         print("note: several clients share this SQLite file. SQLite cannot enforce their separation; "
               "use Postgres for real client data (see SECURITY.md)", flush=True)
+    worker = None
     if args.with_worker:
         import threading
-        threading.Thread(target=_worker_loop, args=(args.db, args.poll), daemon=True, name="worker").start()
+        worker = Worker(args.db, args.poll)
+        threading.Thread(target=worker.loop, daemon=True, name="worker").start()
         _start_handover(args.db)
         from .stories import Wire
         wire = Wire.from_env(eng)
@@ -340,7 +354,7 @@ def cmd_serve(args):  # pragma: no cover
         print("worker running in the same process", flush=True)
     from .demo_login import DemoLogin
     token = os.environ.get("DEVIL_FLOW_API_TOKEN")
-    Api(eng, token, insecure=args.insecure_dev, demo=DemoLogin.from_env(token)).serve(args.host, args.port)
+    Api(eng, token, insecure=args.insecure_dev, demo=DemoLogin.from_env(token), worker=worker).serve(args.host, args.port)
 
 
 def cmd_practice(args):  # pragma: no cover
