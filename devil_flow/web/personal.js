@@ -4,7 +4,7 @@
 const OWN_VIEWS = [['talk', 'Chats'], ['status', 'Status'], ['mine', 'Personal'], ['share', 'Share'], ['friends', 'People']];
 let own = null, ownKey = '';
 const ownPhone = () => !key || localStorage.getItem('key') === key; // not a shared phone, and not a typed access key
-const mayCross = () => Boolean(ownKey || (now && now.personal && now.personal.open && (ownPhone() || now.personal.made_up)));
+const mayCross = () => !placeKey && Boolean(ownKey || (now && now.personal && now.personal.open && (ownPhone() || now.personal.made_up)));
 const OUT = 'This phone is signed out of your Personal side.';
 async function me(method, path, body) {
   const asked = ownKey;
