@@ -67,7 +67,7 @@ def test_when_all_of_it_is_full_requests_still_go_on(engine, owners, monkeypatch
     server = s.servers.add_server("Shop")
     room = s.servers.add_room(server["id"], "All", [{"id": server["everyone"], "may_write": True}])["id"]
     me = Personal(engine)
-    me = me.login(me.start("Asha", True)["key"])
+    me = me.login(me.start("Asha", True, "kaveri")["key"])
     engine.storage.limit = MB
     size(engine, monkeypatch, total=int(FULL * MB))
     for write in (lambda: s.rooms.send(room, "hi", "abcdefgh"), lambda: me.add_item("milk"), lambda: me.post("hi", "all", False, "abcdefgh")):

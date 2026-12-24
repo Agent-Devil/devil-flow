@@ -175,6 +175,11 @@ CREATE TABLE IF NOT EXISTS personal_friends (
     PRIMARY KEY (person_id, friend_id)
 );
 CREATE INDEX IF NOT EXISTS personal_friends_other ON personal_friends (friend_id);
+CREATE TABLE IF NOT EXISTS personal_starts (
+    company_day TEXT PRIMARY KEY,
+    day         INTEGER NOT NULL,
+    n           INTEGER NOT NULL
+);
 CREATE TABLE IF NOT EXISTS personal_looks (
     person_id TEXT PRIMARY KEY,
     look      TEXT NOT NULL

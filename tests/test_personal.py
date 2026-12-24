@@ -23,7 +23,7 @@ def place(engine):
 
 @pytest.fixture
 def people(place):
-    return {n: place.login(place.start(n.title(), True)["key"]) for n in ("asha", "ravi", "meena")}
+    return {n: place.login(place.start(n.title(), True, A)["key"]) for n in ("asha", "ravi", "meena")}
 
 
 def befriend(a, b):
@@ -134,7 +134,7 @@ def test_the_list_and_posts_are_only_changed_by_whose_they_are(people):
 
 
 def test_getting_back_in(place, clock):
-    made = place.start("Asha", True)
+    made = place.start("Asha", True, A)
     old = place.login(made["key"])
     code = old.code("enter")["code"]
     second = place.enter(code)
@@ -149,7 +149,7 @@ def test_getting_back_in(place, clock):
         with pytest.raises(AccessDenied):
             place.enter(used)
     assert place.login(place.enter(back["recovery"])["key"]).pid == old.pid
-    me = place.login(place.start("Ravi", True)["key"])
+    me = place.login(place.start("Ravi", True, A)["key"])
     late = me.code("enter")["code"]
     clock.advance(CODE_LASTS)
     with pytest.raises(AccessDenied):
@@ -188,7 +188,7 @@ def test_a_request_on_its_way_changes_nothing_after_leaving(engine, people):
 
 def test_a_stolen_phone_changes_nothing_after_recovery(engine, place, people):
     _, ravi, meena = people.values()
-    made = place.start("Asha", True)
+    made = place.start("Asha", True, A)
     thief = place.login(made["key"])
     befriend(thief, ravi)
     late = everything_that_changes(thief, ravi.pid, meena.code("friend")["code"], thief.add_item("pack")["id"], post(thief, "hi"))
@@ -202,7 +202,7 @@ def test_a_stolen_phone_changes_nothing_after_recovery(engine, place, people):
 
 def test_leaving_at_the_same_moment_as_everything_else(engine, place):
     for n in range(12):
-        asha, ravi = (place.login(place.start(name, True)["key"]) for name in ("Asha", "Ravi"))
+        asha, ravi = (place.login(place.start(name, True, A)["key"]) for name in ("Asha", "Ravi"))
         asha.ask(ravi.code("friend")["code"])
         code, gate, wrong = ravi.code("friend")["code"], threading.Barrier(6), []
 
@@ -241,13 +241,20 @@ def test_sending_again_is_not_counted_as_too_fast(people):
 def test_only_adults_with_a_name_and_not_too_many(place, clock):
     for name, adult in (("Asha", False), ("Asha", "yes"), ("Asha", None), ("", True), (None, True), ("A\u202eb", True)):
         with pytest.raises(ValueError):
-            place.start(name, adult)
+            place.start(name, adult, A)
     for _ in range(NEW_A_DAY):
-        place.start("Someone", True)
+        place.start("Someone", True, A)
     with pytest.raises(ValueError, match="tomorrow"):
-        place.start("Someone", True)
-    clock.advance(DAY + 1)
-    place.start("Someone", True)
+        place.start("Someone", True, A)
+    place.start("Someone", True, "ganga")  # another company has places of its own
+    for _ in range(3):
+        place.start("Someone", True, A, people=40)  # and a big one has more
+    kept = json.dumps(place.store.all("SELECT * FROM personal_starts"))
+    assert A not in kept and "ganga" not in kept and len(json.loads(kept)) == 2
+    clock.advance(DAY)
+    place.start("Someone", True, A)
+    place.engine.tick()
+    assert [r["n"] for r in place.store.all("SELECT n FROM personal_starts")] == [1]
 
 
 def test_each_makes_their_own_side_look_as_they_like(engine, place, people):
@@ -267,7 +274,7 @@ def test_each_makes_their_own_side_look_as_they_like(engine, place, people):
 
 
 def test_nothing_that_works_for_a_company_reaches_it(engine, people):
-    assert set(_TABLES) == set(PERSONAL_TABLES) and "tenant" not in PERSONAL_SCHEMA and not set(PERSONAL_TABLES) & set(CLIENT_TABLES)
+    assert {*_TABLES, "personal_starts"} == set(PERSONAL_TABLES) and "tenant" not in PERSONAL_SCHEMA and not set(PERSONAL_TABLES) & set(CLIENT_TABLES)
     post(people["asha"], "a secret of mine")
     assert "a secret of mine" not in raw(engine.store) and "Asha" not in raw(engine.store)  # stored encrypted
     company = engine.for_tenant(A).store
@@ -361,7 +368,7 @@ def test_the_made_up_company_has_a_personal_side_and_real_ones_do_not(engine, we
 def test_leaving_the_job_does_not_touch_it(engine, place):
     users = Users(engine)
     users.add(A, "asha", "member")
-    me = place.login(place.start("Asha", True)["key"])
+    me = place.login(place.start("Asha", True, A)["key"])
     me.add_item("mine")
     owner = Session(engine, User(A, "boss", "owner"))
     users.add(A, "boss", "owner")
