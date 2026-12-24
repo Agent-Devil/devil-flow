@@ -51,6 +51,19 @@ def ask(key: str, text: str) -> tuple[str, str]:
     raise SystemExit(f"Gemini did not answer ({why})")
 
 
+def look(key: str) -> str:
+    """Does the key work, and which of our models does it reach? This sends Google the key and no text at all."""
+    if not key:
+        return "Check: this job sees no secret named GEMINI_API_KEY."
+    req = urllib.request.Request("https://generativelanguage.googleapis.com/v1beta/models?pageSize=1000", headers={"x-goog-api-key": key})
+    try:
+        with urllib.request.urlopen(req, timeout=60) as r:
+            there = {m["name"].removeprefix("models/") for m in json.load(r).get("models", [])}
+    except urllib.error.HTTPError as e:
+        return f"Check: the job sees the key, but Google refused it (HTTP {e.code}). No text was sent."
+    return "Check: the job sees the key and Google accepts it. Models: " + ", ".join(f"{m} {'yes' if m in there else 'no'}" for m in MODELS) + ". No text was sent."
+
+
 def tidy(said: str) -> str:
     """Only we write the headings, so that no answer can look like an entry from somebody else."""
     said = re.sub(r"^\s*#+\s*", "#### ", said, flags=re.M)
@@ -81,7 +94,11 @@ def add(room: str, title: str, text: str) -> None:
             time.sleep(wait)
 
 
-def main(room: str) -> None:
+def main(room: str, ring: str = "") -> None:
+    key = os.environ.get("GEMINI_API_KEY", "").strip()
+    if ring.endswith("check"):
+        add(room, "Bell for Gemini (no answer)", look(key))
+        return
     with open(os.path.join(room, "ROOM.md"), encoding="utf-8") as fh:
         text = fh.read()
     last = (ENTRY.findall(text) or [""])[-1]
@@ -92,7 +109,6 @@ def main(room: str) -> None:
     if len(re.findall(rf"^## {today} .*\| From: Gemini \(", text, re.M)) >= A_DAY:
         add(room, "Bell for Gemini (no answer)", f"Gemini has answered {A_DAY} times today, which is our own limit. It was not asked.")
         return
-    key = os.environ.get("GEMINI_API_KEY", "").strip()
     if not key:
         add(room, "Bell for Gemini (no answer)", "The bell works and can write here. It has no key yet, so Gemini was not asked.")
         return
@@ -103,4 +119,5 @@ def main(room: str) -> None:
 
 
 if __name__ == "__main__":
-    main(sys.argv[1])
+    with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "RINGS.md"), encoding="utf-8") as fh:
+        main(sys.argv[1], fh.read().strip().splitlines()[-1])
