@@ -171,7 +171,8 @@ class Duties:
             if not current or current["next"] != r["next"] or current["chase_at"] > now:
                 return  # another worker was first, or the person has just answered
             task = self.store.one("SELECT status FROM tasks WHERE case_id = ? AND step_id = ?", (case_id, step_id))
-            ask = self.store.one("SELECT approval_id FROM approvals WHERE case_id = ? AND step_id = ? AND approver = ? AND status = 'pending'", at)
+            ask = self.store.one("SELECT approval_id FROM approvals WHERE case_id = ? AND step_id = ? AND approver = ? "
+                                 "AND status = 'pending' AND deadline > ?", (*at, now))
             open_task = task["status"] == "waiting" and self.engine.assignee(case_id, step_id) == holder
             if not ask and not open_task:
                 self.store.run("DELETE FROM duties WHERE case_id = ? AND step_id = ? AND holder = ?", at)

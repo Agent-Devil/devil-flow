@@ -15,6 +15,7 @@ asked: it goes one step and no further.
 from __future__ import annotations
 
 from .duties import end_of_day
+from .limits import may_decide
 from .store import loads
 
 LONGEST = 60 * 86400
@@ -87,7 +88,7 @@ class Away:
         if req.get("for") or self.store.one("SELECT 1 AS x FROM private_cases WHERE case_id = ?", (r["case_id"],)):
             return None
         asked = {x["approver"] for x in self.store.all("SELECT approver FROM approvals WHERE case_id = ? AND step_id = ? AND round = ?",
-                                                       (r["case_id"], r["step_id"], r["round"]))}
+                                                       (r["case_id"], r["step_id"], r["round"]))} | set(req.get("agreed") or [])
         return self.stands_in(r["approver"], (req.get("facts") or {}).get("amount") or 0, req.get("own_limits") or {},
                               req.get("not_by") or [], asked, given)
 
@@ -125,18 +126,3 @@ class Away:
             one = Away(self.engine.for_tenant(a["tenant"]))
             moved += sum(one.pass_on(r) for r in one.pending(a["user_id"]))
         return moved
-
-
-def may_decide(who: str, amount: float, limits: dict) -> bool:
-    """Is this amount within the person's own limit? Without an amount there is no limit to keep."""
-    most = limits.get(who, 0)
-    return most is None or amount <= most
-
-
-def own_limits(bands: list[dict]) -> dict[str, float | None]:
-    """The most each approver may decide by the rules of a flow. None means any amount."""
-    out: dict[str, float | None] = {}
-    for b in bands:  # in increasing order, the last one without a limit
-        for who in b["approvers"]:
-            out[who] = b.get("up_to")
-    return out
