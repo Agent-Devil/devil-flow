@@ -83,7 +83,8 @@ lead anywhere else are refused. The Docker image sets it to `/data/files`.
 
 ## 6. Web calls that flows make
 
-`http.get` and `http.post` go through [outgoing.py](devil_flow/outgoing.py).
+`http.get` and `http.post` go through [outgoing.py](devil_flow/outgoing.py), and so does `post.check`, which opens a link that a
+writer typed in and therefore calls public addresses only.
 
 - Only http and https. Until 24 December 2026 an address like `file:///...` could read the server's own files.
 - A login key is not sent along when a site redirects us to another one, and a write is never redirected.

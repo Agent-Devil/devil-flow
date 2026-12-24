@@ -47,8 +47,8 @@ def _origin(url: str) -> tuple:
 class _Trail:
     """The connections of one call: the first, and one more for each redirect."""
 
-    def __init__(self):
-        self.began_outside = os.environ.get("DEVIL_FLOW_ONLY_PUBLIC") == "on"
+    def __init__(self, public: bool = False):
+        self.began_outside = public or os.environ.get("DEVIL_FLOW_ONLY_PUBLIC") == "on"
 
     def check(self, sock) -> None:
         try:
@@ -105,9 +105,9 @@ class _Redirect(urllib.request.HTTPRedirectHandler):
         return new
 
 
-def _opener() -> urllib.request.OpenerDirector:
+def _opener(public: bool = False) -> urllib.request.OpenerDirector:
     o = urllib.request.OpenerDirector()  # not build_opener(): it adds handlers for files and ftp
-    trail = _Trail()
+    trail = _Trail(public)
     for h in (urllib.request.ProxyHandler(), urllib.request.UnknownHandler(), _HttpHandler(trail), _HttpsHandler(trail), _Redirect(),
               urllib.request.HTTPDefaultErrorHandler(), urllib.request.HTTPErrorProcessor()):
         o.add_handler(h)
@@ -185,11 +185,12 @@ def usable(url: str) -> None:
         raise NotAllowed(f"{ip} is the inside of the server's own network")
 
 
-def fetch(method: str, url: str, headers: dict, data: bytes | None, timeout: float):
-    """(status, headers, body). Raises HTTPError for 3xx, 4xx and 5xx, NotAllowed, TooBig, or OSError when it can't connect."""
+def fetch(method: str, url: str, headers: dict, data: bytes | None, timeout: float, public: bool = False):
+    """(status, headers, body). `public`: the address must be on the internet, for a link that somebody typed in. Behind a
+    proxy that is left to the proxy, because the open connection leads only there. Raises HTTPError for 3xx, 4xx and 5xx, NotAllowed, TooBig, or OSError when it can't connect."""
     usable(url)
     req = urllib.request.Request(url, data=data, headers=headers, method=method)
-    with _opener().open(req, timeout=timeout) as resp:
+    with _opener(public and urlsplit(url).scheme not in urllib.request.getproxies()).open(req, timeout=timeout) as resp:
         body, end = bytearray(), time.monotonic() + max(timeout, LONGEST_ANSWER)
         while chunk := resp.read1(65536):
             body += chunk

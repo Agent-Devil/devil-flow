@@ -199,6 +199,12 @@ as the Instagram flow does). With `first: true` it asks before sending too, for 
 counts as not done. If it can't be known,
 a person checks and tells the engine (`confirm_effect` or `clear_effect`).
 
+**Posts are looked at first.** `post.check` counts the letters, hashtags and @ names of a post and opens the link to its
+picture, before anybody is asked to approve it. The writer hears in plain words what the site would refuse ("The picture is
+too tall ..."). The limits stand in the flow, so each site has its own. The Instagram flow uses Meta's: JPEG, 8 MB, 4:5 to
+1.91:1, 30 hashtags, 20 @ names. Instagram said in December 2025 that it is going down to 5 hashtags, while Meta's page for
+programs still says 30; `config.instagram.most_hashtags` sets another number.
+
 **Lists that come in pages.** Shops and CRMs give a long list one page at a time (Shopify 50 orders, WooCommerce 10).
 `http.get` with `"pages": {"list": "orders"}` reads them all, by the answer's `Link` header or by a field (`next`, `as`).
 It goes on only on the same server, takes at most 500 pages and 20 MB, and stops for a person rather than pass on part of
