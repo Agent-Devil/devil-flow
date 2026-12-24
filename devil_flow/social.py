@@ -1,5 +1,5 @@
-"""The routes behind the social app's tabs: rooms and chat (rooms.py), learning (lessons.py), the days (days.py) and
-news from outside (stories.py).
+"""The routes behind the social app's tabs: rooms and chat (rooms.py), learning (lessons.py), the days (days.py),
+news from outside (stories.py) and how it all looks (looks.py).
 
 They need the same sign-in as every other page. Who may do what is decided in those files, not here.
 """
@@ -18,6 +18,14 @@ def _number(q: dict, name: str) -> int | None:
 
 def person_route(s, method: str, path: str, q: dict, body: dict) -> tuple | None:
     """None when the path is not one of these."""
+    if path in ("/look", "/look/company", "/look/logo"):
+        if method == "GET":
+            return {"/look": lambda: (200, s.looks.show()), "/look/logo": lambda: (200, *s.looks.logo())}.get(path, lambda: None)()
+        save = {"/look": s.looks.save, "/look/company": s.looks.save_company}.get(path)
+        if save is None:
+            return None
+        save(body.get("look"))
+        return 200, s.looks.show()
     m = re.fullmatch(r"/(rooms|messages|servers|chat-roles|learning|days|stories)(?:/([a-z]+_[0-9a-f]+))?(?:/([a-z]+))?", path)
     if not m:
         return None

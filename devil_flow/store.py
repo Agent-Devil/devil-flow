@@ -113,6 +113,8 @@ CLIENT_TABLES = {
     "lessons_done": "SELECT, INSERT, DELETE",
     "stories": "SELECT",  # the same for every client, under SHARED, so a client's own role finds none (stories.py)
     "story_topics": "SELECT",
+    "looks": "SELECT",  # only Looks (looks.py) changes these two: the company's is the owner's
+    "logos": "SELECT",
     # signing in happens before we know the client, so only SignIn (signin.py) touches these three
     "devices": "SELECT",
     "codes": "SELECT",
@@ -693,6 +695,18 @@ CREATE TABLE IF NOT EXISTS story_topics (
     user_id TEXT NOT NULL,
     topics  TEXT NOT NULL,
     PRIMARY KEY (tenant, user_id)
+);
+CREATE TABLE IF NOT EXISTS looks (
+    tenant  TEXT NOT NULL,
+    user_id TEXT NOT NULL,
+    look    TEXT NOT NULL,
+    PRIMARY KEY (tenant, user_id)
+);
+CREATE TABLE IF NOT EXISTS logos (
+    tenant  TEXT NOT NULL,
+    logo_id TEXT NOT NULL,
+    content TEXT NOT NULL,
+    PRIMARY KEY (tenant)
 );
 CREATE TABLE IF NOT EXISTS architect_proposals (
     proposal_id TEXT PRIMARY KEY,
