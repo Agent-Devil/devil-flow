@@ -242,3 +242,50 @@ console.log(JSON.stringify([worn('work', company, mine).tabs, pick(worn('work', 
     assert (odd["style"], odd["light"], odd["first"], odd["motion"], odd["hide"], len(set(odd["tabs"]))) == ("network", "auto", "work", "full", [], 4)
     assert personal == ["network", "violet", "auto", ["talk", "status", "share", "friends"]], "nothing of the company reaches the Personal side"
     assert kept == {"style": "core", "colour": "#aabbcc", "light": "dark"}, "what someone didn't choose keeps following the company"
+
+
+def _web(names: str, before: str, after: str):
+    """Runs parts of the page in node, with `before` standing in for the browser and the parts left out."""
+    web = "".join((home_screen.WEB / f"{name}.js").read_text(encoding="utf-8") for name in names.split())
+    out = subprocess.run(["node", "-e", before + web + after], capture_output=True, text=True, timeout=60)
+    assert out.returncode == 0, out.stderr
+    return json.loads(out.stdout)
+
+
+@pytest.mark.skipif(not shutil.which("node"), reason="needs node")
+def test_a_job_that_comes_back_is_said_in_plain_words():
+    said = _web("jobs", "", """
+const o = [{week: [0]}, {week: [0, 2, 4]}, {week: [0, 1, 2, 3, 4, 5, 6]}, {month: 1}, {month: 2}, {month: 3}, {month: 11}, {month: 12}, {month: 22}, {month: 31}];
+console.log(JSON.stringify([o.map(oftenText), [0, 60, 719, 720, 1080, 1439].map(m => minuteText(m).replace('\\u00a0', ' ')), onClock(545)]));""")
+    assert said[0] == ["every Monday", "every Monday, Wednesday and Friday", "every day"] + [f"on the {n} of every month" for n in ("1st", "2nd", "3rd", "11th", "12th", "22nd")] + ["on the last day of every month"]
+    assert said[1:] == [["12 am", "1 am", "11:59 am", "12 pm", "6 pm", "11:59 pm"], "09:05"]
+
+
+COUNTER = """
+const store = () => { const m = new Map(); return {getItem: k => m.has(k) ? m.get(k) : null, setItem: (k, v) => m.set(k, v), removeItem: k => m.delete(k), all: () => [...m]}; };
+var sessionStorage = store(), localStorage = store(), key = '', time = 1e12, said = [], asked = [], ended = [], room = null, view = '', half = 0, shown = '', drawnDay = '', looks = null, clearOut = () => {}, draw = () => {}, load = async () => {}, scrollTo = () => {}, say = t => { if (t) said.push(t); };
+var document = {hidden: false, addEventListener: () => {}}, $ = () => ({open: false}), setInterval = () => {}, knock = async () => ({place: 'Counter 1', people: [], quiet_seconds: 180}), call = async (m, p) => { asked.push(p); }, fetch = async (p, o) => { ended.push([p, o.headers.Authorization]); };
+Date.now = () => time;
+localStorage.setItem('place', 'P');
+"""
+
+
+@pytest.mark.skipif(not shutil.which("node"), reason="needs node")
+def test_a_turn_on_a_shared_phone_ends_by_itself_and_leaves_nothing_behind():
+    kept, quiet, warned, over = _web("counter", COUNTER, """
+(async () => {
+  place = {place: 'Counter 1', people: [], quiet_seconds: 180};
+  await begin('T');
+  const kept = [inTurn(), localStorage.all(), sessionStorage.all()];
+  for (let i = 0; i < 150; i++) { time += 1000; turnClock(); }
+  const quiet = [asked.length, said.length];
+  time += 14500; turnClock(); turnClock(); touch();             // the clock may skip a second, and says it once
+  for (let i = 0; i < 100; i++) { time += 1000; turnClock(); }
+  const warned = [said.length, asked.length, inTurn()];
+  for (let i = 0; i < 81; i++) { time += 1000; turnClock(); }
+  console.log(JSON.stringify([kept, quiet, warned, [said.length, said.at(-1), key, inTurn(), ended, localStorage.all()]]));
+})();""")
+    assert kept == [True, [["place", "P"]], []], "the turn's key is only in the page's memory"
+    assert quiet == [0, 0], "nothing is asked for in quiet minutes, so the server's clock runs out too"
+    assert warned == [1, 1, True], "a touch keeps the turn, here and on the server"
+    assert over == [3, "Closed, because nobody touched the phone.", "", False, [["/sign-out", "Bearer T"]], [["place", "P"]]]

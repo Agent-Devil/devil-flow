@@ -52,6 +52,7 @@ function say(text) {
 async function call(method, path, body, token = key) {
   const r = await fetch(path, {method, headers: {Authorization: 'Bearer ' + token, 'Content-Type': 'application/json'}, body: body && JSON.stringify(body)});
   const out = await r.json().catch(() => ({}));
+  if (r.status === 401 && token && token === key && inTurn()) endTurn('Your time on this phone is over. Type your PIN to go on.');
   if (!r.ok) throw Object.assign(new Error(out.error || 'Something went wrong.'), {status: r.status});
   return out;
 }
@@ -226,7 +227,7 @@ function workSlip(s) {
   const cannot = !s.cannot && button('', () => askFor({title: 'What is in the way?', about: about(), fields: [{name: 'reason', label: 'Say why', kind: 'long', max: 500, required: true}],
     action: 'Send', stamp: 'Can\'t', send: v => call('POST', step + '/cannot', v), done: 'Whoever asked for this hears it now.'}), 'I can\'t');
   return {body: [el('h2', '', titleOf(s)), s.why && el('p', '', niceDates(s.why)), more(facts(s.facts)), el('p', '', whenLine(s)), org && org.colleagues.length > 1 && button('link', () => handOn(s, step), 'Give it to someone else'), talkPart(s), askLink(s),
-    !simple && el('p', '', 'This one needs a longer answer. Open it in the full list below.')],
+    !simple && el('p', '', inTurn() ? 'This one needs a longer answer. Open it on your own phone.' : 'This one needs a longer answer. Open it in the full list below.')],
   stub: [simple && button('yes', () => askFor({title: 'Finish this?', about: el('p', '', titleOf(s)),
     fields: s.finish.fields.map(f => ({...f, label: words(f.name)})), action: 'Done', stamp: 'Done',
     send: v => call('POST', step + '/finish', {output: v}), done: 'Done. It moves on by itself.'}), 'Done'), otherDay, cannot]};
@@ -302,7 +303,7 @@ function cameBack(news, answered) {
 
 let half = 0; // the Work page: 0 is my work, 1 is learning
 function workView(d) {
-  const top = tabs(['My work', 'Learning'], half, i => { half = i; draw(); });
+  const top = !inTurn() && tabs(['My work', 'Learning'], half, i => { half = i; draw(); });
   if (half) return [top, ...learningView(d.lessons)];
   const news = d.news || [], q = d.questions || {answered: [], mine: []}, told = new Set(latest(news).slice(0, AT_ONCE - Math.min(q.answered.length, AT_ONCE)).map(n => n.case_id)), asked = (d.asked || []).filter(a => !told.has(a.case_id));
   const out = [top, workTop(d), nextSlip(d)].filter(Boolean), older = (d.more && d.more.asked) || 0, all = el('a', '', 'Open the full list');
@@ -310,12 +311,13 @@ function workView(d) {
   if (news.length || q.answered.length) out.push(cameBack(news, q.answered));
   if (q.mine.length) out.push(waitingFor(q.mine));
   if (d.sheet) out.push(daySheet(d.sheet));
+  out.push(handOutPart(d));
   if (d.forms.length) out.push(el('section', 'asks', el('h2', '', 'Ask for something'), ...d.forms.map(askButton)));
-  if (asked.length) out.push(el('section', '', el('h2', '', 'What you asked for'), el('ul', 'stubs', ...asked.map(askedLine)), older > 0 && el('p', 'after', older + ' older ones are in the full list.')));
-  out.push(el('p', 'all', all));
-  return out;
+  if (asked.length) out.push(el('section', '', el('h2', '', 'What you asked for'), el('ul', 'stubs', ...asked.map(askedLine)), older > 0 && !inTurn() && el('p', 'after', older + ' older ones are in the full list.')));
+  if (!inTurn()) out.push(el('p', 'all', all));
+  return out.filter(Boolean);
 }
-function go(id) { view = id; room = null; draw(); scrollTo(0, 0); if (id === 'work' || id === 'analytics') newDays(); }
+function go(id) { leaveRoom(); view = id; draw(); scrollTo(0, 0); if (id === 'work' || id === 'analytics') newDays(); }
 // The days are counted from weeks of the record, so they are asked for only when someone looks, or has done something.
 async function newDays() {
   const asked = key, days = await call('GET', '/days').catch(() => null);
@@ -323,11 +325,12 @@ async function newDays() {
 }
 function draw() {
   if (drawnDay !== new Date().getDay()) layLook();
+  if (placeKey && !key) return drawPlace();
   if (side === 'personal' && !atDoor) return drawOwn();
   const inside = Boolean(key && now && !atDoor);
   $('cross').hidden = atDoor || !(inside ? mayCross() : ownKey); $('cross').textContent = 'Personal'; $('leave').textContent = 'Sign out';
-  $('login').hidden = inside || Boolean(atDoor); $('door').hidden = !atDoor; if (atDoor && $('door').firstChild !== atDoor) $('door').replaceChildren(atDoor); $('nav').hidden = !inside; $('leave').hidden = !inside; $('view').hidden = !inside;
-  drawBrand(); $('title').textContent = inside ? VIEWS.find(v => v[0] === view)[1] : 'Your work';
+  $('login').hidden = inside || Boolean(atDoor); $('door').hidden = !atDoor; if (atDoor && $('door').firstChild !== atDoor) $('door').replaceChildren(atDoor); $('nav').hidden = !inside || inTurn(); $('leave').hidden = !inside; $('view').hidden = !inside;
+  drawBrand(); $('title').textContent = inside && inTurn() ? who(org && org.me.person) || 'Your work' : inside ? VIEWS.find(v => v[0] === view)[1] : 'Your work';
   if (!inside) { shown = ''; $('view').replaceChildren(); $('tabs').replaceChildren(); return; }
   const state = view === 'chats' && room ? 'room ' + room.id : view + JSON.stringify([now, org, half, inServer, daysOf, topic, drawnDay]), waits = {organisation: orgCount(org), chats: unread(now.rooms)};
   drawTabs(waits);
@@ -374,15 +377,16 @@ async function load(days = true) {
     d.news = back.news;
     d.questions = o && o.staff ? await call('GET', '/questions').catch(() => null) : null;
     await besides(d);
-    let counted;
-    let l;
-    [d.rooms, d.lessons, counted, d.stories, d.personal, l] = await Promise.all([call('GET', '/rooms').catch(() => null), call('GET', '/learning').catch(() => null), days ? call('GET', '/days').catch(() => null) : null, call('GET', '/stories').catch(() => null), call('GET', '/personal').catch(() => null), call('GET', '/look').catch(() => null)]);
+    const get = path => inTurn() ? null : call('GET', path).catch(() => null); // a shared phone opens only one's own work
+    const [rooms, lessons, counted, stories, personal, listener, repeats, l] = await Promise.all([get('/rooms'), get('/learning'), days && get('/days'), get('/stories'), get('/personal'), days && get('/listener'), days && get('/repeats'), call('GET', '/look').catch(() => null)]);
+    Object.assign(d, {rooms, lessons, stories, personal, listener: listener || (now && now.listener), repeats: repeats ? repeats.repeats : now && now.repeats});
     d.sheet = o && leads(o.me) ? await call('GET', '/day-sheet').catch(() => null) : null;
     if (asked !== key) return;
     d.days = counted || (now && now.days); now = d; org = o || org; tookLooks(l); draw();
     if (d.sheet && view === 'work') sheetRead();
   } catch (err) {
     if (asked !== key) return;
+    if (placeKey) { if (!now) endTurn('No connection. Try again.'); else say(trouble(err)); return; }
     if (err.status === 401) leave('That doesn\'t sign you in any more. Ask for a new code.');
     else say(err.status ? sentence(err.message) : 'No connection. This may be out of date.');
     if (!now) draw();

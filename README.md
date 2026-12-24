@@ -58,11 +58,14 @@ code that signs one phone in, once, within ten minutes. The owner makes the othe
 The screens for it are not built yet.
 
 **One phone for several people** (a shop counter, a kitchen): the phone belongs to the place. A person taps their name and
-types a six-digit PIN, and it is theirs until "Done" or three quiet minutes. They see their own work and nothing else;
-approvals, rooms and private requests need a phone of one's own ([devil_flow/counter.py](devil_flow/counter.py)). No screens yet.
+types a six-digit PIN, and it is theirs until they sign out or three quiet minutes. They see their own work and nothing else;
+approvals, rooms and private requests need a phone of one's own ([devil_flow/counter.py](devil_flow/counter.py)).
+The owner or a manager sets one up under Organisation, "Shared phones"; the page's part is [devil_flow/web/counter.js](devil_flow/web/counter.js).
 
 **The start page:** open `/home` with the same key. It shows one thing at a time: what waits for you, forms to ask for
 something (leave, money), which answers came back since you last looked, and what came of what you asked for ([devil_flow/home_screen.py](devil_flow/home_screen.py)).
+"Give someone a job" takes a sentence, shows what was understood and hands it out only after a press. A room with several new
+messages offers "Catch me up".
 The owner and the leads also see the Day Sheet there. Organisation is where people come in, sign out a lost phone, say that
 they are away and set up their phone's lock. Chats, Analytics and News are in the bottom bar but not built yet. Its typeface is Anek (Ek Type, SIL Open
 Font License, [devil_flow/web/anek-LICENSE.txt](devil_flow/web/anek-LICENSE.txt)).
