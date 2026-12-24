@@ -37,7 +37,7 @@ from .duties import Duties
 from .errors import AccessDenied
 from .leaving import Leaving
 from .lock import Locks, money_lock
-from .originals import Originals, keep, kept_days
+from .originals import Originals, keep, kept_days, would_erase
 from .questions import Questions
 from .security import client_file, sign
 from .sight import ASKER, Sight, person, plain
@@ -245,6 +245,11 @@ class Session:
         """For how long after the work is over messages, photos and recordings are kept. Everyone may know."""
         return kept_days(self._engine.store, self.user.tenant)
 
+    def keep_preview(self, days) -> int:
+        if self.user.role != "owner":
+            raise AccessDenied("only the owner can change this")
+        return would_erase(self._engine.store, self.user.tenant, days, self._engine.clock.now())
+
     def keep(self, days) -> None:
         if self.user.role != "owner":
             raise AccessDenied("only the owner can change this")
@@ -382,13 +387,13 @@ class Session:
         if not any(a["approval_id"] == approval_id and a["approver"] == self.user.user_id for a in self._engine.approvals()):
             raise AccessDenied("this approval was not sent to you")
 
-    def decide(self, approval_id: str, decision: str, note: str | None = None, lock=None) -> dict:
-        """`lock` is the phone's answer to lock_question(approval_id), where a yes needs it."""
+    def decide(self, approval_id: str, decision: str, note: str | None = None, lock=None, seen: list | None = None) -> dict:
+        """`lock` is the phone's answer to lock_question(approval_id), where a yes needs it. `seen`: the originals on the page."""
         self._need("approve")
         self._asked_me(approval_id)
         name = self._my_locks().prove(self.user.tenant, self.user.user_id, f"yes:{approval_id}", lock) if lock is not None else None
         # logging in proves who this is, so the session signs for them instead of a message link
-        return self._engine.decide(approval_id, self.user.user_id, decision, sign(approval_id, decision), note, via=self._with(), lock=name)
+        return self._engine.decide(approval_id, self.user.user_id, decision, sign(approval_id, decision), note, via=self._with(), lock=name, seen=seen)
 
     def _with(self) -> str | None:
         """What this person is signed in with, for the record of a yes. They named it themselves, hence the quotes."""

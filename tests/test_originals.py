@@ -9,7 +9,7 @@ from test_signin import base  # noqa: F401
 
 from devil_flow import audit
 from devil_flow.access import Users
-from devil_flow.errors import AccessDenied
+from devil_flow.errors import AccessDenied, ApprovalError
 from devil_flow.originals import BIGGEST, MANY
 from devil_flow.security import new_master_key
 
@@ -121,6 +121,26 @@ def test_people_take_back_their_own_words(engine, team, cid):  # noqa: F811
     assert team["imran"].questions.open()["for_me"] == [] and "Which leg" not in everything(engine)
 
 
+def test_what_an_approver_went_by_stays(engine, team, cid):  # noqa: F811
+    imran, ravi = team["imran"], team["ravi"]
+    q = ravi.questions.ask(cid, "imran", "Did you get two other prices?")
+    imran.questions.answer(q, "Yes, two")
+    small = imran.add_original(cid, "Bill A 100")
+    aid = engine.approvals(cid)[0]["approval_id"]
+    imran.originals.erase(small)
+    large = imran.add_original(cid, "Bill B 90000")
+    for seen in ([small], [], [small, large], "x", [5]):
+        with pytest.raises(ApprovalError, match="Look again"):
+            ravi.decide(aid, "approve", seen=seen)
+    assert ravi.decide(aid, "approve", seen=[large])["approved"]
+    (yes,) = [e for e in engine.journal(cid) if e["kind"] == "approval_given"]
+    assert yes["data"]["originals"] == [large]
+    for who, act in ((imran, lambda: imran.questions.erase(q)), (ravi, lambda: ravi.questions.erase(q)), (imran, lambda: imran.originals.erase(large))):
+        with pytest.raises(AccessDenied, match="only the owner"):
+            act()
+    assert ravi.questions.about(cid)[0]["answer"] == "Yes, two" and team["boss"].originals.erase_all(cid) == 2
+
+
 def test_kept_while_the_work_is_open_then_90_days_or_fewer(engine, team, cid):  # noqa: F811
     team["imran"].add_original(cid, WORDS)
     still = ask(engine, team)
@@ -143,6 +163,11 @@ def test_kept_while_the_work_is_open_then_90_days_or_fewer(engine, team, cid):  
             team["boss"].keep(bad)
     with pytest.raises(AccessDenied):
         team["ravi"].keep(7)
+    engine.clock.advance(8 * DAY)
+    with pytest.raises(AccessDenied):
+        team["ravi"].keep_preview(7)
+    assert (team["boss"].keep_preview(7), team["boss"].keep_preview(9)) == (1, 0)
+    engine.clock.advance(-7.9 * DAY)
     team["boss"].keep(30)
     team["boss"].keep(7)
     assert team["imran"].kept_days() == 7
@@ -200,6 +225,7 @@ def test_over_http(engine, team, cid, base):  # noqa: F811
         assert r.headers["X-Content-Type-Options"] == "nosniff" and "sandbox" in r.headers["Content-Security-Policy"]
     assert call(base, "GET", f"/originals/{made['id']}")[0] == 401
     assert call(base, "POST", "/keeping", {"days": 30}, imran)[0] == 403
+    assert call(base, "POST", "/keeping/preview", {"days": 30}, boss) == (200, {"requests": 0})
     assert call(base, "POST", "/keeping", {"days": 30}, boss) == (200, {"kept_days": 30})
     assert call(base, "POST", f"/originals/{made['id']}/erase", {}, imran)[0] == 200
     assert call(base, "GET", f"/originals/{made['id']}", headers=imran)[0] == 400

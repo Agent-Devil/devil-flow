@@ -941,9 +941,11 @@ class Engine:
         return rows
 
     def decide(self, approval_id: str, approver: str, decision: str, signature: str, note: str | None = None, via: str | None = None,
-               lock: str | None = None) -> dict:
-        """Record a signed decision. `note` is what the person wrote, `via` is how the answer reached us, `lock` names the phone's lock that was
-        checked for this yes (lock.py). Returns the gate's result once the gate is settled, else {'pending': True}."""
+               lock: str | None = None, seen: list | None = None) -> dict:
+        """Record a signed decision. `note` is what the person wrote, `via` is how the answer reached us, `lock` names the
+        phone's lock that was checked for this yes (lock.py), `seen` the ids of the originals the page showed (originals.py).
+        Returns the gate's result once the gate is settled, else {'pending': True}."""
+        from .originals import there
         if decision not in ("approve", "reject"):
             raise ApprovalError("decision must be approve or reject")
         if not verify(signature, approval_id, decision):
@@ -971,11 +973,16 @@ class Engine:
                 raise ApprovalError(f"a check failed ({'; '.join(req['failed'])}), so a yes needs a reason")
             if decision == "approve" and not lock and needs_lock(self.store, row["tenant"], req):
                 raise ApprovalError("a yes to this needs your phone's lock. Open the app to give it")
+            self.store.one(self.store.lock_case_sql(), (row["case_id"],))  # from here nobody adds or takes away an original
+            shown = there(self.store, row["case_id"])
+            if decision == "approve" and seen is not None and (not isinstance(seen, list) or sorted(map(str, seen)) != sorted(shown)):
+                raise ApprovalError("a message or photo was added or taken away since you opened this. Look again before you say yes")
             self.store.run("UPDATE approvals SET status = ?, decision = ?, decided_at = ?, note = ? WHERE approval_id = ?",
                            ("approved" if decision == "approve" else "rejected", decision, self.clock.now(), note, approval_id))
             event = self._append(row["case_id"], "approval_given", row["step_id"],
                                  {"approval_id": approval_id, "decision": decision, "note": note, "round": row["round"],
-                                  **({"via": via} if via else {}), **({"lock": lock} if lock else {}), **({"for": req["for"]} if req.get("for") else {})}, actor=approver)
+                                  **({"via": via} if via else {}), **({"lock": lock} if lock else {}), **({"originals": shown} if shown else {}),
+                                  **({"for": req["for"]} if req.get("for") else {})}, actor=approver)
             approved = self._agreed(row["case_id"], row["step_id"], row, req)
             needed = req["quorum"] + len(req.get("agreed") or [])
             result = None

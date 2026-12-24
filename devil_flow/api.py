@@ -37,7 +37,9 @@ These need a person's token:
   GET  /day-sheet  POST /day-sheet/opened  what needs the owner or a lead today (day_sheet.py)
   GET|POST /cases/{id}/originals           {words?, content?}  the message, photo, recording or PDF it came from (originals.py)
   GET  /originals/{id}                     the file; POST /originals/{id}/erase, POST /cases/{id}/erase (owner: all of them)
-  POST /keeping                            {days}  how long they are kept after the work is over
+                                           a yes can carry `seen`: [ids]; it is refused if others are there by then
+  POST /keeping                            {days}  how long they are kept after the work is over; /keeping/preview
+                                           {days} -> {requests} where something would be erased within the hour
   GET  /colleagues                         who can be given a task, by name
   POST /sign-in/codes                      {user_id?, page?} -> {code, expires_at, link, qr}  one device, ten minutes
   GET  /devices  POST /sign-out            {device?}  this person's own devices
@@ -264,6 +266,8 @@ def _person_route(s: Session, method: str, path: str, q: dict, body: dict) -> tu
     if m and method == "POST" and m[2]:
         s.originals.erase(m[1])
         return 200, {"ok": True}
+    if route == ("POST", "/keeping/preview"):
+        return 200, {"requests": s.keep_preview(body.get("days"))}
     if route == ("POST", "/keeping"):
         s.keep(body.get("days"))
         return 200, {"kept_days": s.kept_days()}
@@ -332,7 +336,7 @@ def _person_route(s: Session, method: str, path: str, q: dict, body: dict) -> tu
         return 200, {"ok": True}
     m = re.fullmatch(r"/approvals/(apr_[0-9a-f]+)/decide", path)
     if m and method == "POST":
-        return 200, s.decide(m.group(1), body["decision"], body.get("note"), body.get("lock"))
+        return 200, s.decide(m.group(1), body["decision"], body.get("note"), body.get("lock"), body.get("seen"))
     m = re.fullmatch(r"/cases/(case_[0-9a-f]+)(?:/(card|journal|audit|cancel)|/steps/([a-z][a-z0-9_]*)/(resolve|finish|new-date|cannot|hand-on))?", path)
     if m:
         cid, what, step, act = m.groups()
