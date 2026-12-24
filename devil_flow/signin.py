@@ -238,14 +238,16 @@ class SignIn:
 
     # ------------------------------------------------------------------ leaving
 
-    def left(self, tenant: str, user_id: str, role: str, to: str | None, by: str) -> None:
-        """Remember who takes over. Whoever this person had taken over from goes to the same colleague."""
+    def left(self, tenant: str, user_id: str, role: str, to: str | None, by: str) -> list[str]:
+        """Remember who takes over, also for whoever this person had taken over from. Returns everyone it is about."""
         now = self._now()
         with self.store.tx():
             self.store.run("INSERT INTO successors (tenant, user_id, role, successor, set_by, set_at) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT "
                            "(tenant, user_id) DO UPDATE SET successor = excluded.successor, set_by = excluded.set_by, set_at = excluded.set_at",
                            (tenant, user_id, role, to, by, now))
+            before = [r["user_id"] for r in self.store.all("SELECT user_id FROM successors WHERE tenant = ? AND successor = ? ORDER BY user_id", (tenant, user_id))]
             self.store.run("UPDATE successors SET successor = ?, set_by = ?, set_at = ? WHERE tenant = ? AND successor = ?", (to, by, now, tenant, user_id))
+        return [user_id, *before]
 
     def role_before(self, tenant: str, user_id) -> str | None:
         """What someone who left was allowed to do."""

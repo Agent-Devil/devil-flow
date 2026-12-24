@@ -884,7 +884,11 @@ class Engine:
     def _ask_approver(self, case_id: str, aid: str, a: dict, request: dict) -> None:
         to = a.get("channel", request["channel"])
         # The facts stay inside, except on our own console. Whoever wants them opens the app.
-        body = {"kind": "approval_request", "approval_id": aid, "text": request["message"] + (f" (for {request['for']}, who is away)" if request.get("for") else ""), **({"facts": request["facts"]} if to == "console" else {}),
+        other = request.get("for")
+        gone = other and self.store.one("SELECT 1 AS x FROM former_users WHERE tenant = (SELECT tenant FROM cases WHERE case_id = ?) AND user_id = ?",
+                                        (case_id, other))
+        text = request["message"] + (f" (for {other}, who {'has left' if gone else 'is away'})" if other else "")
+        body = {"kind": "approval_request", "approval_id": aid, "text": text, **({"facts": request["facts"]} if to == "console" else {}),
                 "approve": {"decision": "approve", "sig": sign(aid, "approve")},
                 "reject": {"decision": "reject", "sig": sign(aid, "reject")}}
         self.enqueue_message(case_id, to, a.get("address", a["id"]), body)

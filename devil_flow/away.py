@@ -92,7 +92,8 @@ class Away:
     def answerer(self, r: dict, given: dict | None = None) -> str | None:
         """Who could answer this waiting request instead."""
         req = r["request"]
-        if req.get("for") or self.store.one("SELECT 1 AS x FROM private_cases WHERE case_id = ?", (r["case_id"],)):
+        gone = {g["user_id"] for g in self._gone()}
+        if (req.get("for") and r["approver"] not in gone) or self.store.one("SELECT 1 AS x FROM private_cases WHERE case_id = ?", (r["case_id"],)):
             return None
         asked = {x["approver"] for x in self.store.all("SELECT approver FROM approvals WHERE case_id = ? AND step_id = ? AND round = ?",
                                                        (r["case_id"], r["step_id"], r["round"]))} | set(req.get("agreed") or [])

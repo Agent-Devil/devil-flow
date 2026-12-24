@@ -33,7 +33,7 @@ def team(engine):
 
 
 def ids(people) -> list[str]:
-    assert all(set(p) == {"id", "name", "title", "away_until", "for"} for p in people)
+    assert all(set(p) == {"id", "name", "title", "away_until", "for", "for_name"} for p in people)
     return [p["id"] for p in people]
 
 

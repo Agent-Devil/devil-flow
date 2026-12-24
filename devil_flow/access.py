@@ -94,6 +94,8 @@ class Users:
     def remove(self, tenant: str, user_id: str) -> bool:
         with self.store.tx():
             SignIn(self.engine).sign_out(tenant, user_id)
+            self.store.run("INSERT INTO successors (tenant, user_id, role, set_by, set_at) SELECT tenant, user_id, role, 'devil.ai', ? FROM users "
+                           "WHERE tenant = ? AND user_id = ? ON CONFLICT DO NOTHING", (self.engine.clock.now(), tenant, user_id))
             self.store.run("DELETE FROM flow_openings WHERE tenant = ? AND user_id = ?", (tenant, user_id))
             self.store.run("DELETE FROM away WHERE tenant = ? AND user_id = ?", (tenant, user_id))
             self.store.run("UPDATE away SET stand_in = NULL WHERE tenant = ? AND stand_in = ?", (tenant, user_id))
@@ -518,9 +520,9 @@ class Session:
         with self._all.store.tx():
             Users(self._all).remove(self.user.tenant, user_id)
             self._signin.log(self.user.tenant, self.user.user_id, "left", user_id, to)
-            self._signin.left(self.user.tenant, user_id, role, to, self.user.user_id)
-        if to is not None:
-            Leaving(self._engine).pass_on(user_id, to, self.user.user_id)
+            names = self._signin.left(self.user.tenant, user_id, role, to, self.user.user_id)
+        for name in names if to is not None else ():
+            Leaving(self._engine).pass_on(name, to, self.user.user_id)
         return True
 
     def take_over(self, user_id: str, to: str) -> dict:

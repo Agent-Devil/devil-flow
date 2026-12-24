@@ -40,7 +40,7 @@ SUMMARY = {
     "question_asked": lambda d: f"Asked {d.get('to')} a question",
     "question_later": lambda d: f"Will answer {d.get('to')} on another day",
     "question_answered": lambda d: f"Answered a question from {d.get('to')}",
-    "passed_to_stand_in": lambda d: f"{d.get('from')} is away, so {d.get('to')} was asked",
+    "passed_to_stand_in": lambda d: f"{d.get('to')} was asked instead of {d.get('from')}",
     "reminded": lambda d: f"Reminded {d.get('who')}",
     "late": lambda d: f"The time is over and {d.get('who')} has not answered",
     "message_queued": lambda d: f"Message to {d.get('to')} by {d.get('channel')} ({d.get('kind')})",

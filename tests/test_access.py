@@ -44,7 +44,7 @@ ATTEMPTS = {
     "look": lambda s: s.cases(), "start": lambda s: s.start_case("task", {"id": "9"}),
     "finish_task": lambda s: s.finish_task("case_0", "x", {}), "approve": lambda s: s.decide("apr_0", "approve"),
     "fix": lambda s: s.cancel("case_0", "r"), "secrets": lambda s: s.set_secret("k", "vvvv"),
-    "people": lambda s: s.people(), "build": lambda s: s.publish(TASK),
+    "people": lambda s: s.people(), "welcome": lambda s: s.joining(), "build": lambda s: s.publish(TASK),
     "savings": lambda s: s.engine_for("savings"),
     "pick": lambda s: s.engine_for("pick"), "interviews": lambda s: s.engine_for("interviews"),
 }
@@ -286,7 +286,7 @@ def test_api_roles_and_secrets(users, engine, http):
     assert res == {"names": ["crm"]}
     assert engine.secrets.get(A, "crm") == "tok-123456" and engine.secrets.get(B, "crm") is None
     assert http(owner, "POST", "/flows", TASK)[0] == 403
-    assert http(viewer, "GET", "/me")[1] == {"tenant": A, "user_id": "vik", "role": "viewer"}
+    assert http(viewer, "GET", "/me")[1] == {"tenant": A, "user_id": "vik", "role": "viewer", "name": None, "title": None}
     assert http(owner, "POST", "/people/vik/remove")[1] == {"removed": True}
     assert http(viewer, "GET", "/cases")[0] == 401
     assert http("caf\u00e9", "GET", "/cases")[0] == 401

@@ -114,7 +114,7 @@ def test_what_already_waits_is_counted_first_and_then_passed_on(engine, team):
     assert engine.approvals(small, "pending")[0]["deadline"] == deadline
     engine.tick()
     assert len(engine.approvals(small)) == 2
-    assert "ravi is away, so asha was asked" in team["boss"].audit(small)
+    assert "asha was asked instead of ravi" in team["boss"].audit(small)
 
 
 def test_it_starts_and_ends_by_itself(engine, team):
