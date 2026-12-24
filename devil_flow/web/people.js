@@ -26,8 +26,10 @@ function qrCode(rows) {
   return svg;
 }
 async function showCode(title, text, path, body) {
+  const asked = key;
   try {
     const c = await call('POST', path, {...body, page: location.origin + location.pathname});
+    if (asked !== key) return;
     sheet(title, qrCode(c.qr), el('p', '', 'Or type this at ' + location.host + location.pathname), el('p', 'code', c.code), el('p', 'mute', text), button('btn main', () => { closeSheet(); load(); }, 'Close'));
   } catch (err) { say(sentence(err.message)); }
 }
@@ -75,7 +77,7 @@ function organisationView(o) {
   if (unknown.length) out.push(el('section', '', el('h2', '', 'Do you know them?'), el('p', 'mute', 'Whoever let them in can\'t answer their requests until you say so.'),
     el('ul', 'rows', ...unknown.map(p => row(name(p), 'Let in by ' + who(p.let_in_by), button('btn', () => act(() => call('POST', '/people/' + p.user_id + '/known'), 'Good. ' + name(p) + ' is known here.'), 'I know them'))))));
   if (boss) out.push(el('section', '', el('h2', '', 'People'), el('ul', 'rows', ...o.people.map(p => {
-    const li = el('li'); li.append(button('person', () => personSheet(p, o), el('b', '', name(p)), el('span', '', [p.person.title, ROLE_WORDS[p.role] || words(p.role)].filter(Boolean).join(', ')))); return li;
+    const li = el('li'); li.append(button('person', () => personSheet(p, o), face(p.person, 44), el('b', '', name(p)), el('span', '', [p.person.title, ROLE_WORDS[p.role] || words(p.role)].filter(Boolean).join(', ')))); return li;
   })), button('btn', () => askFor({title: 'Make a join code?', about: el('p', '', 'For the wall or a new colleague. It replaces the code you made before, and only opens "ask to join". You still let each person in.'),
     fields: [], action: 'Make it', send: async () => null, after: () => showCode('Scan to join', 'Whoever scans it asks to join, and shows you a number.', '/join-code', {})}), 'Bring someone in')));
   if (o.staff) out.push(awayPart(o));
