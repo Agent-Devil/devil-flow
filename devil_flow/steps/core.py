@@ -174,12 +174,27 @@ class ApprovalGateStep(StepType):
             problems.append('checks must be a list like [{"name": "The payee is on our list", "ok": "=..."}]')
         return problems
 
+    @staticmethod
+    def _amount(p) -> float:
+        """Whatever isn't clearly an amount goes to a person. Counted as 0, or as less, it would go to whoever decides
+        the smallest amounts, and the owner's limit for the phone's lock wouldn't count."""
+        if "amount" not in p:
+            if len(p["policy"]["bands"]) > 1:  # a flow published before check() refused this
+                raise DataError("the policy goes by amount, but this step is not given one")
+            return 0.0
+        value = p["amount"]
+        try:
+            amount = float(value) if isinstance(value, (int, float, str)) and not isinstance(value, bool) else math.nan
+        except (ValueError, OverflowError):
+            amount = math.nan
+        if not math.isfinite(amount):
+            raise DataError("the amount is missing or not a number")
+        if amount < 0:
+            raise DataError("the amount is below zero")
+        return amount
+
     def run(self, ctx, p):
-        if "amount" in p and p["amount"] in (None, ""):  # counted as 0 it would go to whoever decides the smallest amounts
-            raise DataError("the amount is missing")
-        amount = float(p.get("amount") or 0)
-        if not math.isfinite(amount):  # it compares as false with every limit
-            raise DataError("the amount is not a number")
+        amount = self._amount(p)
         band = next(b for b in p["policy"]["bands"] if b.get("up_to") is None or amount <= float(b["up_to"]))
 
         def person(pid):

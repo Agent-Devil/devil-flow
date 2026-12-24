@@ -33,10 +33,21 @@ def test_an_approval_that_cannot_work_is_refused_in_words(registry, change, says
 
 def test_an_amount_that_got_lost_goes_to_a_person_and_not_to_the_smallest_limit(engine):
     engine.publish(ask(TWO, amount="=trigger.amount"))
-    for amount, asked in ((500, ["lead"]), (5000, ["boss"]), (0, ["lead"]), (None, []), ("", [])):
+    for amount, asked in ((500, ["lead"]), (5000, ["boss"]), (0, ["lead"]), ("5000.50", ["boss"]), (None, []), ("", []), (" ", []), (False, []), (True, []), ([], []), ({}, []),
+                          (-99999, []), ("-1", []), ("50,000", []), ("₹900", []), ("nan", []), ("inf", [])):
         cid, _ = engine.start_case("ask", {"amount": amount})
         engine.run_until_idle()
         assert [a["approver"] for a in engine.approvals(cid)] == asked and engine.case(cid)["status"] == ("waiting" if asked else "needs_human")
+
+
+def test_a_flow_published_before_the_check_stops_too(engine, monkeypatch):
+    from devil_flow.steps.core import ApprovalGateStep
+    with monkeypatch.context() as old:
+        old.setattr(ApprovalGateStep, "check", lambda *_: [])
+        engine.publish(ask(TWO))
+    cid, _ = engine.start_case("ask", {"amount": 5000})
+    engine.run_until_idle()
+    assert engine.approvals(cid) == [] and engine.case(cid)["status"] == "needs_human"
 
 
 def test_nobody_is_called_like_a_machine(engine):
