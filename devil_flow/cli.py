@@ -328,7 +328,7 @@ class Worker:
         self.began = time.monotonic()
 
     def alive(self) -> bool:
-        limit = 600 + (self.engine.longest_s + self.engine.lease_s if self.engine else 0)
+        limit = 600 + (self.engine.step_limit + self.engine.lease_s if self.engine else 0)
         return time.monotonic() - (self.engine.seen_at if self.engine else self.began) < limit
 
     def loop(self):  # pragma: no cover

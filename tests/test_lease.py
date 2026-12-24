@@ -125,3 +125,15 @@ def test_health_says_when_the_worker_is_stuck(engine, tmp_path):
         assert health()[0] == 503
     finally:
         srv.shutdown()
+
+
+def test_health_gives_a_step_the_time_it_asked_for(engine, registry, tmp_path):
+    w = Worker(str(tmp_path / "h.db"), 1)
+    w.engine = engine
+    registry.add(FunctionStep(name="x.slow", fn=lambda ctx, p: {}, side_effect="read"))
+    for name, lease in (("long", 7200), ("short", None)):
+        engine.publish({**FLOW, "flow": name, "steps": {"s": {"type": "x.slow", **({"lease_s": lease} if lease else {})}}})
+        engine.start_case(name, {"id": "1"})
+        engine.claim()
+        engine.seen_at -= 7000
+        assert w.alive() == bool(lease)
