@@ -312,7 +312,7 @@ class Session:
     def away(self) -> list[dict]:
         """Who is away now or soon, and who stands in."""
         self._need("look")
-        return Away(self._engine).list()
+        return [{**a, **{k: person(a[k]) for k in ("user_id", "stand_in", "set_by")}} for a in Away(self._engine).list()]
 
     def _stand_in(self, user_id: str | None, stand_in: str | None, limit) -> str:
         """Check a wish to be away. People say it for themselves; the owner may for anyone, and only the owner gives a limit."""

@@ -169,7 +169,7 @@ def test_a_removed_person_neither_is_away_nor_stands_in(engine, team):
     Users(engine).remove(A, "asha")
     assert asked(engine, ask(engine, team)) == ["ravi"]
     Users(engine).remove(A, "ravi")
-    assert [(a["user_id"], a["stand_in"]) for a in team["boss"].away()] == [("meena", None)]
+    assert [(a["user_id"]["id"], a["stand_in"]) for a in team["boss"].away()] == [("meena", None)]
 
 
 def test_when_only_the_asker_could_answer_the_next_person_is_asked_at_once(engine, team):
@@ -234,7 +234,7 @@ def test_over_http(engine, team):
         assert call(base, "POST", "/away", {"until": UNTIL, "stand_in": ["asha"]}, ravi)[0] == 400
         assert call(base, "POST", "/away", {"until": UNTIL, "user_id": ["ravi"]}, ravi)[0] == 403
         assert call(base, "POST", "/away", {"until": UNTIL, "stand_in": "asha"}, ravi)[0] == 200
-        assert call(base, "GET", "/away", headers=ravi)[1]["away"][0]["stand_in"] == "asha"
+        assert call(base, "GET", "/away", headers=ravi)[1]["away"][0]["stand_in"]["id"] == "asha"
         assert call(base, "POST", "/away/end", {}, ravi) == (200, {"ended": True})
     finally:
         srv.shutdown()

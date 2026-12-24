@@ -29,6 +29,8 @@ These need a person's token:
   POST /people/{id}/known                  the owner knows this person, whom a manager let in
   POST /people/{id}/remove                 {to?}  out at once; `to` takes over. Later: /people/{id}/take-over {to}
   GET  /people/log, /people/left-behind    what happened to people; what still waits for someone who left
+  GET  /questions  POST /questions/seen    open and freshly answered questions; {ids} the asker has read (questions.py)
+  GET  /cases/{id}/people                  who can be asked about this request
   GET  /locks                              this person's phone locks, and from which amount a yes needs one (lock.py)
   POST /locks/new, then POST /locks        what the phone needs to make one; {id, key, client, auth, proof?}
   POST /locks/question                     {approval_id} | {for: "older"|"money"} -> what the phone signs; its answer
@@ -132,6 +134,13 @@ def _words(body: dict, name: str) -> str | None:
     if v and len(v) > 1000:
         raise ValueError(f"{name} is too long")
     return (v or "").strip() or None
+
+
+def _ids(body: dict) -> list[str]:
+    ids = body.get("ids")
+    if not isinstance(ids, list) or not all(isinstance(i, str) for i in ids) or len(ids) > 200:
+        raise ValueError("ids must be a list of at most 200 ids")
+    return ids
 
 
 def _code(made: dict, page) -> dict:
@@ -238,6 +247,11 @@ def _person_route(s: Session, method: str, path: str, q: dict, body: dict) -> tu
         return 200, s.hand_over(body.get("to"))
     if route == ("GET", "/questions"):
         return 200, s.questions.open()
+    if route == ("POST", "/questions/seen"):
+        return 200, {"seen": s.questions.seen(_ids(body))}
+    m = re.fullmatch(r"/cases/(case_[0-9a-f]+)/people", path)
+    if m and method == "GET":
+        return 200, {"people": s.questions.may_be_asked(m[1])}
     m = re.fullmatch(r"/questions/(que_[0-9a-f]+)/(answer|later|not-me|withdraw|again|erase)", path)
     if m and method == "POST":
         if m[2] == "answer":
@@ -287,10 +301,7 @@ def _person_route(s: Session, method: str, path: str, q: dict, body: dict) -> tu
     if route == ("GET", "/news"):
         return 200, {"news": s.news(q.get("unseen") == "1")}
     if route == ("POST", "/news/seen"):
-        ids = body.get("ids")
-        if not isinstance(ids, list) or not all(isinstance(i, str) for i in ids) or len(ids) > 200:
-            raise ValueError("ids must be a list of at most 200 news ids")
-        return 200, {"seen": s.news_seen(ids)}
+        return 200, {"seen": s.news_seen(_ids(body))}
     if route == ("GET", "/flows/open"):
         return 200, {"open": s.openings()}
     if route == ("POST", "/flows/open"):

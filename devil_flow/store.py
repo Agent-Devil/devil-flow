@@ -80,6 +80,7 @@ CLIENT_TABLES = {
     "private_cases": "SELECT, INSERT",
     "news": "SELECT, INSERT, UPDATE",
     "questions": "SELECT, INSERT, UPDATE, DELETE",
+    "questions_read": "SELECT, INSERT",
     "originals": "SELECT, INSERT, UPDATE",
     "keeping": "SELECT",
     "away": "SELECT, INSERT, UPDATE, DELETE",
@@ -183,6 +184,11 @@ CREATE TABLE IF NOT EXISTS questions (
 CREATE INDEX IF NOT EXISTS questions_case ON questions (case_id);
 CREATE INDEX IF NOT EXISTS questions_answerer ON questions (tenant, answerer, state);
 CREATE INDEX IF NOT EXISTS questions_asker ON questions (tenant, asker, state);
+CREATE TABLE IF NOT EXISTS questions_read (
+    tenant      TEXT NOT NULL,
+    question_id TEXT NOT NULL,
+    PRIMARY KEY (tenant, question_id)
+);
 CREATE TABLE IF NOT EXISTS originals (
     tenant      TEXT NOT NULL,
     original_id TEXT PRIMARY KEY,
