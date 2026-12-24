@@ -13,6 +13,15 @@ secret by its name as always and gets the key of the moment. That key is kept, e
   when they give a new one, or give a new refresh token each time, so two at once would break each other.
 * a key that is refused although it should still be good is thrown away once, and fetched again.
 * a new refresh token replaces the old one.
+
+Other keys are renewed with the key itself, and only while it is still good. An Instagram login lasts 60 days; after that a
+person has to log in again. `key_in` says which part of `send` is the key, and the question goes out as a GET, as Meta wants:
+
+    {"renew_at": "https://graph.instagram.com/refresh_access_token", "key_in": "access_token",
+     "send": {"grant_type": "ig_refresh_token", "access_token": "..."}}
+
+The clock (Engine.tick) renews such a key halfway through its life, also when no case uses it. No step waits for that. When it
+fails for two days, ops hears it, and then once a week: there are weeks left to do something.
 """
 from __future__ import annotations
 
@@ -27,6 +36,8 @@ from .errors import PermanentError, TransientError
 OPEN = {"grant_type", "scope", "client_id", "redirect_uri", "audience", "resource", "account_id"}  # parts that are no secret
 UNSAID = 3000  # seconds a key is taken to last when the answer doesn't say
 FETCHING = 45  # seconds one worker has for it, before another may try
+HOUR, DAY = 3600, 86400
+KEPT = 30 * DAY  # how long a key with `key_in` is taken to last when the answer doesn't say
 YOUNG = 60  # a key younger than this that is refused will not get better by a new one
 
 
@@ -55,6 +66,8 @@ def problem(value: str) -> str | None:
         return "renew_at must start with https://, because the app's password goes there"
     if not isinstance(send, dict) or not send.get("grant_type") or not all(isinstance(v, str) and v for v in send.values()):
         return 'send must be like {"grant_type": "refresh_token", "client_id": "...", ...}, with every part filled in'
+    if "key_in" in doc and doc["key_in"] not in send:
+        return "key_in must name the part of send that is the key itself, like access_token"
     return None
 
 
@@ -72,6 +85,8 @@ def current(secrets, tenant: str, name: str) -> tuple[str, set[str]] | None:
     value, patience = secrets.get(tenant, name), time.monotonic() + FETCHING
     if read(value) is None:
         return None if value is None else (value, {value})
+    if "key_in" in read(value):  # good until the other system says no; keep_alive() renews it in time
+        return read(value)["send"][read(value)["key_in"]], parts(value)
     while True:
         with secrets.held(tenant, name) as (value, write):
             doc, now = read(value), secrets.clock.now()
@@ -106,8 +121,11 @@ def current(secrets, tenant: str, name: str) -> tuple[str, set[str]] | None:
 
 def refused(secrets, tenant: str, name: str, key: str) -> bool:
     """The other system did not take this key. True when it is one that renews itself, and worth a try with a new one."""
-    if read(secrets.get(tenant, name)) is None:
+    doc = read(secrets.get(tenant, name))
+    if doc is None:
         return False
+    if "key_in" in doc:
+        return doc["send"][doc["key_in"]] != key  # renewed a moment ago. An ended key can't be renewed
     with secrets.held(tenant, name) as (value, write):
         doc = read(value)
         held = (doc or {}).get("now") or {}
@@ -125,8 +143,11 @@ def _fetch(doc: dict, name: str, secrets) -> dict:
     where, hide = outgoing.shown(doc["renew_at"]), parts(json.dumps(doc))
     what = f"could not renew the key '{name}' at {where}"
     try:
-        _, raw = outgoing.call("POST", doc["renew_at"], {"Content-Type": "application/x-www-form-urlencoded", "Accept": "application/json"},
-                               urlencode(doc["send"]).encode(), 30)
+        if "key_in" in doc:
+            _, raw = outgoing.call("GET", outgoing.with_query(doc["renew_at"], doc["send"]), {"Accept": "application/json"}, None, 30)
+        else:
+            _, raw = outgoing.call("POST", doc["renew_at"], {"Content-Type": "application/x-www-form-urlencoded", "Accept": "application/json"},
+                                   urlencode(doc["send"]).encode(), 30)
     except urllib.error.HTTPError as e:
         said = scrub(outgoing.said(e, 20_000).decode("utf-8", "replace"), hide)[:300]
         if e.code in (408, 429) or e.code >= 500:
@@ -141,7 +162,7 @@ def _fetch(doc: dict, name: str, secrets) -> dict:
     try:
         got = json.loads(raw)
         key = got["access_token"]
-        lasts = float(got.get("expires_in") or UNSAID)
+        lasts = float(got.get("expires_in") or (KEPT if "key_in" in doc else UNSAID))
     except (ValueError, TypeError, KeyError):  # Zoho says no with HTTP 200 and {"error": ...}
         said = scrub(raw.decode("utf-8", "replace"), hide)[:300]
         raise PermanentError(f"{what}: the answer has no key in it. The app's access may have been taken back", body=said, not_applied=True) from None
@@ -149,3 +170,67 @@ def _fetch(doc: dict, name: str, secrets) -> dict:
     if not isinstance(key, str) or not key:
         raise PermanentError(f"{what}: the answer has no key in it", not_applied=True)
     return {"key": key, "since": now, "until": now + lasts - min(120, lasts / 10), "refresh_token": again if isinstance(again, str) else None}
+
+
+def keep_alive(engine) -> None:
+    """Part of the clock (Engine.tick), about once an hour: renew the keys with `key_in` that are halfway through their life."""
+    if engine.clock.now() < engine.keys_looked_at + HOUR:
+        return
+    engine.keys_looked_at = engine.clock.now()
+    for r in engine.store.all("SELECT tenant, name FROM secrets ORDER BY tenant, name"):
+        try:
+            _keep_one(engine, r["tenant"], r["name"])
+        except Exception as e:  # noqa: BLE001 - one client's key must not stop the clock for the others
+            print(f"renewing the key '{r['name']}' of {r['tenant']}: {type(e).__name__}", flush=True)
+
+
+def _keep_one(engine, tenant: str, name: str) -> None:
+    secrets, now = engine.for_tenant(tenant).secrets, engine.clock.now()
+    if "key_in" not in (read(secrets.get(tenant, name)) or {}):
+        return
+    with secrets.held(tenant, name) as (value, write):
+        doc = read(value)
+        if "key_in" not in (doc or {}) or now < doc.get("next", 0):
+            return
+        write(json.dumps({**doc, "next": now + HOUR}))  # another worker leaves it alone meanwhile
+    fresh = wrong = None
+    try:
+        fresh = _fetch(doc, name, secrets)
+    except (PermanentError, TransientError) as e:
+        wrong = e
+    tell = False
+    with secrets.held(tenant, name) as (value, write):
+        latest = read(value)
+        if not latest or (latest["renew_at"], latest["send"]) != (doc["renew_at"], doc["send"]):
+            return  # somebody put in another one meanwhile
+        if fresh:
+            for k in ("failing", "told"):
+                latest.pop(k, None)
+            latest.update(send={**latest["send"], latest["key_in"]: fresh["key"]}, until=fresh["until"], next=now + (fresh["until"] - now) / 2)
+        else:  # also the usual answer for a key younger than a day
+            latest.update(failing=latest.get("failing", now), next=now + DAY)
+            tell = now - latest["failing"] >= 2 * DAY - HOUR and now - latest.get("told", 0) >= 7 * DAY - HOUR
+            if tell:
+                latest["told"] = now
+        write(json.dumps(latest))
+    if tell:
+        _warn(engine, tenant, name, wrong, latest.get("until"))
+
+
+def _warn(engine, tenant: str, name: str, wrong, until: float | None) -> None:
+    import datetime as dt
+
+    from .contacts import ops
+    from .steps.core import _reason
+    from .storage import tell_us
+
+    ends = f"It ends on {dt.datetime.fromtimestamp(until, dt.timezone.utc):%d %B %Y}" if until else "When it ends is not known"
+    text = (f"The key '{name}' of {tenant} can't be renewed: {wrong}{_reason(wrong.details.get('body') or '')[0]}. {ends}. After that its flows stop, "
+            "and somebody has to log in there again and store the new key. Doing that now avoids the stop.")
+    one = engine.for_tenant(tenant)  # the client's ops, as its latest cases name them; without one, our own team
+    rows = one.store.all("SELECT config FROM cases WHERE tenant = ? AND dry_run = 0 ORDER BY created_at DESC LIMIT 20", (tenant,))
+    to = next((o for o in (ops(json.loads(r["config"] or "{}")) for r in rows) if o), None)
+    if to:
+        one.enqueue_message(None, *to, {"kind": "alert", "text": text}, tenant=tenant)
+    else:
+        tell_us(engine, text)

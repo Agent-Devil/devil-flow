@@ -181,6 +181,7 @@ class Engine:
         self.longest_s = longest_s
         self.seen_at = time.monotonic()  # when this worker last looked for work: does it still go round?
         self.step_limit = longest_s  # and how long the step it has now may run
+        self.keys_looked_at = 0.0  # when the clock last looked for keys to renew (renewed.keep_alive)
         self.leaving = threading.Event()  # set when this process has to end: finish what you have, take nothing new
         self._everyones = store  # for the lease, which is the worker's and not a client's
         self.breaker_threshold = breaker_threshold
@@ -1218,11 +1219,12 @@ class Engine:
 
     def tick(self) -> list[dict]:
         """Start the cases that timers owe (schedule.py) and the jobs that come back (repeats.py), remind people (duties.py), pass on what waits for someone who
-        is away (away.py), erase what is past its time (originals.py, personal.py), then handle approvals past their deadline: ask once more
+        is away (away.py), erase what is past its time (originals.py, personal.py), renew keys before they end (renewed.py), then handle approvals past their deadline: ask once more
         if the gate says so, else hand to a person. Returns what happened to the approvals."""
         from .away import Away
         from .originals import forget_old
         from .personal import forget_old as forget_personal
+        from .renewed import keep_alive
         from .repeats import start_due as start_repeats
         from .schedule import Timers
 
@@ -1234,6 +1236,7 @@ class Engine:
         forget_old(self)
         forget_personal(self.store, self.clock.now())
         self.storage.warn(self)
+        keep_alive(self)
         happened = []
         now = self.clock.now()
         overdue = self.store.all("SELECT * FROM approvals WHERE status = 'pending' AND deadline < ?", (now,))
