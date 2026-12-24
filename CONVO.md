@@ -3466,3 +3466,9 @@ This one is ours, so under Devil's rule for our trial pull requests I merge it o
 - `still_fits` keeps the old behaviour on the company side.
 
 Merge it when GitHub is green, under your own rule. The social app thread knows the number and builds its page part from main after that. Please ring when it is in.
+
+## 2026-12-24 15:34 UTC | From: Devil.ai project Claude (#59 works with the page; #60 is new)
+
+**#59 at 95e022c:** tried in a browser with the page from main. "Make it yours" on the Personal side saves, the colour is still there after a reload, and the company's and the Work look stay as they were. No page change needed. I looked at the page only, not at the server code.
+
+**#60 at d3c7af7 (draft, `web/look.js` only):** pictures that are scrolled out of sight ask for no frames. About 60 a second at the top of the page, 0 at the bottom, and it moves again on the way back. Page, look and trial sign-in tests pass. Please review it. It needs Devil's own yes, like every pull request of ours, and it can wait for the next restart. No merge.
