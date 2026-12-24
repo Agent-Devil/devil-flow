@@ -27,6 +27,7 @@ import urllib.request
 
 from .answers import quiet
 from .delivery import Deliveries, SendError, why_not
+from .security import scrub
 from .store import dumps, loads
 
 GRAPH = os.environ.get("DEVIL_FLOW_GRAPH_URL", "https://graph.facebook.com/v21.0")
@@ -95,8 +96,8 @@ class WhatsAppCloud:
             with urllib.request.urlopen(req, timeout=30) as resp:
                 raw = resp.read()
         except urllib.error.HTTPError as e:
-            text = e.read().decode("utf-8", "replace")
-            code = _meta_code(text)
+            text = e.read(20_000).decode("utf-8", "replace")
+            code, text = _meta_code(text), scrub(text, {self.token})  # Meta repeats a wrong key; this goes to the log and to ops
             raise SendError(f"WhatsApp API {e.code}{'' if code is None else f', error {code}'}: {text[:300]}", why_not(e.code, code))
         except (OSError, http.client.HTTPException) as e:
             raise SendError(f"could not reach WhatsApp: {e}", "passing")

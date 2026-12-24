@@ -1,9 +1,13 @@
 """http.post: asking before sending, and what the other system says when it refuses."""
+import base64
 import json
+import random
+from urllib.parse import quote
 
 import pytest
 
-from tests.test_outgoing import last_error, run, sites  # noqa: F401 - sites is a fixture
+from devil_flow.security import scrub
+from test_outgoing import last_error, run, sites  # noqa: F401 - sites is a fixture
 
 LOOK = {"field": "state", "done": ["OUT"], "not_done": ["READY"], "wait": ["BUSY"], "first": True}
 
@@ -62,6 +66,30 @@ def test_the_other_systems_reason_is_in_the_error(engine, sites, code, body, err
     assert last_error(engine, cid)["error"] == error and engine.case(cid)["status"] == "needs_human"
 
 
+def a_key(length):
+    return "EAAG" + base64.b64encode(random.Random(1).randbytes(400)).decode()[:length - 4]  # letters, digits, + and /
+
+
+def shows(text, key):
+    return any(key[i:i + 12] in text for i in range(len(key) - 12))
+
+
+@pytest.mark.parametrize("answer", ['{"error": {"message": "Malformed access token %s"}}', "Malformed access token %s"])
+def test_no_part_of_a_key_is_kept(engine, sites, answer):
+    key = a_key(240)
+    sites[0].reply = (400, {}, (answer % key).encode())
+    cid = run(engine, "http.post", {"url": sites[0].url + "/x", "json": {}, "auth_secret": "their_key"}, secret=key)
+    kept = json.dumps([engine.journal(cid), engine.outbox()], default=str)
+    assert "Malformed access token" in kept and not shows(kept, key)
+
+
+@pytest.mark.parametrize("length", [60, 200, 240, 420])
+def test_a_key_is_known_whole_in_pieces_and_in_other_spellings(length):
+    key = a_key(length)
+    for back in (key, key[:150] + "...", "..." + key[-40:], key.replace("/", "\\/"), quote(key, safe=""), quote(key, safe="")[:-7], json.dumps(key)):
+        assert not shows(scrub(f"bad token {back} (190)", {key}), key), back
+
+
 def test_a_page_instead_of_json_gives_no_reason(engine, sites):
     sites[0].reply = (400, {}, b"<html>Bad Request</html>")
     assert last_error(engine, run(engine, "http.get", {"url": sites[0].url + "/x"}))["error"] == "HTTP 400"
@@ -70,3 +98,11 @@ def test_a_page_instead_of_json_gives_no_reason(engine, sites):
 def test_a_refusal_that_will_pass_is_tried_again(engine, sites):
     sites[0].reply = (400, {}, b'{"error": {"message": "try later", "is_transient": true}}')
     assert engine.case(run(engine, "http.get", {"url": sites[0].url + "/x"}))["status"] == "running"
+
+
+def test_blanking_leaves_other_text_alone():
+    key = a_key(60)
+    other = {"text": f"key {key[:30]} and {key[-25:]}, not {key[:19]} or EAAG", "n": [1, None, "fine"]}
+    assert scrub(other, {key, "short-one"}) == {"text": f"key *** and ***, not {key[:19]} or EAAG", "n": [1, None, "fine"]}
+    lines = "-----BEGIN PRIVATE KEY-----\nabc def\nghi jkl\nmno\n-----END PRIVATE KEY-----"
+    assert scrub(f"bad key: {lines[:50]} (cut)", {lines}) == "bad key: *** (cut)"

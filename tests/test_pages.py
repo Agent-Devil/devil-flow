@@ -7,7 +7,7 @@ import pytest
 
 from devil_flow import outgoing
 from devil_flow.steps import core
-from tests.test_outgoing import last_error, run, sites  # noqa: F401 - sites is a fixture
+from test_outgoing import last_error, run, sites  # noqa: F401 - sites is a fixture
 
 ROWS = [{"id": i} for i in range(7)]
 

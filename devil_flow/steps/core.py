@@ -271,7 +271,7 @@ class _Http(StepType):
                 raise DataError(f"{e}. Ask for less at a time")
             status, got, raw = 200, {}, b""  # the write went through; only its answer is of no use
         except urllib.error.HTTPError as e:
-            whole = e.read(20_000).decode("utf-8", "replace")
+            whole = ctx.scrub(e.read(20_000).decode("utf-8", "replace"))  # before anything is cut off
             body, (why, passing) = whole[:500], _reason(whole)
             wait = {k: v for k, v in {"retry_after_s": outgoing.wait_asked(e.headers, ctx.now.timestamp())}.items() if v}
             if 300 <= e.code < 400:  # only a write gets here. After 302 and 303 the other system may well have done it
@@ -294,7 +294,7 @@ class _Http(StepType):
             parsed = json.loads(body) if body else None
         except ValueError:
             parsed = None
-        return {"status": status, "json": parsed, "text": None if parsed is not None else body[:2000]}, got, len(raw)
+        return {"status": status, "json": parsed, "text": None if parsed is not None else ctx.scrub(body)[:2000]}, got, len(raw)
 
 
 class HttpGetStep(_Http):
@@ -457,7 +457,7 @@ class HttpPostStep(_Http):
                 if value not in c["not_done"]:
                     why = got["json"].get(c["why"]) if c.get("why") and isinstance(got["json"], dict) else None
                     raise DataError((c.get("failed", {}).get(value) or f"the other system isn't ready for this: {c['field']} is {value}. Nothing was sent")
-                                    + (f' (it says "{str(why)[:200]}")' if why else ""), answered=True)
+                                    + (f' (it says "{ctx.scrub(str(why))[:200]}")' if why else ""), answered=True)
             except StepError as e:
                 e.details["not_applied"] = True  # we only looked
                 raise

@@ -47,7 +47,9 @@ def _labels(raw) -> list[dict]:
 
 # ---------------------------------------------------------------------- Classify
 
-NO_EFFORT = ("claude-haiku-4", "claude-sonnet-4-5", "claude-3")  # models that refuse a request with an effort in it
+# models that refuse a request with an effort in it (-4-0 and -4-2: the first Claude 4 models, whose names go on with 0 or a date)
+NO_EFFORT = ("claude-haiku-4", "claude-sonnet-4-5", "claude-sonnet-4-0", "claude-sonnet-4-2", "claude-opus-4-0", "claude-opus-4-1", "claude-opus-4-2",
+             "claude-3")
 _CUT_SHORT = {"max_tokens": "the answer was cut off", "model_context_window_exceeded": "the text is too long",
               "refusal": "Claude declined to answer this one", "schema_enforcement_failed": "the answer had the wrong form"}
 
@@ -78,7 +80,7 @@ def call_claude(ctx, model: str, system: str, user: str, schema: dict, max_token
 
 
 def _refused(ctx, model: str, e: urllib.error.HTTPError) -> StepError:
-    msg = e.read(2000).decode("utf-8", "replace")[:300]
+    msg = ctx.scrub(e.read(20_000).decode("utf-8", "replace"))[:300]
     if e.code in (401, 403):
         return PermanentError(f"Claude refused the key (HTTP {e.code})", body=msg, answered=True)
     if e.code == 402 or (e.code in (400, 429) and re.search(r"credit balance|spend(ing)? limit|usage limit", msg, re.I)):
