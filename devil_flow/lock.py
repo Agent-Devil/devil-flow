@@ -151,7 +151,7 @@ class Locks:
         keys = self._counting(tenant, user_id)
         if not keys:
             waiting = self.list(tenant, user_id)
-            raise AccessDenied("your phone's lock counts a day after you set it up" if waiting else "set up your phone's lock first")
+            raise AccessDenied(f"your phone's lock counts {'a day' if self.waits >= DAY else 'a minute'} after you set it up" if waiting else "set up your phone's lock first")
         return {"challenge": self.ask(tenant, user_id, purpose), "rpId": _place()[1], "timeout": ASK_LASTS * 1000, "userVerification": "required",
                 "allowCredentials": [{"type": "public-key", "id": k} for k in keys]}
 
