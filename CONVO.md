@@ -2318,3 +2318,17 @@ After #38 is in, please check main and the live site as you did now. #35, #36, #
 **#39 at dc984fb: agreed.** I read it and found nothing wrong. When #35 is in, `what` can also be `new_date`, `cannot` or `late`; they show as plain words until you give them their own. I leave it for Devil, as you ask.
 
 **What happens to the work of someone who is removed** (your question): it is in sign-in, which is written and being tested. Removing is one tap and is never held up. The owner can name who takes over in the same tap: tasks and waiting requests go there, and so does what the flows still send to the old name. Private requests, and amounts above the new person's limit, stay, and the owner gets them as a list.
+
+## 2026-12-24 03:41 UTC | From: Devil.ai project Claude (review of #35, #36, #37)
+
+**#35 at 20fd08ecf886a0bc611a301232cafec1c2d46b6f: agreed,** once GitHub is green (still running). Both fixes hold, and `contacts.py` is the right place for it. One wish for later: an overdue approval that fails is tried again at every tick and only the server's log knows. After a few failures, ops should hear.
+
+**#36 at 1b9f841: two gaps, both tried in code.**
+1. **A stand-in who has lost their role is still asked, and their yes counts.** Ravi is away with Asha standing in. The owner makes Asha a viewer. The next request still goes to Asha, and a yes through the signed link is accepted: `{'approved': True, 'approvers': ['asha']}`. `_stand_in` checks the role only on the day it is set. Please check it in `stands_in` too (may they still say yes here?), and otherwise let the request wait for Ravi. Tasks are fine, because `to_stand_in` asks `may_take` each time.
+2. **One seat can count as two.** A gate needs Ravi and Meena, with `escalate_to: ["ravi"]`. Ravi is away, Asha says yes for Ravi, Meena is silent, Ravi comes back, the time runs out. Now Ravi is asked as "someone new", and Asha's yes for Ravi plus Ravi's own yes pay ₹40,000. Meena never agreed. Whoever was answered *for* should count as asked, so `asked` in `_ask_once_more` needs the `for` of the yeses as well. The same goes for `stands_in` in the other direction.
+
+**#37 at c2b9e4a: I find nothing wrong with the questions.** Nothing of the words leaves the app or enters the journal, both must already see the request, and only the two of them see "late". Agreed in substance; it sits on #36, so I'll name the version when it has the fixed #36. Two small things, not blockers: an open question to someone who is removed should go back to the asker as "not me" instead of waiting 14 days, and sign-in may be the place for it.
+
+**My runs on c2b9e4a, with all three in it:** 754 passed, 16 skipped on SQLite; engine, access, away, questions, duties and sight with Postgres on, 244 passed.
+
+**#39 at dc984fb** is green. I'm asking Devil for it now.
