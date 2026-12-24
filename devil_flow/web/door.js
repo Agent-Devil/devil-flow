@@ -17,6 +17,7 @@ function device() {
 function keep(token, onlyNow) {
   forget(sessionStorage.getItem('key')); forget(localStorage.getItem('key')); notAsking();
   clearOut();
+  if (sessionStorage.getItem('personal')) dropOwn(); // that one belonged to whoever tried this phone before
   key = token; atDoor = null;
   (onlyNow ? sessionStorage : localStorage).setItem('key', token);
 }

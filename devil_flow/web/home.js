@@ -49,8 +49,8 @@ function say(text) {
   $('say').textContent = text;
   if (text) sayTimer = setTimeout(() => say(''), 5000);
 }
-async function call(method, path, body) {
-  const r = await fetch(path, {method, headers: {Authorization: 'Bearer ' + key, 'Content-Type': 'application/json'}, body: body && JSON.stringify(body)});
+async function call(method, path, body, token = key) {
+  const r = await fetch(path, {method, headers: {Authorization: 'Bearer ' + token, 'Content-Type': 'application/json'}, body: body && JSON.stringify(body)});
   const out = await r.json().catch(() => ({}));
   if (!r.ok) throw Object.assign(new Error(out.error || 'Something went wrong.'), {status: r.status});
   return out;
@@ -314,32 +314,40 @@ function workView(d) {
   out.push(el('p', 'all', all));
   return out;
 }
-function laterView() {
-  return [el('p', '', el('b', '', 'Not built yet.')), el('p', 'mute', 'News for your kind of work comes here, from sources that are named.')];
-}
 function go(id) { view = id; room = null; draw(); scrollTo(0, 0); }
 function draw() {
   if (floorDay !== new Date().getDay()) layFloor();
+  if (side === 'personal' && !atDoor) return drawOwn();
   const inside = Boolean(key && now && !atDoor);
+  $('cross').hidden = atDoor || !(inside ? mayCross() : ownKey); $('cross').textContent = 'Personal'; $('leave').textContent = 'Sign out';
   $('login').hidden = inside || Boolean(atDoor); $('door').hidden = !atDoor; if (atDoor && $('door').firstChild !== atDoor) $('door').replaceChildren(atDoor); $('nav').hidden = !inside; $('leave').hidden = !inside; $('view').hidden = !inside;
   $('title').textContent = inside ? VIEWS.find(v => v[0] === view)[1] : 'Your work';
   if (!inside) { shown = ''; $('view').replaceChildren(); $('tabs').replaceChildren(); return; }
-  const state = view === 'chats' && room ? 'room ' + room.id : view + JSON.stringify([now, org, half, inServer, daysOf, floorDay]), waits = {organisation: orgCount(org), chats: unread(now.rooms)};
+  const state = view === 'chats' && room ? 'room ' + room.id : view + JSON.stringify([now, org, half, inServer, daysOf, topic, floorDay]), waits = {organisation: orgCount(org), chats: unread(now.rooms)};
   drawTabs(waits);
   if (state === shown) return;
   shown = state;
-  $('view').replaceChildren(...(view === 'work' ? workView(now) : view === 'organisation' ? organisationView(org) : view === 'chats' ? (room ? room.view : chatsView(now.rooms)) : view === 'analytics' ? analyticsView(now.days) : laterView()));
+  $('view').replaceChildren(...(view === 'work' ? workView(now) : view === 'organisation' ? organisationView(org) : view === 'chats' ? (room ? room.view : chatsView(now.rooms)) : view === 'analytics' ? analyticsView(now.days) : newsView(now.stories)));
+}
+function drawOwn() {
+  $('login').hidden = $('door').hidden = true; $('nav').hidden = $('view').hidden = $('cross').hidden = false; $('leave').hidden = !own; $('leave').textContent = 'Settings'; $('cross').textContent = 'Work';
+  $('title').textContent = OWN_VIEWS.find(v => v[0] === view)[1];
+  drawTabs({friends: own ? own.asking.length : 0});
+  const state = 'personal ' + view + JSON.stringify([own, ownKey, floorDay]);
+  if (state === shown) return;
+  shown = state; $('view').replaceChildren(...ownView());
 }
 // Apart from the page, so that a new message changes its number while someone is typing.
 let tabsAt = '';
 function drawTabs(waits) {
-  const state = view + JSON.stringify([waits, floorDay, floor.line]);
+  const state = side + view + JSON.stringify([waits, floorDay, floor.line]);
   if (state === tabsAt && $('tabs').firstChild) return;
   tabsAt = state;
-  $('tabs').replaceChildren(...VIEWS.map(([id, name]) => {
-    const b = button(id === 'work' ? 'mid' : '', () => go(id), navPicture(id, id === view), waits[id] > 0 && el('i', '', waits[id]), el('span', '', name));
+  $('tabs').replaceChildren(...(side === 'work' ? VIEWS : OWN_VIEWS).map(([id, name], i) => {
+    const b = button(i === 2 ? 'mid' : '', () => go(id), navPicture(id, id === view), waits[id] > 0 && el('i', '', waits[id]), el('span', '', name));
     if (id === view) b.setAttribute('aria-current', 'page');
-    b.setAttribute('aria-label', name + (waits[id] ? ', ' + waits[id] + (id === 'chats' ? ' new' : ' waiting') : ''));
+    b.setAttribute('aria-label', name + (waits[id] ? ', ' + waits[id] + (id === 'chats' ? ' new' : ' waiting') : '') + (i === 2 ? '. Hold for ' + (side === 'work' ? 'Personal' : 'Work') : ''));
+    if (i === 2) holdToCross(b);
     return b;
   }));
   // With very large text the five words do not fit, so only the button you are on keeps its word.
@@ -347,7 +355,7 @@ function drawTabs(waits) {
   $('nav').classList.toggle('tight', [...$('tabs').querySelectorAll('span')].some(s => s.offsetWidth > s.parentElement.clientWidth));
 }
 // Nothing of one person stays for the next one on the same phone, not even hidden in the page.
-function clearOut() { now = org = null; lineAt = room = null; half = daysOf = 0; inServer = ''; view = 'work'; shown = ''; dropFiles(); closeSheet(); $('sheet').replaceChildren(); if ('speechSynthesis' in window) speechSynthesis.cancel(); }
+function clearOut() { now = org = null; lineAt = room = null; half = daysOf = 0; inServer = ''; own = null; topic = 0; if (side !== 'work') { side = 'work'; layFloor(); } view = 'work'; shown = ''; dropFiles(); closeSheet(); $('sheet').replaceChildren(); if ('speechSynthesis' in window) speechSynthesis.cancel(); }
 function leave(text) { forget(key); key = ''; clearOut(); draw(); say(text); }
 async function load() {
   if (!key || atDoor) return draw();
@@ -357,7 +365,7 @@ async function load() {
     d.news = back.news;
     d.questions = o && o.staff ? await call('GET', '/questions').catch(() => null) : null;
     await besides(d);
-    [d.rooms, d.lessons, d.days] = await Promise.all([call('GET', '/rooms').catch(() => null), call('GET', '/learning').catch(() => null), call('GET', '/days').catch(() => null)]);
+    [d.rooms, d.lessons, d.days, d.stories, d.personal] = await Promise.all([call('GET', '/rooms').catch(() => null), call('GET', '/learning').catch(() => null), call('GET', '/days').catch(() => null), call('GET', '/stories').catch(() => null), call('GET', '/personal').catch(() => null)]);
     d.sheet = o && leads(o.me) ? await call('GET', '/day-sheet').catch(() => null) : null;
     if (asked !== key) return;
     now = d; org = o || org; draw();

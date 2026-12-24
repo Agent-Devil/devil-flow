@@ -13,11 +13,15 @@ const FLOORS = [
 ];
 const darkPhone = matchMedia('(prefers-color-scheme:dark)'), calmPhone = matchMedia('(prefers-reduced-motion:reduce)');
 let floor = null, floorDay = -1;
-function layFloor() {
-  const day = new Date().getDay(), dark = darkPhone.matches, [hi, lo, line, spices] = FLOORS[day][dark ? 'd' : 'l'], rgb = [1, 3, 5].map(i => parseInt(line.slice(i, i + 2), 16)).join(' ');
-  floor = {hi, page: lo, line, spices, gold: dark ? spices[0] : '#f4b52a'}; floorDay = day;
-  const set = (k, v) => document.documentElement.style.setProperty('--' + k, v);
-  set('hi', hi); set('page', lo); set('ink', dark ? line : Muggu.mix(line, -.35)); set('gold', floor.gold); set('on-gold', dark ? lo : Muggu.mix(line, -.45)); set('link', spices[0]);
+// The Personal side lies three days further on, so the two sides never have the same colours.
+function floorFor(day, which) {
+  const dark = darkPhone.matches, [hi, lo, line, spices] = FLOORS[which === 'personal' ? (day + 3) % 7 : day][dark ? 'd' : 'l'];
+  return {hi, page: lo, line, spices, gold: dark ? spices[0] : '#f4b52a'};
+}
+function layFloor() { floorDay = new Date().getDay(); floor = floorFor(floorDay, side); paint(document.documentElement, floor); }
+function paint(on, {hi, page: lo, line, spices, gold}) {
+  const dark = darkPhone.matches, rgb = [1, 3, 5].map(i => parseInt(line.slice(i, i + 2), 16)).join(' '), set = (k, v) => on.style.setProperty('--' + k, v);
+  set('hi', hi); set('page', lo); set('ink', dark ? line : Muggu.mix(line, -.35)); set('gold', gold); set('on-gold', dark ? lo : Muggu.mix(line, -.45)); set('link', spices[0]);
   set('mute', 'color-mix(in srgb,' + line + (dark ? ' 80%,' + hi : ' 88%,' + lo) + ')'); set('rule', 'rgb(' + rgb + '/.24)'); set('wash', 'rgb(' + rgb + '/.09)');
 }
 // Specks of stone, drawn once. The policy of this page allows blob pictures only.
@@ -34,8 +38,8 @@ function drawn(size, options, upto = 1) {
   return c;
 }
 // Where each button of the bottom bar gets its picture: the same one line, round fewer dots.
-const NAV_LINE = {chats: 'two', analytics: 'pair', work: 'plus', news: 'tall', organisation: 'four'};
-const navPicture = (id, on) => drawn(id === 'work' ? 60 : 32, {shape: NAV_LINE[id], seed: id, line: on ? floor.spices[0] : floor.line, dot: on ? floor.line : floor.spices[0], width: id === 'work' ? 2.2 : 1.6, pad: id === 'work' ? 4 : 3});
+const NAV_LINE = {chats: 'two', analytics: 'pair', work: 'plus', news: 'tall', organisation: 'four', talk: 'two', status: 'oblong', mine: 'plus', share: 'hut', friends: 'nine'};
+const navPicture = (id, on) => { const mid = id === 'work' || id === 'mine'; return drawn(mid ? 60 : 32, {shape: NAV_LINE[id], seed: id, line: on ? floor.spices[0] : floor.line, dot: on ? floor.line : floor.spices[0], width: mid ? 2.2 : 1.6, pad: mid ? 4 : 3, fills: id === 'mine' ? [0, 1, 2, 3, 0].map(i => floor.spices[i]) : null}); };
 
 // A heap: powder pressed into the shape of the button it lies under, loose at the edge.
 function heap(b) {
@@ -104,6 +108,3 @@ function dayLine(day) {
   });
   return box;
 }
-
-layFloor(); layStone();
-darkPhone.addEventListener('change', () => { layFloor(); shown = ''; draw(); sweep(); });
