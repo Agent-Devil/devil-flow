@@ -330,7 +330,7 @@ function draw() {
   const inside = Boolean(key && now && !atDoor);
   $('cross').hidden = atDoor || !(inside ? mayCross() : ownKey); $('cross').textContent = 'Personal'; $('leave').textContent = 'Sign out';
   $('login').hidden = inside || Boolean(atDoor); $('door').hidden = !atDoor; if (atDoor && $('door').firstChild !== atDoor) $('door').replaceChildren(atDoor); $('nav').hidden = !inside || inTurn(); $('leave').hidden = !inside; $('view').hidden = !inside;
-  drawBrand(); $('title').textContent = inside && inTurn() ? who(org && org.me.person) || 'Your work' : inside ? VIEWS.find(v => v[0] === view)[1] : 'Your work';
+  drawBrand(); $('title').textContent = inside && inTurn() ? turnName() || 'Your work' : inside ? VIEWS.find(v => v[0] === view)[1] : 'Your work';
   if (!inside) { shown = ''; $('view').replaceChildren(); $('tabs').replaceChildren(); return; }
   const state = view === 'chats' && room ? 'room ' + room.id : view + JSON.stringify([now, org, half, inServer, daysOf, topic, drawnDay]), waits = {organisation: orgCount(org), chats: unread(now.rooms)};
   drawTabs(waits);

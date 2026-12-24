@@ -4,6 +4,7 @@
 let placeKey = localStorage.getItem('place') || '', place = null, touched = 0, told = 0, warned = false, lookedAt = 0;
 if (placeKey) key = '';
 const inTurn = () => Boolean(placeKey && key);
+const turnName = () => org && org.me ? who({id: org.me.user_id, name: org.me.name}) : ''; // at the top of the page, so that nobody works in someone else's turn
 
 function openPlace(code) {
   const yes = button('yes', async () => {

@@ -1,9 +1,13 @@
 """One phone that several people use: names, PINs, and how little it opens (counter.py)."""
+import json
+import re
+import shutil
+import subprocess
 from concurrent.futures import ThreadPoolExecutor
 
 import pytest
 
-from devil_flow import AccessDenied, Users, screen
+from devil_flow import AccessDenied, Users, home_screen, screen
 from devil_flow import counter as counter_file
 from devil_flow.api import Api, person_route
 from devil_flow.counter import LONGEST_TURN, REST, RESTS_AFTER, STOPS_AFTER, TURN, Counter, Turn
@@ -305,6 +309,18 @@ def test_a_pin_still_works_after_the_servers_key_changed(engine, here, till, mon
     monkeypatch.setattr(security, "_signing_keys", lambda: [b"new"])
     with pytest.raises(AccessDenied):
         turn(here, till, "raju")
+
+
+@pytest.mark.skipif(not shutil.which("node"), reason="needs node")
+def test_the_page_says_whose_turn_it_is(here, till):
+    """From what /me really answers during a turn, with a name on file and without one."""
+    me = turn(here, till, "raju").me()
+    web = {name: (home_screen.WEB / f"{name}.js").read_text(encoding="utf-8") for name in ("home", "counter")}
+    parts = [re.search(rf"^const {name} = .*$", web[file], re.M)[0] for file, name in (("home", "words"), ("home", "who"), ("counter", "turnName"))]
+    code = "\n".join(parts) + f"\nlet org = {{me: {json.dumps(me | {'name': None})}}};\nconst seen = [turnName()]; org.me.name = 'Raju K'; seen.push(turnName()); org = null; seen.push(turnName()); console.log(JSON.stringify(seen));"
+    out = subprocess.run(["node", "-e", code], capture_output=True, text=True, timeout=30)
+    assert json.loads(out.stdout or "null") == ["Raju", "Raju K", ""], out.stderr
+    assert "inTurn() ? turnName()" in web["home"]
 
 
 def test_over_http_also_in_the_made_up_company(engine, team, monkeypatch):
