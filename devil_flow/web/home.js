@@ -49,8 +49,8 @@ function say(text) {
   $('say').textContent = text;
   if (text) sayTimer = setTimeout(() => say(''), 5000);
 }
-async function call(method, path, body) {
-  const r = await fetch(path, {method, headers: {Authorization: 'Bearer ' + key, 'Content-Type': 'application/json'}, body: body && JSON.stringify(body)});
+async function call(method, path, body, token = key) {
+  const r = await fetch(path, {method, headers: {Authorization: 'Bearer ' + token, 'Content-Type': 'application/json'}, body: body && JSON.stringify(body)});
   const out = await r.json().catch(() => ({}));
   if (!r.ok) throw Object.assign(new Error(out.error || 'Something went wrong.'), {status: r.status});
   return out;
@@ -84,11 +84,11 @@ function inWords(n) {
 
 function sheet(title, ...children) {
   const box = $('sheet'), body = el('div', '', el('h2', '', title), ...children);
-  box.replaceChildren(body);
+  box.replaceChildren(body); delete box.dataset.hold;
   if (!box.open) box.showModal();
   return body;
 }
-const closeSheet = () => { if ($('sheet').open) $('sheet').close(); };
+const closeSheet = () => { delete $('sheet').dataset.hold; if ($('sheet').open) $('sheet').close(); }; // hold: shown only once, so only its own button closes it
 
 function field(f, n) {
   let input;
@@ -323,9 +323,11 @@ async function newDays() {
 }
 function draw() {
   if (drawnDay !== new Date().getDay()) layLook();
+  if (side === 'personal' && !atDoor) return drawOwn();
   const inside = Boolean(key && now && !atDoor);
+  $('cross').hidden = atDoor || !(inside ? mayCross() : ownKey); $('cross').textContent = 'Personal'; $('leave').textContent = 'Sign out';
   $('login').hidden = inside || Boolean(atDoor); $('door').hidden = !atDoor; if (atDoor && $('door').firstChild !== atDoor) $('door').replaceChildren(atDoor); $('nav').hidden = !inside; $('leave').hidden = !inside; $('view').hidden = !inside;
-  $('title').textContent = inside ? VIEWS.find(v => v[0] === view)[1] : 'Your work';
+  drawBrand(); $('title').textContent = inside ? VIEWS.find(v => v[0] === view)[1] : 'Your work';
   if (!inside) { shown = ''; $('view').replaceChildren(); $('tabs').replaceChildren(); return; }
   const state = view === 'chats' && room ? 'room ' + room.id : view + JSON.stringify([now, org, half, inServer, daysOf, topic, drawnDay]), waits = {organisation: orgCount(org), chats: unread(now.rooms)};
   drawTabs(waits);
@@ -333,16 +335,27 @@ function draw() {
   shown = state;
   $('view').replaceChildren(...(view === 'work' ? workView(now) : view === 'organisation' ? organisationView(org) : view === 'chats' ? (room ? room.view : chatsView(now.rooms)) : view === 'analytics' ? analyticsView(now.days) : newsView(now.stories)));
 }
+function drawOwn() {
+  $('login').hidden = $('door').hidden = true; $('nav').hidden = $('view').hidden = $('cross').hidden = false; $('leave').hidden = !own; $('leave').textContent = 'Settings'; $('cross').textContent = 'Work';
+  drawBrand(); $('title').textContent = OWN_VIEWS.find(v => v[0] === view)[1];
+  drawTabs({friends: own ? own.asking.length : 0});
+  if (view === 'share' && shown.startsWith('personal share') && sharing.words && document.activeElement.tagName === 'TEXTAREA') return; // someone is writing: what is new shows afterwards
+  const state = 'personal ' + view + JSON.stringify([own, ownKey, drawnDay]);
+  if (state === shown) return;
+  shown = state; $('view').replaceChildren(...ownView());
+}
 // Apart from the page, so that a new message changes its number while someone is typing.
 let tabsAt = '';
+const barOf = which => { const all = which === 'work' ? VIEWS : OWN_VIEWS, [p, q, r, s] = lookFor(which).tabs; return [p, q, all[2][0], r, s].map(id => all.find(v => v[0] === id)); };
 function drawTabs(waits) {
-  const state = view + JSON.stringify([waits, drawnDay, hue.page]);
+  const state = side + view + JSON.stringify([waits, drawnDay, hue.page]);
   if (state === tabsAt && $('tabs').firstChild) return;
   tabsAt = state;
-  $('tabs').replaceChildren(...VIEWS.map(([id, name]) => {
-    const b = button(id === 'work' ? 'mid' : '', () => go(id), el('span', 'pic', icon(id)), waits[id] > 0 && el('b', '', waits[id]), el('span', 'word', name));
+  $('tabs').replaceChildren(...barOf(side).map(([id, name], i) => {
+    const b = button(i === 2 ? 'mid' : '', () => go(id), el('span', 'pic', icon(id)), waits[id] > 0 && el('b', '', waits[id]), el('span', 'word', name));
     if (id === view) b.setAttribute('aria-current', 'page');
-    b.setAttribute('aria-label', name + (waits[id] ? ', ' + waits[id] + (id === 'chats' ? ' new' : ' waiting') : ''));
+    b.setAttribute('aria-label', name + (waits[id] ? ', ' + waits[id] + (id === 'chats' ? ' new' : ' waiting') : '') + (i === 2 ? '. Hold for ' + (side === 'work' ? 'Personal' : 'Work') : ''));
+    if (i === 2) holdToCross(b);
     return b;
   }));
   // With very large text the five words do not fit, so only the button you are on keeps its word.
@@ -350,8 +363,8 @@ function drawTabs(waits) {
   $('nav').classList.toggle('tight', [...$('tabs').querySelectorAll('.word')].some(s => s.offsetWidth > s.parentElement.clientWidth));
 }
 // Nothing of one person stays for the next one on the same phone, not even hidden in the page.
-function clearOut() { scenes.clear(); now = org = null; room = null; half = daysOf = topic = 0; drafts.clear(); inServer = ''; view = 'work'; shown = ''; dropFiles(); closeSheet(); $('sheet').replaceChildren(); if ('speechSynthesis' in window) speechSynthesis.cancel(); }
-function leave(text) { forget(key); key = ''; clearOut(); draw(); say(text); }
+function clearOut() { scenes.clear(); now = org = looks = trying = null; ownLook = {}; room = null; half = daysOf = 0; drafts.clear(); inServer = ''; own = null; Object.assign(sharing, freshShare()); topic = 0; side = 'work'; layLook(); view = 'work'; shown = ''; dropFiles(); closeSheet(); $('sheet').replaceChildren(); if ('speechSynthesis' in window) speechSynthesis.cancel(); }
+function leave(text) { if (!ownPhone()) sessionStorage.removeItem('personal'); forget(key); key = ''; findOwn(); clearOut(); draw(); say(text); }
 async function load(days = true) {
   if (!key || atDoor) return draw();
   const asked = key;
@@ -362,10 +375,11 @@ async function load(days = true) {
     d.questions = o && o.staff ? await call('GET', '/questions').catch(() => null) : null;
     await besides(d);
     let counted;
-    [d.rooms, d.lessons, counted, d.stories] = await Promise.all([call('GET', '/rooms').catch(() => null), call('GET', '/learning').catch(() => null), days ? call('GET', '/days').catch(() => null) : null, call('GET', '/stories').catch(() => null)]);
+    let l;
+    [d.rooms, d.lessons, counted, d.stories, d.personal, l] = await Promise.all([call('GET', '/rooms').catch(() => null), call('GET', '/learning').catch(() => null), days ? call('GET', '/days').catch(() => null) : null, call('GET', '/stories').catch(() => null), call('GET', '/personal').catch(() => null), call('GET', '/look').catch(() => null)]);
     d.sheet = o && leads(o.me) ? await call('GET', '/day-sheet').catch(() => null) : null;
     if (asked !== key) return;
-    d.days = counted || (now && now.days); now = d; org = o || org; draw();
+    d.days = counted || (now && now.days); now = d; org = o || org; tookLooks(l); draw();
     if (d.sheet && view === 'work') sheetRead();
   } catch (err) {
     if (asked !== key) return;

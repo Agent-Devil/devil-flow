@@ -3,6 +3,7 @@
 let daysOf = 0; // 0 is this person, then one for each team
 const dayShare = (due, done) => due > 0 ? Math.min(1, done / due) : done > 0 ? 1 : 0;
 const dayTile = share => { const t = el('i', 'fill' + (share < 0 ? ' none' : share === 1 ? ' full' : '')); t.style.setProperty('--part', Math.max(0, share) * 100 + '%'); return t; };
+const hidden = what => lookFor('work').hide.includes(what);
 function analyticsView(d) {
   if (!d) return [el('p', 'mute', 'These numbers can\'t be shown right now.')];
   const places = (now.lessons && now.lessons.teams) || [], sides = [{name: 'Me', ...d.me}, ...d.teams.map(t => ({...t, server: (places.find(p => p.id === t.id) || {}).server}))], x = sides[daysOf] || sides[0];
@@ -16,7 +17,7 @@ function analyticsView(d) {
     b.setAttribute('aria-label', name + ': ' + text); return b;
   }));
   return [top, el('section', 'first', el('h2', 'large', total ? things(total) + ' finished in five weeks' : 'Nothing finished yet'),
-    el('p', 'mute', days ? 'On ' + full + ' of ' + days + (days === 1 ? ' day' : ' days') + ' with work, at least as much was finished as had to be ready. Those days shine. Tap a day.' : 'Each day with work shows here.'), days > 1 && daysChart(...[d.days, x.due, x.done].map(list => list.filter((v, i) => had[i])), 'Finished each day beside what had to be ready. The same numbers are in the calendar below.'), days > 1 && el('p', 'key', el('i', 'one'), 'Finished', el('i', 'two'), 'Had to be ready'), grid, tell)].filter(Boolean);
+    el('p', 'mute', days ? 'On ' + full + ' of ' + days + (days === 1 ? ' day' : ' days') + ' with work, at least as much was finished as had to be ready. Those days shine.' + (hidden('calendar') ? '' : ' Tap a day.') : 'Each day with work shows here.'), days > 1 && !hidden('chart') && daysChart(...[d.days, x.due, x.done].map(list => list.filter((v, i) => had[i])), 'Finished each day beside what had to be ready.' + (hidden('calendar') ? '' : ' The same numbers are in the calendar below.')), days > 1 && !hidden('chart') && el('p', 'key', el('i', 'one'), 'Finished', el('i', 'two'), 'Had to be ready'), !hidden('calendar') && grid, !hidden('calendar') && tell)].filter(Boolean);
 }
 // Two or more choices at the top of a page, with a line of light under the chosen one.
 function tabs(names, chosen, pick) {

@@ -82,9 +82,10 @@ function organisationView(o) {
     fields: [], action: 'Make it', send: async () => null, after: () => showCode('Scan to join', 'Whoever scans it asks to join, and shows you a number.', '/join-code', {})}), 'Bring someone in')));
   if (o.staff) out.push(awayPart(o));
   if (leads(o.me)) out.push(lockPart(o));
+  out.push(lookPart(o));
   out.push(el('section', '', el('h2', '', 'Where you are signed in'), el('ul', 'rows', ...o.devices.map(d => row(d.name, d.this ? 'This one' : since(d.seen_at).replace('since', 'Last used'),
     !d.this && button('btn', () => act(() => call('POST', '/sign-out', {device: d.id}), 'Signed out there.'), 'Sign out')))),
     !o.devices.length && el('p', 'mute', 'You came in with an access key.'),
     button('btn', () => showCode('Sign in on another phone', 'It works once, for ten minutes. Anyone who scans it is signed in as you, so show it to nobody.', '/sign-in/codes', {}), 'Add my other phone or computer')));
-  return out;
+  return out.filter(Boolean);
 }
