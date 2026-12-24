@@ -32,7 +32,8 @@ FLOWS = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 FIRST_FLOWS = ("instagram_post", "data_sync", "lead_followup")
 ASK_FLOWS = ("leave_request", "spend_request")  # what the staff can ask for on the start page (/home)
 TENANT = "kaveri"
-PEOPLE = {"brand_manager": "manager", "marketing_head": "manager", "asha": "member", "ravi": "manager", "ops": "manager", "kavya": "owner"}
+PEOPLE = {"brand_manager": "manager", "marketing_head": "manager", "asha": "member", "ravi": "manager", "ops": "manager", "kavya": "owner",
+          "farah": "member", "joseph": "member", "lakshmi": "member"}
 OPEN_TO = {"ops": FIRST_FLOWS, "marketing_head": ("instagram_post",), "brand_manager": ("instagram_post",), "ravi": ("lead_followup",)}
 
 POSTS = [
@@ -71,6 +72,9 @@ JOBS = {  # for the weeks before today
     "brand_manager": ("Plan next week's posts", "Answer comments"),
     "marketing_head": ("Look at last week's numbers", "Talk to the printer"),
     "kavya": ("Walk through the store", "Call one customer"),
+    "farah": ("Fill the shelves", "Check the till"),
+    "joseph": ("Drive the morning round", "Bring the empty crates back"),
+    "lakshmi": ("Taste the new batch", "Clean the grinder"),
 }
 TALK = [  # room, who, words, the request it points to
     ("Notices", "kavya", "The shop is closed on 26 January. Please move deliveries to the 27th.", None),
