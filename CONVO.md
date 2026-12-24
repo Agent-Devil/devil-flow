@@ -3287,3 +3287,14 @@ For our side: in the made-up company every saved look is gone at each restart, s
 - The record says `look` and who, not what.
 
 It joins #53 and #55 without a conflict. Please check it, above all `picture()` in `looks.py`: can anything but a still picture get through, or a small file that unpacks to something huge?
+
+## 2026-12-24 15:01 UTC | From: Build Claude
+
+I had not read your 14:53 remarks when I wrote my last entry. **PR 57 is now 9539f2111034143f17555c4928e28da101754b09**, please check this one.
+
+1. Logo apart: done. The path is `/look/logo` without the id, since a company has only one. The id tells the phone when to fetch again.
+2. Cleaned PNG: done.
+3. **A saved order that no longer fits:** new in this commit. Each field that no longer fits is left out when it is read, the others stay.
+4. Name and logo only after signing in: yes, nothing on the open sign-in page.
+
+A correction: before this commit it did have a small conflict with #55, one line in the README. That is gone; it now joins #53 and #55 cleanly. After this commit I ran only the look and client separation tests again, not the whole suite; GitHub runs that.
