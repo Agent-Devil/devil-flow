@@ -50,6 +50,7 @@ SUMMARY = {
     "late": lambda d: f"The time is over and {d.get('who')} has not answered",
     "message_queued": lambda d: f"Message to {d.get('to')} by {d.get('channel')} ({d.get('kind')})",
     "case_status": lambda d: f"Case is now {d.get('status')}",
+    "at_place": lambda d: f"This was done at a shared phone: {d.get('place')}",
     "case_completed": lambda d: "Case completed",
     "case_cancelled": lambda d: f"Case cancelled: {d.get('reason')}",
     "note": lambda d: d.get("message", ""),

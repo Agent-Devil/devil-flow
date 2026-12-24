@@ -91,7 +91,7 @@ Public routes, each with its own check:
   POST /join                               {code, name, job?, device?} -> {token, number, expires_at}
   POST /join/check                         {token} -> {state: waiting|in|refused|over}
   POST /place/open                         {code, device?} -> {token}  the phone belongs to the counter now (counter.py)
-  POST /place/look                         {token} -> {place, people: [{id, name, pin: set|missing|resting}], quiet_seconds}
+  POST /place/look                         {token} -> {place, people: [{id, name, pin: set|missing|resting, rests_until}], quiet_seconds}
   POST /place/enter, /place/pin            {token, user_id, pin}, or with the owner's {code} -> {token} for this person's turn
   GET  /approve?id=&d=&sig=                a confirm page for a link sent to an approver (signature checked)
   POST /approve                            the confirm page's form
@@ -215,7 +215,10 @@ def person_route(s: Session, method: str, path: str, q: dict, body: dict) -> tup
     """What a logged-in person asked for, with everyone's name filled in."""
     if isinstance(s, Turn):
         s.allow(method, path)
-    code, answer, *more = _person_route(s, method, path, q, body)
+    if isinstance(s, Turn) and method == "POST":
+        code, answer, *more = s.noted(path, lambda: _person_route(s, method, path, q, body))
+    else:
+        code, answer, *more = _person_route(s, method, path, q, body)
     return code, with_names(s.sight.store, s.user.tenant, answer), *more
 
 

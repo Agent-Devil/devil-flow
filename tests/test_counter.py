@@ -3,7 +3,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 import pytest
 
-from devil_flow import AccessDenied, Users
+from devil_flow import AccessDenied, Users, screen
 from devil_flow import counter as counter_file
 from devil_flow.api import Api, person_route
 from devil_flow.counter import LONGEST_TURN, REST, RESTS_AFTER, STOPS_AFTER, TURN, Counter, Turn
@@ -104,8 +104,58 @@ def test_own_work_can_be_done_here(engine, team, here, till):
     assert mine["case_id"] == cid and get(raju, f"/cases/{cid}/card")["sees"] == "own"
     post(raju, f"/cases/{cid}/steps/t/finish", {"output": {}})
     engine.run_until_idle()
-    assert engine.case(cid)["status"] == "completed"
-    assert [e["actor"] for e in engine.journal(cid) if e["kind"] == "human_done" or e["actor"] == "raju"][:1] == ["raju"]
+    assert engine.case(cid)["status"] == "completed" and engine.verify_chain(cid)[0]
+    assert "This was done at a shared phone: The till" in team["boss"].audit(cid)
+    with pytest.raises(Exception, match="not waiting|no longer|already|is done|not"):
+        post(raju, f"/cases/{cid}/steps/t/finish", {"output": {}})
+    assert [e["actor"] for e in engine.journal(cid) if e["kind"] == "at_place"] == ["raju"]  # nothing done, nothing noted
+
+
+def test_a_day_a_no_and_handing_on(engine, team, here, till):
+    engine.publish({"flow": "count", "steps": {"t": {"type": "human.task", "params": {"title": "Count the shelf", "assignee": "raju"}}}})
+    cid, _ = team["imran"].start_case("count", {})
+    engine.run_until_idle()
+    raju = turn(here, till, "raju")
+    post(raju, f"/cases/{cid}/steps/t/new-date", {"day": "2026-01-03", "reason": "busy"})
+    post(raju, f"/cases/{cid}/steps/t/cannot", {"reason": "no ladder"})
+    post(raju, f"/cases/{cid}/steps/t/hand-on", {"to": "imran"})
+    assert engine.assignee(cid, "t") == "imran" and len([e for e in engine.journal(cid) if e["kind"] == "at_place"]) == 3
+
+
+def test_questions_photos_and_forms_say_where_too(engine, team, here, till):
+    cid = ask(engine, team, 0)
+    imran = turn(here, till, "imran")
+    asked = post(imran, f"/cases/{cid}/questions", {"to": get(imran, f"/cases/{cid}/people")["people"][0]["id"], "words": "When?"})["id"]
+    post(imran, f"/questions/{asked}/withdraw")
+    post(imran, f"/cases/{cid}/originals", {"words": "a ladder"})
+    assert len([e for e in engine.journal(cid) if e["kind"] == "at_place"]) == 3 and engine.verify_chain(cid)[0]
+
+
+def test_what_customers_can_read_on_the_phone(engine, team, here, till):
+    for who, name in (("raju", "Raju Rao"), ("imran", "Imran Khan"), ("ravi", "raju Sen")):
+        team["boss"].name_person(who, name, "Cashier")
+    people = here.look(till)["people"]
+    assert [p["name"] for p in people] == ["boss", "Imran", "Raju R.", "raju S.", "vik"]
+    assert all(set(p) == {"id", "name", "pin", "rests_until"} for p in people)
+
+
+def test_a_wrong_pin_says_how_many_tries_are_left(engine, team, here, till):
+    said = []
+    for _ in range(RESTS_AFTER):
+        with pytest.raises(AccessDenied) as e:
+            here.enter(till, "raju", "918273")
+        said.append(str(e.value))
+    assert said[0].endswith("4 more tries") and said[3].endswith("1 more try") and said[4] == "that is not the PIN"
+    assert get(team["raju"], "/me")["user_id"] == "raju"  # their own phone goes on
+
+
+def test_what_waits_for_a_yes_is_not_shown_here(engine, team, here, till):
+    cid = ask(engine, team, 60000)
+    assert screen.data(team["boss"])["mine"]
+    boss = turn(here, till, "boss")
+    assert "60000" not in str(get(boss, "/app/data")) and "ladder" not in str(get(boss, "/app/data"))
+    assert get(boss, f"/cases/{cid}/card") == {"case_id": cid, "sees": "none", "state": "waiting"}
+    assert get(turn(here, till, "imran"), f"/cases/{cid}/card")["sees"] == "own"
 
 
 def test_a_private_request_is_not_shown_here(engine, team, here, till):
@@ -151,7 +201,7 @@ def test_many_guesses_at_the_same_moment(engine, here, till):
             return str(e)
     with ThreadPoolExecutor(8) as pool:
         said = list(pool.map(guess, range(24)))
-    assert said.count("that is not the PIN") == RESTS_AFTER
+    assert sum("not the PIN" in (s or "") for s in said) == RESTS_AFTER
 
 
 @pytest.mark.parametrize("pin", ["111111", "121212", "123456", "654321", "890123", "123123", "12345", "1234567", "12a456", "१२३४५७", 480913, None])

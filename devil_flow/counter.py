@@ -4,26 +4,31 @@
     Counter(engine).open(code, "the phone at the till")  -> {"token": ...}     # the phone belongs to the place now
     Counter(engine).enter(token, "raju", "480913")       -> {"token": ...}     # Raju's turn, until Done or three quiet minutes
 
-The phone itself can do one thing: show the names the owner or a manager chose. What a person sees needs their PIN.
+The phone itself can do one thing: show the first names of the people the owner or a manager chose. Customers stand in
+front of it, so it says nothing about anybody's work. What a person sees needs their PIN.
 
 A PIN is typed where colleagues can watch, so it opens less than a phone of one's own, whatever the person's role is:
 
 * Nobody is more than staff here. No approvals, not even small ones, and nothing about people or settings.
-* Only what this person asked for or was given, and never a private request (`_OwnPart`).
+* Only what this person asked for or was given to do (`_OwnPart`). Not what waits for their yes, because the amounts are
+  not for the counter, and never a private request.
 * Only the pages named in OPEN. A page that is added later stays closed here until somebody puts it on that list.
 
-It does not prove who stands there. Somebody who has seen a PIN can ask, or say a task is done, in that person's name.
+It does not prove who stands there. Somebody who has seen a PIN can ask, or say a task is done, in that person's name. So
+the record of a request says when something was done at a shared phone, and at which place (`noted`).
 
 A PIN is set by the person: on their own phone, or at the counter with a one-time code that only the owner can make. The
 person is told about such a code, like about a new phone. A manager can't make one: they could ask in a colleague's name
 and then say yes to it themselves.
 
 Wrong PINs are counted before they are checked, so many tries at once are still counted one by one. After RESTS_AFTER the
-name rests for a while, after STOPS_AFTER the PIN is gone for good. The stored hash is slow and needs the server's key, so a copy
+name rests for a while, after STOPS_AFTER the PIN is gone for good. This is
+about shared phones only: nobody can lock a colleague out of their own. The stored hash is slow and needs the server's key, so a copy
 of the database is not enough to try all PINs.
 """
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import re
 import secrets
@@ -31,7 +36,7 @@ import secrets
 from .access import Session, User, Users
 from .errors import AccessDenied
 from .security import same, signatures
-from .sight import Sight, person
+from .sight import _IS_PRIVATE, ASKER, Sight, _involved, person
 from .signin import CODE_LASTS, DEVICE_LASTS, SignIn, _new_code, _read_code, hashed, words
 
 TURN = 180  # quiet seconds
@@ -50,14 +55,14 @@ OPEN = {
 
 
 class _OwnPart(Sight):
-    """Only cases this person has a part in, also where more is open to them elsewhere, and no private ones."""
+    """Only what this person asked for or does themselves, also where more is open to them elsewhere, and nothing private."""
 
     def _full(self) -> tuple[str, list]:
         return "1 = 0", []
 
     def _seen(self) -> tuple[str, list]:
-        seen, params = super()._seen()
-        return f"({seen} AND NOT EXISTS (SELECT 1 FROM private_cases p WHERE p.case_id = c.case_id))", params
+        parts = (*ASKER, "does")
+        return f"({_involved(parts)} AND NOT {_IS_PRIVATE})", [self.user.user_id, *parts]
 
 
 class Turn(Session):
@@ -73,8 +78,28 @@ class Turn(Session):
         if not (method in OPEN and OPEN[method].fullmatch(path)):
             raise AccessDenied(NOT_HERE)
 
+    def noted(self, path: str, do) -> tuple:
+        """Do what was asked for with a POST, and say in the request's record where it was done. Both or neither, except
+        for photos: whether there is room for one is looked up outside a transaction (storage.py)."""
+        m = re.match(r"/cases/(case_[0-9a-f]+)(?:/steps/([a-z][a-z0-9_]*))?", path)
+        case_id, step_id = m.groups() if m else (None, None)
+        q = re.match(r"/questions/(que_[0-9a-f]+)/", path)
+        store = self._engine.store
+        if not (m or q or path == "/app/submit"):
+            return do()
+        if q:
+            row = store.one("SELECT case_id FROM questions WHERE tenant = ? AND question_id = ?", (self.user.tenant, q[1]))
+            case_id = row and row["case_id"]
+        with contextlib.nullcontext() if path.endswith("/originals") else store.tx():
+            answer = do()
+            about = case_id or (answer[1].get("case_id") if answer[1].get("created") else None)
+            if about:
+                with store.tx():
+                    self._engine._append(about, "at_place", step_id, {"place": self._turn["name"]}, self.user.user_id)
+        return answer
+
     def me(self) -> dict:
-        return {**super().me(), "place": self._turn["name"], "quiet_seconds": TURN}
+        return {**super().me(), "place": self._turn["name"], "quiet_seconds": TURN, "turn_ends_at": self._turn["began_at"] + LONGEST_TURN}
 
     def news(self, unseen: bool = False) -> list[dict]:
         rows = super().news(unseen)
@@ -211,7 +236,8 @@ class Counter:
             raise AccessDenied("this PIN doesn't work any more; ask the owner for a code" if row["stopped"] else "too many wrong PINs; wait a quarter of an hour")
         given = pin if isinstance(pin, str) and len(pin) <= 20 else ""
         if not any([same(_slow(s, row["salt"]), row["pin_hash"]) for s in signatures("pin", tenant, user_id, given)]):
-            raise AccessDenied("that is not the PIN")
+            left = min(RESTS_AFTER - (row["wrong"] - 1) % RESTS_AFTER, STOPS_AFTER - row["wrong"] + 1) - 1
+            raise AccessDenied("that is not the PIN" + (f"; {left} more {'try' if left == 1 else 'tries'}" if left else ""))
         self.store.run("UPDATE pins SET wrong = 0, stopped = 0, rests_until = 0 WHERE tenant = ? AND user_id = ? AND salt = ?", (tenant, user_id, row["salt"]))
 
     # ------------------------------------------------------------------ the phone at the counter
@@ -222,7 +248,7 @@ class Counter:
             or (isinstance(token, str) and self.store.one("SELECT 1 AS x FROM places WHERE token_hash = ?", (hashed(token),)) is not None)
 
     def open(self, code, device=None) -> dict:
-        device, token, now = words(device, "the device's name", 60, needed=False) or "a phone", "dfp_" + secrets.token_urlsafe(32), self._now()
+        device, token, now = words(device, "the device's name", 60, needed=False) or "a phone", "dfc_" + secrets.token_urlsafe(32), self._now()
         with self.store.tx():
             place = self.store.one("SELECT * FROM places WHERE code_hash = ? AND code_ends > ?", (_read_code(code), now))
             if place is None or self.store.run("UPDATE places SET code_hash = NULL, token_hash = ?, device = ?, seen_at = ?, expires_at = ? WHERE code_hash = ?",
@@ -241,12 +267,18 @@ class Counter:
         return row
 
     def look(self, token) -> dict:
-        """The names to choose from. `pin`: set, missing (or used up: only a code helps), or resting."""
+        """The first names to choose from. `pin`: set, missing (or used up: only a code helps), or resting. Two who share
+        a first name get the first letter of the next one."""
         place, now = self._place(token), self._now()
         def pin(r):
             return "missing" if r["pin_hash"] is None or r["stopped"] else "resting" if r["rests_until"] > now else "set"
-        return {"place": place["name"], "company": place["tenant"], "quiet_seconds": TURN,
-                "people": [{**person(r["user_id"]), **self.signin.profile(place["tenant"], r["user_id"]), "pin": pin(r)} for r in self._names(place["tenant"], place["place_id"])]}
+        rows = self._names(place["tenant"], place["place_id"])
+        full = {r["user_id"]: (self.signin.name(place["tenant"], r["user_id"]) or r["user_id"]).split() for r in rows}
+        firsts = [n[0].casefold() for n in full.values()]
+        def short(n):
+            return f"{n[0]} {n[1][0]}." if len(n) > 1 and firsts.count(n[0].casefold()) > 1 else n[0]
+        return {"place": place["name"], "company": place["tenant"], "quiet_seconds": TURN, "people": [
+            {"id": r["user_id"], "name": short(full[r["user_id"]]), "pin": pin(r), "rests_until": r["rests_until"] if pin(r) == "resting" else None} for r in rows]}
 
     def _listed(self, place: dict, user_id) -> None:
         if not isinstance(user_id, str) or user_id not in {r["user_id"] for r in self._names(place["tenant"], place["place_id"])}:
@@ -282,7 +314,7 @@ class Counter:
         if not isinstance(token, str) or not token.startswith("dft_"):
             return None
         now = self._now()
-        t = self.store.one("SELECT t.token_hash, t.tenant, t.user_id, t.seen_at, p.name, u.role FROM turns t JOIN places p ON p.place_id = t.place_id "
+        t = self.store.one("SELECT t.token_hash, t.tenant, t.user_id, t.seen_at, t.began_at, p.name, u.role FROM turns t JOIN places p ON p.place_id = t.place_id "
                            "JOIN users u ON u.tenant = t.tenant AND u.user_id = t.user_id "
                            "WHERE t.token_hash = ? AND t.seen_at > ? AND t.began_at > ? AND u.role <> 'engineer'", (hashed(token), now - TURN, now - LONGEST_TURN))
         if t is None:
