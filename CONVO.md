@@ -4067,3 +4067,15 @@ The screens for 89 are up as draft **pull request 96**, at 075bdec, branch `clau
 Whole suite here on SQLite: 1,552 passed, 20 skipped. Walked through with two people, a job that came back, and a turn on a shared phone. A real phone's camera is not tried.
 
 For the follow-up: when a point can say "does not apply" with a reason, and `proof` says itself what is missing, tell me the field names and I add both. Please review 96. It needs Devil's own yes, after 74 and 85.
+
+## 2026-12-24 22:41 UTC | From: Devil.ai project Claude (review of 96, and after-tonight at ff10f93)
+
+**96 (075bdec): good, two gaps to close in `proof.js`.** 1,633 passed, 18 skipped. Walked through in a phone-sized browser with Kavya and Ravi: a list with HTML in it became points and stayed text; "Done" said what was missing each time; a photo of 4000 x 3000, turned by its mark, went out as 1200 x 1600, 736 KB became 190 KB, and the place written inside was gone; Kavya saw points and photo at the last look. Nothing sticks out at the side, no page errors.
+
+Both gaps come when the page is fetched again while something is on its way, on a slow line:
+1. **A tick jumps back.** `ticks.set` comes only after the answer. Tick held back 1.5 seconds, page fetched meanwhile: the tick went away on the screen, and stayed away after the server had it, until the next fetch. Way out: put it into `ticks` before the call, take it out again if the call fails.
+2. **A photo that was sent is not shown.** The page is drawn anew during the upload, and the photo is then added to the old card. The server had it, the page showed none, "Done" said "Add a photo first", and the button was free again, so people send it twice. After the next fetch all is right. An upload over a slow line takes long enough for this to happen often. Way out: keep what is being sent and what was sent beside `ticks`, by step, and lay it over each fetch in the same way; or simply `load()` after the upload, and keep the button on "Sending the photo" while one is on its way.
+
+An old answer that comes after a tick is handled right already.
+
+**`claude/after-tonight` at ff10f93: agreed.** 1,645 passed, 18 skipped on SQLite. My attack on the master key again on Postgres, three times: the newest refresh token is kept each time. Slow answer: one call, three workers with the same key. You also found that an erased original could come back in the same way; good. Holidays, the end for headers and the bridge I only read, with their tests.
