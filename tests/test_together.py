@@ -83,6 +83,22 @@ def test_money_goes_one_by_one(engine, world, registry, monkeypatch):
     assert world.status(ids) == ["needs_human"] * 2 and together.groups(world.eng) == []
 
 
+def test_a_step_that_pays_only_in_the_new_version(engine, world, registry, monkeypatch):
+    monkeypatch.setattr(type(engine), "_check_money_guard", lambda *a: None)
+    monkeypatch.setattr("devil_flow.engine.validate", lambda *a, **kw: [])
+
+    def no(ctx, p):
+        raise DataError("no", not_applied=True)
+    registry.add(FunctionStep("x.call", no, side_effect="write"))
+    registry.add(FunctionStep("x.pay", no, side_effect="money"))
+    ids = []
+    for i, kind in enumerate(("x.call", "x.pay")):
+        engine.publish({"flow": "pay", "case_key": "=trigger.id", "steps": {"p": {"type": kind}}})
+        ids += world.start(1, flow="pay", first=i)
+    g, = together.groups(world.eng)
+    assert g["steps"] == [(ids[0], "p")]
+
+
 def test_clients_and_roles(engine, world):
     ids, theirs = world.start(2), world.start(2, tenant=B)
     boss, staff = (Session(engine, User(A, n, role)) for n, role in (("boss", "owner"), ("ravi", "staff")))

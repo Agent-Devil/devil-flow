@@ -26,14 +26,20 @@ def groups(engine, may=None) -> list[dict]:
     """[{group, flow, step, error, count, since, steps: [(case_id, step_id)]}], the largest first.
     `may(case_ids)` gives those of the cases the asker may work on; None: all of them."""
     rows = engine.store.all(
-        "SELECT t.case_id, t.step_id, c.flow_id, j.ts, j.kind, j.data FROM tasks t "
+        "SELECT t.case_id, t.step_id, c.flow_id, c.flow_tenant, c.version, j.ts, j.kind, j.data FROM tasks t "
         "JOIN cases c ON c.case_id = t.case_id "
         "JOIN journal j ON j.case_id = t.case_id AND j.n = "
         "(SELECT MAX(k.n) FROM journal k WHERE k.case_id = t.case_id AND k.step_id = t.step_id AND k.kind IN ('step_failed', 'approval_timed_out')) "
         "WHERE t.tenant = ? AND t.status IN ('needs_human', 'blocked') AND NOT EXISTS "
         "(SELECT 1 FROM effects e WHERE e.case_id = t.case_id AND e.step_id = t.step_id AND e.status = 'intent') "
         "ORDER BY j.ts, t.case_id, t.step_id", (engine.tenant,))
-    rows = [r for r in rows if r["kind"] == "step_failed"]
+    pays: dict[tuple, bool] = {}  # by version: a step that pays today may have been something else before
+    for r in rows:
+        key = r["flow_tenant"], r["flow_id"], r["version"], r["step_id"]
+        if key not in pays:
+            st = engine.registry.get(engine._stored_flow(*key[:3]).steps[r["step_id"]].type)
+            pays[key] = st is None or st.side_effect == "money"
+    rows = [r for r in rows if r["kind"] == "step_failed" and not pays[r["flow_tenant"], r["flow_id"], r["version"], r["step_id"]]]
     if may is not None:
         allowed = may([r["case_id"] for r in rows])
         rows = [r for r in rows if r["case_id"] in allowed]
@@ -44,10 +50,6 @@ def groups(engine, may=None) -> list[dict]:
         g = found.setdefault(key, {"group": key, "flow": r["flow_id"], "step": r["step_id"], "error": error, "count": 0, "since": r["ts"], "steps": []})
         g["count"] += 1
         g["steps"].append((r["case_id"], r["step_id"]))
-    for key, g in list(found.items()):
-        st = engine.registry.get(engine._case_flow(g["steps"][0][0]).steps[g["step"]].type)
-        if st and st.side_effect == "money":
-            del found[key]
     return sorted(found.values(), key=lambda g: (-g["count"], g["since"]))
 
 
