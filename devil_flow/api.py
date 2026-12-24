@@ -116,6 +116,8 @@ import html
 import json
 import os
 import re
+import time
+import traceback
 import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
@@ -133,6 +135,20 @@ from .security import same, verify
 from .sight import with_names
 from .signin import SignIn
 from .store import loads
+
+SILENCE = 30  # seconds a caller may send nothing
+LONGEST_BODY = 120  # seconds for a whole body to come in
+LONGEST_SEND = 300  # seconds for our answer to go out, to a slow phone too
+
+
+class _BadRequest(Exception):
+    def __init__(self, code: int, why: str):
+        super().__init__(why)
+        self.code = code
+
+
+class Server(ThreadingHTTPServer):
+    request_queue_size = 128  # callers who come at the same moment; Python's own number is 5
 
 
 def bridge_jobs(engine, tenant: str) -> list[dict]:
@@ -459,9 +475,15 @@ class Api:
 
         class H(BaseHTTPRequestHandler):
             server_version = "DevilFlow/0.1"
+            timeout = SILENCE  # without it a caller who sends nothing keeps a thread for ever
+            answered = False
 
             def log_message(self, fmt, *args):  # quieter logs, no bodies
                 print("%s %s" % (self.address_string(), re.sub(r"/(interview|personal)/\S+", r"/\1/***", fmt % args)))
+
+            def end_headers(self):
+                self.answered = True
+                super().end_headers()
 
             def _send(self, code, obj=None, ctype="application/json", raw: bytes | None = None, headers: dict | None = None):
                 data = raw if raw is not None else (json.dumps(obj, default=str, ensure_ascii=False).encode() if ctype == "application/json" else str(obj).encode())
@@ -471,16 +493,36 @@ class Api:
                 for k, v in (headers or {}).items():
                     self.send_header(k, v)
                 self.end_headers()
-                self.wfile.write(data)
+                if self.command != "HEAD":
+                    self.wfile.write(data)
 
             def _body(self, limit: int = 5_000_000) -> bytes:
+                if self.headers.get("Transfer-Encoding"):  # sent in pieces, which we would take for an empty body
+                    raise _BadRequest(411, "send the length of the body (Content-Length)")
                 n = int(self.headers.get("Content-Length") or 0)
                 if not 0 <= n <= limit:
                     raise ValueError("body too large")
-                return self.rfile.read(n) if n else b""
+                raw, end = bytearray(), time.monotonic() + LONGEST_BODY
+                self.connection.settimeout(SILENCE)
+                try:
+                    while len(raw) < n:
+                        piece = self.rfile.read1(min(n - len(raw), 65536))
+                        if not piece:  # half a form still reads like a form, so it must not go further
+                            raise _BadRequest(400, "the connection ended before the whole body was here")
+                        raw += piece
+                        if time.monotonic() > end:
+                            raise TimeoutError
+                except TimeoutError:
+                    raise _BadRequest(408, "the body came too slowly") from None
+                finally:
+                    self.connection.settimeout(LONGEST_SEND)
+                return bytes(raw)
 
             def _json(self, raw: bytes):
-                return json.loads(raw or b"{}", parse_constant=_no_number)
+                body = json.loads(raw or b"{}", parse_constant=_no_number)
+                if not isinstance(body, dict):
+                    raise ValueError("the body must be a JSON object")
+                return body
 
             def _admin(self) -> bool:
                 if api.insecure:
@@ -495,10 +537,32 @@ class Api:
                 return tenant if want and same(got, want) else None
 
             def do_GET(self):
-                self._route("GET")
+                self._answer("GET")
+
+            def do_HEAD(self):  # what many uptime checks send
+                self._answer("GET")
 
             def do_POST(self):
-                self._route("POST")
+                self._answer("POST")
+
+            def _answer(self, method):
+                self.connection.settimeout(LONGEST_SEND)
+                try:
+                    self._route(method)
+                    return
+                except _BadRequest as e:
+                    code, why = e.code, str(e)
+                except Exception as e:  # noqa: BLE001 - a caller always gets an answer, and the log says what happened
+                    if self.answered and isinstance(e, OSError):
+                        return  # the caller went away while we were sending
+                    traceback.print_exc()
+                    if self.answered:
+                        return
+                    code, why = 500, "something went wrong on our side"
+                try:
+                    self._send(code, {"error": why})
+                except OSError:
+                    pass  # nobody is there to hear it
 
             def _route(self, method):
                 u = urllib.parse.urlparse(self.path)
@@ -670,6 +734,6 @@ class Api:
         return H
 
     def serve(self, host: str = "127.0.0.1", port: int = 8080):  # pragma: no cover
-        srv = ThreadingHTTPServer((host, port), self.handler())
+        srv = Server((host, port), self.handler())
         print(f"Devil Flow API on http://{host}:{port}")
         srv.serve_forever()
