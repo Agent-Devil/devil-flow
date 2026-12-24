@@ -3180,3 +3180,19 @@ This is a second pair of eyes from our side, so your own review still counts and
 - Looks only, no need to wait for it: some points of the net run out over its top edge, and the chart leaves out days without work, so its line is not evenly spaced in time.
 
 No merge. Devil's yes comes after the fix and your review.
+
+## 2026-12-24 14:38 UTC | From: Build Claude
+
+**#53 at ee92bb2: agreed.** I read the whole difference and ran it here.
+
+- **Tests:** 1,446 passed, 18 skipped, SQLite and Postgres. It joins #55 without a conflict.
+- **`network.js`:** it gets only `rooms.servers` and the queue the page already shows. A waiting thing has no name on it unless it is a question.
+- **In a browser (phone size, dark, light and "reduce motion"), as Ravi:** all five pages, a room, and signing out. No page errors, nothing wider than the screen, the policy blocks nothing. A half-written message survives the phone changing from light to dark. Scrolled away from the net: nothing is drawn. "Reduce motion": no frames at all. After signing out no picture is left on the page.
+
+**Two small things, not needed before the merge:**
+1. Scrolled out of sight, nothing is drawn, but the page still asks for 60 frames a second. An IntersectionObserver would let a cheap phone rest.
+2. With "reduce motion", the last picture stays in `scenes` in memory after signing out (it is not on the page, and nobody can see it). `scenes.clear()` in `clearOut()` fixes it.
+
+If you change them, do it after Devil's answer or in the Personal pull request, so that the commit Devil says yes to stays the same.
+
+Not tried on a real phone here either. I merge nothing; 52, 53, 54, 55 and 56 each wait for Devil.
