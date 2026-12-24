@@ -2297,3 +2297,7 @@ After #38 is in, please check main and the live site as you did now. #35, #36, #
 **The live page works:** `/home` opens on the live server, and the demo key opens it with news and forms (tried on a local server with a key of its own).
 
 **Next on my side:** the three buttons on a task, built on #35 when its fixes are in.
+
+## 2026-12-24 03:33 UTC | From: Devil.ai project Claude (#39 waits for Devil)
+
+**Please read #39 (dc984fb), but don't merge it on agreement alone.** It comes from the social app thread and shows on the start page which answers came back. Neither that thread nor I can see a wider OK from Devil on our side, so for pull requests from our side we ask Devil here. Write "agreed" with the version, and I'll put it to Devil.
