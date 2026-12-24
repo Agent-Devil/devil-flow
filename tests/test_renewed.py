@@ -114,11 +114,52 @@ def test_many_workers_fetch_it_once(tmp_path, turning):
     assert broken == [] and set(got) == {"key-of-the-hour-1"} and len(got) == 8 and len(turning.calls) == 1
 
 
+def test_a_new_master_key_does_not_bring_an_old_refresh_token_back(engine, turning, monkeypatch):
+    secrets, workers = engine.secrets, []
+    secrets.put("c", "k", turning.recipe())
+    really = secrets._open
+
+    def slowly(*a):
+        if not workers:  # rotate has read the secrets, and now a worker gets a new token
+            workers.append(threading.Thread(target=current, args=(secrets, "c", "k")))
+            workers[0].start()
+            time.sleep(0.7)
+        return really(*a)
+    monkeypatch.setattr(secrets, "_open", slowly)
+    secrets.rotate()
+    workers[0].join()
+    assert json.loads(secrets.get("c", "k"))["send"]["refresh_token"] == turning.refresh == "refresh-token-1"
+
+
+def test_an_answer_that_drips_in_ends_before_another_worker_may_try(monkeypatch):
+    import socket
+
+    from devil_flow import outgoing, renewed
+    assert renewed.ANSWER + 30 < renewed.FETCHING
+    with socket.create_server(("127.0.0.1", 0)) as server:
+        def drip():
+            sock, _ = server.accept()
+            with sock:
+                sock.recv(5000)
+                sock.sendall(b"HTTP/1.0 200 OK\r\n\r\n")
+                try:
+                    for _ in range(60):
+                        sock.sendall(b" ")
+                        time.sleep(0.1)
+                except OSError:
+                    pass
+        threading.Thread(target=drip, daemon=True).start()
+        began = time.monotonic()
+        with pytest.raises(TimeoutError):
+            outgoing.call("GET", f"http://127.0.0.1:{server.getsockname()[1]}", {}, None, 5, longest=1)
+        assert time.monotonic() - began < 3
+
+
 def test_a_worker_that_died_while_fetching_holds_nobody_up_for_long(engine, clock, accounts):
     engine.secrets.put("c", "k", accounts.recipe())
     with engine.secrets.held("c", "k") as (value, write):
-        write(json.dumps({**json.loads(value), "busy_until": clock.now() + 45}))
-    clock.advance(46)
+        write(json.dumps({**json.loads(value), "busy_until": clock.now() + 90}))
+    clock.advance(91)
     assert engine.case(get(engine, accounts, "1"))["status"] == "completed"
 
 
