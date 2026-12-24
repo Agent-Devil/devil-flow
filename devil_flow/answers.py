@@ -37,10 +37,10 @@ WORDS = {
 
 def quiet(body: dict) -> dict:
     """What may be sent about a private request. The buttons go too: nobody should decide on something they can't read."""
-    text = {"approval_request": PRIVATE_REQUEST, "human_task": PRIVATE_TASK, "notice": PRIVATE_NEWS, "alert": PRIVATE_NEWS}.get(body.get("kind"))
-    if text is None:
+    if body.get("kind") == "tally_post":  # for a machine; a kind nobody thought of here is for a person and says nothing
         return body
-    return {"kind": body["kind"], "text": text, **{k: body[k] for k in ("approval_id", "idem_key") if k in body}}
+    text = {"approval_request": PRIVATE_REQUEST, "human_task": PRIVATE_TASK}.get(body.get("kind"), PRIVATE_NEWS)
+    return {"kind": body.get("kind"), "text": text, **{k: body[k] for k in ("approval_id", "idem_key") if k in body}}
 
 
 def askers(store, case_id: str) -> list[str]:
