@@ -82,7 +82,10 @@ function waitAtDoor(asked) {
 }
 function atStart() {
   const code = location.hash.slice(1).replace(/[^0-9a-z-]/gi, ''), asked = sessionStorage.getItem('asked');
-  if (code) { history.replaceState(null, '', location.pathname); useCode(code); return true; }
+  if (code) history.replaceState(null, '', location.pathname);
+  const own_ = code.match(/^(personal|friend)-(.+)/);
+  if (own_) { if (key) load(); ownLink(own_[1], own_[2]); return true; }
+  if (code) { useCode(code); return true; }
   if (asked && !key) { waitAtDoor(JSON.parse(asked)); return true; }
   return false;
 }

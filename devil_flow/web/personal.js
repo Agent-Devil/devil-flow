@@ -64,21 +64,40 @@ function startOwn() {
     send: async v => { if (!v.adult) throw Object.assign(new Error('The Personal side is only for people of 18 and older.'), {status: 400}); made = await call('POST', '/personal/start', {name: v.name, adult: true}); },
     after: () => { keepOwn(made.key); shown = ''; draw(); loadOwn(); recovery(made.recovery); }}); };
   return [el('section', 'first', el('h2', 'large', 'This side is yours'), el('p', '', 'Your own list, and your friends. Your company can\'t see this side.')), el('div', 'only', colourLine(230, 1, 1)),
-    now && button('btn main', start, 'Start'), button('btn', () => { let got; askFor({title: 'I have one already', about: el('p', 'mute', 'Type the code from your other phone, or the code you wrote down.'), fields: [{name: 'code', required: true, max: 80}], action: 'Open',
-      send: async v => { got = await knock('/personal/enter', {code: v.code}); }, after: () => { keepOwn(got.key); shown = ''; draw(); loadOwn(); if (got.recovery) recovery(got.recovery); }}); }, 'I have one already')].filter(Boolean);
+    now && button('btn main', start, 'Start'), button('btn', () => openOwn(), 'I have one already')].filter(Boolean);
 }
-function recovery(code) {
-  sheet('Write this down', el('p', 'code', code), el('p', '', 'If you lose this phone, this code brings your Personal side back. It is shown only now. Without it or a second phone, nobody can bring it back, not even us.'), button('btn main', closeSheet, 'I wrote it down'));
+// With a code from another phone or the one written down, or with a link from another phone.
+function openOwn(link) {
+  let got;
+  askFor({title: link ? 'Open your Personal side here?' : 'I have one already', about: el('p', 'mute', link ? 'Say yes only if you made this code just now, on your own other phone.' : 'Type the code from your other phone, or the code you wrote down.'),
+    fields: link ? [] : [{name: 'code', required: true, max: 80}], action: 'Open', send: async v => { got = await knock('/personal/enter', {code: link || v.code}); },
+    after: () => { keepOwn(got.key); shown = ''; draw(); loadOwn(); if (got.recovery) recovery(got.recovery, 'The old code doesn\'t work any more, and your other phones are signed out. '); }});
+}
+function askFriend(link) {
+  let got;
+  askFor({title: link ? 'Ask to be friends?' : 'Type your friend\'s code', about: link ? el('p', '', 'The person who showed you this code sees your name and can say yes.') : null, fields: link ? [] : [{name: 'code', required: true, max: 80}], action: 'Ask',
+    send: async v => { got = await me('POST', '/friends/add', {code: link || v.code}); }, after: () => { loadOwn(); say(got.name + ' can say yes now.'); }});
+}
+// A scanned link: #personal-CODE from one's own other phone, #friend-CODE from a friend.
+function ownLink(what, code) {
+  if (what === 'personal' && ownKey) return say('This phone has a Personal side open already. Sign out of that one first.');
+  if (what === 'friend' && !ownKey) return say('Open your Personal side first, then scan the code again.');
+  if (side === 'work') { side = 'personal'; layFloor(); }
+  view = what === 'friend' ? 'friends' : 'mine'; room = null; shown = ''; draw(); if (ownKey) loadOwn();
+  if (what === 'friend') askFriend(code); else openOwn(code);
+}
+function recovery(code, before = '') {
+  sheet('Write this down', el('p', 'code', code), el('p', '', before + 'If you lose this phone, this code brings your Personal side back. It is shown only now. Without it or a second phone, nobody can bring it back, not even us.'), button('btn main', closeSheet, 'I wrote it down'));
 }
 function ownSheet() {
-  sheet(own ? own.me.name : 'Personal', button('btn', () => ownCode('/devices/code', 'On your other phone', 'Hold the middle button there, choose "I have one already" and type this. It works for ten minutes. Whoever has it can open your Personal side.'), 'Add my other phone'),
+  sheet(own ? own.me.name : 'Personal', button('btn', () => ownCode('/devices/code', 'On your other phone', 'Scan this with it, or hold the middle button there, choose "I have one already" and type the code. It works for ten minutes. Whoever has it can open your Personal side.'), 'Add my other phone'),
     button('btn', () => askFor({title: 'Close it on this phone?', about: el('p', '', 'You need a code from another phone, or the one you wrote down, to open it here again.'), fields: [], action: 'Close it', send: () => me('POST', '/sign-out').catch(err => { if (err.status !== 401) throw err; }), after: () => { dropOwn(); shown = ''; draw(); }}), 'Sign out of Personal here'),
     button('btn', () => askFor({title: 'Delete everything?', about: el('p', '', 'Your list, your posts and your friends here are deleted for good. This can\'t be undone.'), fields: [], action: 'Delete it all', send: () => me('POST', '/leave'), after: () => { dropOwn(); shown = ''; draw(); say('Your Personal side is deleted.'); }}), 'Delete my Personal side'), button('btn main', closeSheet, 'Close'));
 }
 async function ownCode(path, title, text) {
   const asked = ownKey;
   try {
-    const c = await me('POST', path);
+    const c = await me('POST', path, {page: location.origin + location.pathname});
     if (asked === ownKey && side === 'personal') sheet(title, c.qr && qrCode(c.qr), el('p', 'code', c.code), el('p', 'mute', text), button('btn main', () => { closeSheet(); loadOwn(); }, 'Close'));
   } catch (err) { say(err.status ? sentence(err.message) : 'No connection. Try again.'); }
 }
@@ -135,14 +154,14 @@ function shareView(d) {
   };
   const posts = d.posts.filter(p => !p.until);
   return [form, el('section', '', el('h2', '', 'From you and your friends'), posts.length ? el('ul', 'lines posts', ...posts.map(p => { const li = el('li'); li.append(el('div', '', face(p.by, 46), el('span', '', el('b', '', p.mine ? 'You' : who(p.by)), el('p', '', p.words), el('small', '', whenSaid(p.at) + (p.mine ? p.to === 'close' ? ', to close friends' : ', to all friends' : ''))),
-    p.mine && button('link', () => askFor({title: 'Take this away?', about: el('p', '', p.words), fields: [], action: 'Take it away', send: () => me('POST', '/posts/' + p.id + '/remove'), after: loadOwn}), 'Remove'))); return li; })) : el('p', 'mute', 'Nothing yet.'))];
+    p.mine && button('link', () => askFor({title: 'Take this away?', about: el('p', '', p.words), fields: [], action: 'Take it away', send: () => me('POST', '/posts/' + p.id + '/remove'), after: loadOwn}), 'Remove'))); return li; })) : el('p', 'mute', d.friends.length ? 'Nothing yet. You see what your friends share from the day you became friends.' : 'Nothing yet.'))];
 }
 function friendsView(d) {
-  const out = d.asking.map(p => el('div', 'notice', el('p', '', el('b', '', who(p) + ' wants to be your friend here.')), el('p', '', 'Say yes only if you know them.'), el('div', 'row', button('btn', () => actOwn(() => me('POST', '/friends/' + p.id + '/no')), 'No'), button('btn main', () => actOwn(() => me('POST', '/friends/' + p.id + '/yes'), 'You are friends now.'), 'Yes'))));
+  const out = d.asking.map(p => el('div', 'notice', el('p', '', el('b', '', who(p) + ' wants to be your friend here.')), el('p', '', 'Say yes only if you know them.'), el('div', 'row', button('btn', () => actOwn(() => me('POST', '/friends/' + p.id + '/no')), 'No'), button('btn main', () => actOwn(() => me('POST', '/friends/' + p.id + '/yes'), 'You are friends now. You see what they share from now on.'), 'Yes'))));
   out.push(el('section', 'first', el('h2', 'large', d.friends.length ? 'Your people' : 'Nobody here yet'), !d.friends.length && el('p', 'mute', 'Sit next to a friend, show them your code, and say yes when they ask.')));
   if (d.friends.length) out.push(el('div', 'faces', ...d.friends.map(p => button('', () => friendSheet(p), face(p, Math.min(100, innerWidth * .25)), el('b', '', who(p)), p.close && el('small', '', 'Close friend')))));
-  out.push(button('btn main', () => ownCode('/friends/code', 'Show this to your friend', 'They type it under People on their Personal side. Then you see their name and say yes.'), 'Show my code'),
-    button('btn', () => { let got; askFor({title: 'Type your friend\'s code', about: null, fields: [{name: 'code', required: true, max: 80}], action: 'Ask', send: async v => { got = await me('POST', '/friends/add', {code: v.code}); }, after: () => { loadOwn(); say(got.name + ' can say yes now.'); }}); }, 'I have a friend\'s code'));
+  out.push(button('btn main', () => ownCode('/friends/code', 'Show this to your friend', 'They scan it, or type it under People on their Personal side. Then you see their name and say yes.'), 'Show my code'),
+    button('btn', () => askFriend(), 'I have a friend\'s code'));
   return out;
 }
 function friendSheet(p) {
