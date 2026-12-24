@@ -50,6 +50,8 @@ ACTIVE = ("ready", "running")
 PAUSED = ("waiting", "needs_human", "blocked")
 DONE = ("done", "skipped", "cancelled")
 MAX_LAPSES = 3
+AWAY_FOR = 4 * 3600  # how long a step waits for a system that does not answer at all, before a person is asked
+TELL_AFTER = 600  # our ops contact hears of such a system after this long, once
 OURS = "case_id = ? AND step_id = ? AND lease_owner = ? AND attempt = ? AND status = 'running'"  # with Engine._ours()
 
 
@@ -160,7 +162,7 @@ class Ctx:
 
 class Engine:
     def __init__(self, store: Store, registry=None, clock: Clock | None = None, worker_id: str | None = None,
-                 lease_s: float = 300, longest_s: float = 3600, breaker_threshold: int = 5, breaker_window_s: float = 60,
+                 lease_s: float = 300, longest_s: float = 3600, breaker_threshold: int = 5, breaker_window_s: float = 600,
                  breaker_open_s: float = 120, seed: int | None = None):
         from .steps import default_registry
 
@@ -488,7 +490,7 @@ class Engine:
     # ------------------------------------------------------------------ workers
 
     def claim(self) -> dict | None:
-        """Take the next ready step and hold a lease on it. Steps of a connector whose breaker is open wait."""
+        """Take the next ready step and hold a lease on it. Steps for a system whose breaker is open wait."""
         self._all_clients_only("the worker queue")
         self.seen_at = time.monotonic()
         for _ in range(50):
@@ -499,14 +501,8 @@ class Engine:
                     return None
                 task = self.store.one("SELECT * FROM tasks WHERE case_id = ? AND step_id = ?",
                                       (row["case_id"], row["step_id"]))
-                if task["connector"]:
-                    br = self.store.one("SELECT open_until FROM breakers WHERE tenant = ? AND connector = ?",
-                                        (task["tenant"], task["connector"]))
-                    if br and br["open_until"] > now:
-                        self.store.run("UPDATE tasks SET status = 'ready', available_at = ?, lease_owner = NULL "
-                                       "WHERE case_id = ? AND step_id = ?",
-                                       (br["open_until"], task["case_id"], task["step_id"]))
-                        continue
+                if task["connector"] and self._must_wait(task, task["connector"], now):
+                    continue
                 flow = self._case_flow(task["case_id"])
                 lease = flow.steps[task["step_id"]].lease_s or self.lease_s
                 if task["status"] == "running":
@@ -612,6 +608,8 @@ class Engine:
         state = self.state(case["case_id"])
         env = self._env(case, state)
         ctx = Ctx(self, case, flow, step.id, task["attempt"], env)
+        if not self._find_line(task, st, step, env, ctx):
+            return
         with self.store.tx():
             self._append(case["case_id"], "step_started", step.id,
                          {"attempt": task["attempt"], "worker": self.worker_id, "type": step.type,
@@ -631,6 +629,8 @@ class Engine:
             out = ctx.scrub(out)
             edges = self._edge_results(flow, env, step.id, out, ctx.now)
         except Suspend as s:
+            if task["connector"] and not ctx.dry_run:
+                self._breaker_success(task["connector"])
             self._finish(task, "waiting", "step_waiting", ctx.scrub({"reason": s.reason, **s.details}))
             return
         except expr.ExprError as e:
@@ -649,8 +649,8 @@ class Engine:
             kind = PermanentError if (st is None or st.side_effect == "pure") else TransientError
             self._fail(task, st, kind(ctx.scrub(f"{type(e).__name__}: {e}")))
             return
-        if st.connector:
-            self._breaker_success(st.connector)
+        if task["connector"] and not ctx.dry_run:
+            self._breaker_success(task["connector"])
         self._succeed(task, flow, out, edges)
 
     def _edge_results(self, flow: Flow, env: dict, step_id: str, out: dict, now) -> dict[str, bool]:
@@ -719,22 +719,29 @@ class Engine:
 
     def _fail(self, task: dict, st, err: StepError) -> None:
         data = {"error": err.message, "kind": err.kind, "attempt": task["attempt"], **mask(err.details)}
+        if err.details.get("answered") and task["connector"]:
+            self._breaker_success(task["connector"])  # not what we hoped for, but it is there
         if err.kind == "transient":
-            if st and st.connector:
-                self._breaker_failure(st.connector)
+            if task["connector"] and not err.details.get("answered"):
+                self._breaker_failure(task["connector"], task)
             attempts, base, cap = self._retry_policy(task, st)
-            if task["attempt"] < attempts:
+            tries, rounds, away_since = self._tries(task)
+            if err.details.get("away") and attempts > 1:
+                again = self.clock.now() - (away_since or self.clock.now()) < AWAY_FOR
+            else:
+                again = tries + 1 < attempts
+            if again:
                 rnd = random.Random(self._seed if self._seed is not None else None)
                 if self._seed is not None:
                     rnd.seed(f"{self._seed}:{task['case_id']}:{task['step_id']}:{task['attempt']}")
-                delay = min(cap, base * (2 ** (task["attempt"] - 1)))
+                delay = min(cap, base * (2 ** min(rounds, 30)))
                 delay = delay / 2 + rnd.random() * delay / 2  # "equal jitter": spread retries out
                 if err.details.get("retry_after_s"):  # not before the other side wants us back, and not all at that very moment
                     delay = max(delay, float(err.details["retry_after_s"]) + rnd.random() * base)
                 self._finish(task, "ready", "step_retry_scheduled", {**data, "delay_s": round(delay, 3)},
                              available_at=self.clock.now() + delay)
                 return
-            data["reason"] = f"gave up after {task['attempt']} attempt(s)"
+            data["reason"] = f"gave up after {rounds + 1} attempt(s)"
             self._finish(task, "needs_human", "step_failed", data)
         elif err.kind == "data":
             self._finish(task, "needs_human", "step_failed", data)
@@ -743,28 +750,98 @@ class Engine:
 
     # ------------------------------------------------------------------ circuit breaker
 
-    def _breaker_failure(self, connector: str) -> None:
+    # `open_until` is 0 while all is well. After too many failures in a row it is the time until which everybody waits.
+    # Then one step may try. If that works all go on, otherwise everybody waits again.
+
+    def _must_wait(self, task: dict, system: str, now: float) -> bool:
+        """Is this system away? Then its steps wait together. Called inside the transaction that takes the step."""
+        br = self.store.one("SELECT open_until FROM breakers WHERE tenant = ? AND connector = ?", (task["tenant"], system))
+        until = br["open_until"] if br else 0
+        if not until:
+            return False
+        if until <= now:
+            if self.store.run("UPDATE breakers SET open_until = ? WHERE tenant = ? AND connector = ? AND open_until = ?",
+                              (now + self.breaker_open_s, task["tenant"], system, until)):
+                return False  # this step is the one that tries
+            until = now + self.breaker_open_s  # another worker was faster
+        self.store.run("UPDATE tasks SET available_at = ? WHERE tenant = ? AND connector = ? AND status = 'ready' AND available_at < ?",
+                       (until, task["tenant"], system, until))
+        self.store.run("UPDATE tasks SET status = 'ready', available_at = ?, lease_owner = NULL, connector = ? WHERE case_id = ? AND step_id = ?",
+                       (until, system, task["case_id"], task["step_id"]))
+        return True
+
+    def _find_line(self, task: dict, st, step, env: dict, ctx: Ctx) -> bool:
+        """Which system will this step call? For a web call only its address tells. False if the step must wait for it."""
+        if st is None or ctx.dry_run:
+            return True
+        try:
+            system = st.line(expr.render(step.params, env, ctx.now))
+        except Exception:  # noqa: BLE001 - running the step says what is wrong with it
+            return True
+        if system == task["connector"]:
+            return True  # claim() has looked already
+        try:
+            with self.store.tx():
+                self._owned(task)
+                if self._must_wait(task, system, self.clock.now()):
+                    return False
+                self.store.run("UPDATE tasks SET connector = ? WHERE case_id = ? AND step_id = ?", (system, task["case_id"], task["step_id"]))
+        except LeaseLost:
+            return False
+        task["connector"] = system
+        return True
+
+    def _tries(self, task: dict) -> tuple[int, int, float | None]:
+        """Since a person last sent this step off again: (tries that count, all tries, since when nobody answers)."""
+        tries, rounds, since = 0, 0, None
+        for e in self.store.all("SELECT kind, ts, data FROM journal WHERE case_id = ? AND step_id = ? "
+                                "AND kind IN ('step_retry_scheduled', 'step_resolved') ORDER BY n DESC", (task["case_id"], task["step_id"])):
+            if e["kind"] == "step_resolved":
+                break
+            rounds += 1
+            if loads(e["data"]).get("away"):
+                since = e["ts"]
+            else:
+                tries += 1
+        return tries, rounds, since
+
+    def _breaker_failure(self, system: str, task: dict) -> None:
         with self.store.tx():
             now = self.clock.now()
-            row = self.store.one("SELECT * FROM breakers WHERE tenant = ? AND connector = ?", (self.tenant, connector))
+            row = self.store.one("SELECT * FROM breakers WHERE tenant = ? AND connector = ?", (self.tenant, system))
             if row is None:
                 self.store.run("INSERT INTO breakers (tenant, connector, failures, window_start, open_until) VALUES (?, ?, 1, ?, 0)",
-                               (self.tenant, connector, now))
+                               (self.tenant, system, now))
                 return
-            if now - row["window_start"] > self.breaker_window_s:
-                failures, start = 1, now
-            else:
-                failures, start = row["failures"] + 1, row["window_start"]
-            open_until = row["open_until"]
-            if failures >= self.breaker_threshold:
+            failures, start, open_until = row["failures"] + 1, row["window_start"], row["open_until"]
+            if failures == 1 or now - (open_until or start) > self.breaker_window_s:
+                failures, start, open_until = 1, now, 0  # the earlier ones were another time
+            if open_until or failures >= self.breaker_threshold:
                 open_until = now + self.breaker_open_s
-                failures, start = 0, now
             self.store.run("UPDATE breakers SET failures = ?, window_start = ?, open_until = ? WHERE tenant = ? AND connector = ?",
-                           (failures, start, open_until, self.tenant, connector))
+                           (failures, start, open_until, self.tenant, system))
+            if open_until and now - start >= TELL_AFTER:
+                self._tell_away(system, start, now, task)
 
-    def _breaker_success(self, connector: str) -> None:
+    def _tell_away(self, system: str, since: float, now: float, task: dict) -> None:
+        if any(loads(e["data"])["system"] == system for e in self.store.all(
+                "SELECT data FROM journal WHERE tenant = ? AND kind = 'system_away' AND ts >= ?", (self.tenant, since))):
+            return
+        n = self.store.one("SELECT COUNT(*) AS n FROM tasks WHERE tenant = ? AND connector = ? AND status IN ('ready', 'running')",
+                           (self.tenant, system))["n"]
+        self._append(task["case_id"], "system_away", task["step_id"], {"system": system, "since": since, "waiting": n})
+        self._alert(task["case_id"], task["step_id"], "is waiting", {"error": f"{system} has not worked for {(now - since) / 60:.0f} minutes. "
+                    f"Steps waiting for it: {n}. They go on by themselves when it is back"})
+
+    def _breaker_success(self, system: str) -> None:
         with self.store.tx():
-            self.store.run("UPDATE breakers SET failures = 0 WHERE tenant = ? AND connector = ?", (self.tenant, connector))
+            row = self.store.one("SELECT failures, open_until FROM breakers WHERE tenant = ? AND connector = ?", (self.tenant, system))
+            if not row or not (row["failures"] or row["open_until"]):
+                return
+            self.store.run("UPDATE breakers SET failures = 0, open_until = 0 WHERE tenant = ? AND connector = ?", (self.tenant, system))
+            if row["open_until"]:  # it is back: those who waited for it go on now
+                self.store.run("UPDATE tasks SET available_at = ? WHERE tenant = ? AND connector = ? AND status = 'ready' AND available_at = ?",
+                               (self.clock.now(), self.tenant, system, row["open_until"]))
 
     def breakers(self) -> list[dict]:
         if self.tenant:

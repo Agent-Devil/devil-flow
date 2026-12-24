@@ -12,7 +12,8 @@ class StepType:
     name         unique type name, e.g. "tally.voucher"
     version      bumped when behaviour changes; old flows keep the version they were published with
     side_effect  pure (no outside effect), read (reads outside systems), write (changes them), money (moves money)
-    connector    name used for the circuit breaker, e.g. "tally"; None for pure steps
+    connector    name of the outside system, for the circuit breaker, e.g. "tally"; None for pure steps. If it
+                 depends on the params, override line()
     params       {name: {"type": string|number|bool|object|list|any, "required": bool, "choices": [...]}}
     open_params  True to allow params not listed above
     """
@@ -28,6 +29,10 @@ class StepType:
     def run(self, ctx, p: dict) -> dict:
         """Do the work. Return a dict (the step's data). Raise errors from devil_flow.errors."""
         raise NotImplementedError
+
+    def line(self, p: dict) -> str | None:
+        """The system that a run with these params calls. While it is away only the steps that need it wait."""
+        return self.connector
 
     def simulate(self, ctx, p: dict) -> dict:
         """Dry runs call this instead of run() for write and money steps."""
