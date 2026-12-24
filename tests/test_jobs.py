@@ -58,12 +58,14 @@ def one(session, words, **kw):
 
 def test_paying_is_no_job(shop):
     for words in ("Ravi, pay the printer 5000", "Ravi, transfer ₹2,000 to Suresh", "Ravi, buy paint for Rs 900", "Ravi, send ₹500 to the driver",
-                  "Ravi ko bolo 5000 paise bhej de", "Ravi, pay 2 lakh by Friday"):
+                  "Ravi ko bolo 5000 paise bhej de", "Ravi, pay 2 lakh by Friday", "Ravi, send 5000 to Lotus", "Ravi, clear the Lotus bill of 80,000", "Ravi, deposit 2 lakh in the bank",
+                  "Ravi, give Meena 1,500 by Friday", "Ravi ko bolo driver ko 5000 bhej do", "Ravi ko bolo रवि को 5000 भेजो", "Ravi, settle Lotus, 12000"):
         d = one(shop["boss"], words)
         assert d["money"] is True and d["said"] == words, words
         with pytest.raises(ValueError, match="needs a yes"):
             Jobs(shop["boss"]).start("ravi", d["what"], "send-money-1")
-    for words in ("Ravi, call the customer about the ₹500 refund", "Ravi, send the invoice", "Ravi, send 500 leaflets", "Ravi, give Meena the keys"):
+    for words in ("Ravi, call the customer about the ₹500 refund", "Ravi, send the invoice", "Ravi, send 500 leaflets", "Ravi, give Meena the keys", "Ravi, send order 5000 to Lotus", "Ravi, send bill 4521 to Lotus",
+                  "Ravi, clear the table", "Ravi, clear shelf 12 by 5 pm", "Ravi, send 1200 bags to Lotus", "Ravi, 500 leaflets bhejo"):
         assert one(shop["boss"], words)["money"] is False, words
 
 
@@ -148,6 +150,46 @@ def test_the_asker_has_the_last_look(shop, engine, clock):
     shop["imran"].finish_task(cid, "check_again", {"fine": True})
     engine.run_until_idle()
     assert eng.case(cid)["status"] == "completed"
+
+
+def test_it_comes_back_to_whoever_did_it(shop, engine):
+    cid, eng = start(shop["imran"], engine), engine.for_tenant(A)
+    shop["ravi"].hand_on(cid, "do", "hr")
+    shop["hr"].finish_task(cid, "do", {})
+    engine.run_until_idle()
+    shop["imran"].finish_task(cid, "check", {"fine": False, "missing": "the blue one"})
+    engine.run_until_idle()
+    assert eng.assignee(cid, "again") == "hr"
+
+
+def test_the_first_one_gets_it_when_the_other_has_left(shop, engine):
+    cid, eng = start(shop["imran"], engine), engine.for_tenant(A)
+    shop["ravi"].hand_on(cid, "do", "hr")
+    shop["hr"].finish_task(cid, "do", {})
+    engine.run_until_idle()
+    Users(engine).remove(A, "hr")
+    shop["imran"].finish_task(cid, "check", {"fine": False})
+    engine.run_until_idle()
+    assert eng.assignee(cid, "again") == "ravi"
+
+
+def test_same_as_must_name_a_task_before_it(engine):
+    import json
+    import pathlib
+    doc = json.loads(pathlib.Path("flows/quick_job.json").read_text())
+    for wrong in ("check_again", "again", "nothing", 5):
+        doc["steps"]["again"]["params"]["same_as"] = wrong
+        with pytest.raises(Exception, match="same_as"):
+            engine.for_tenant(A).publish(doc)
+
+
+@pytest.mark.parametrize("words, unclear", [("send it by 31 Feb", True), ("send it on 31 Feb by 5 pm", True), ("send it by Feb 30", True), ("send it by 5/13", True),
+                                            ("send 12 markers by Friday", False), ("send it by 28 Feb", False)])
+def test_a_day_that_does_not_exist_is_unclear(shop, words, unclear):
+    d = one(shop["boss"], "Ravi, " + words)
+    assert (d["due_at"] is None, d["unsure"]) == (unclear, ["when"] if unclear else [])
+    if "Friday" in words:
+        assert day(d["due_at"]) == "25 23:59"
 
 
 def test_back_twice_means_talk_and_an_own_job_needs_no_look(shop, engine):
