@@ -23,7 +23,7 @@ import time
 import urllib.error
 import urllib.request
 from email.utils import parsedate_to_datetime
-from urllib.parse import urlencode, urlsplit
+from urllib.parse import parse_qsl, urlencode, urljoin, urlsplit, urlunsplit
 
 BIGGEST = 20_000_000  # bytes of one answer
 LONGEST_ANSWER = 300  # seconds for one answer to come in
@@ -129,8 +129,45 @@ def with_query(url: str, query: dict | None) -> str:
     return head + ("&" if "?" in head else "?") + urlencode(pairs, doseq=True) + mark + tail
 
 
+def set_query(url: str, name: str, value) -> str:
+    """`url` with this one value put in, in place of an earlier value of the same name."""
+    p = urlsplit(url)
+    pairs = [(k, v) for k, v in parse_qsl(p.query, keep_blank_values=True) if k != name]
+    return urlunsplit(p._replace(query=urlencode(pairs + [(name, value)])))
+
+
+def next_page(url: str, headers) -> str | None:
+    """The address in `Link: <...>; rel="next"` (RFC 8288), which is how many APIs say that there is more."""
+    for value in headers.get_all("Link") or []:
+        for target, about in re.findall(r"<([^>]*)>((?:[^\",]|\"[^\"]*\")*)", value):
+            said = {k.lower(): quoted or plain for k, quoted, plain in re.findall(r";\s*([\w*-]+)\s*=\s*(?:\"([^\"]*)\"|([^\s;,\"]+))", about)}
+            if "next" in said.get("rel", "").lower().split():
+                return urljoin(url, target)
+    return None
+
+
+def kept_safe(now: str, before: str) -> str:
+    """`now` with https when only that is missing: a site behind a proxy often doesn't know that it is reached over https."""
+    a, b = urlsplit(now), urlsplit(before)
+    return urlunsplit(a._replace(scheme="https", netloc=b.netloc)) if (a.scheme, b.scheme, a.netloc) == ("http", "https", b.netloc) else now
+
+
+def same_place(a: str, b: str) -> bool:
+    """Whether both addresses are on the same server, so that a key meant for one may go to the other."""
+    try:
+        return _origin(a) == _origin(b)
+    except ValueError:
+        return False
+
+
 def call(method: str, url: str, headers: dict, data: bytes | None, timeout: float) -> tuple[int, bytes]:
-    """(status, body). Raises HTTPError for 3xx, 4xx and 5xx, NotAllowed, TooBig, or OSError when it can't connect."""
+    """`fetch` for callers that need only (status, body)."""
+    status, _, body = fetch(method, url, headers, data, timeout)
+    return status, body
+
+
+def fetch(method: str, url: str, headers: dict, data: bytes | None, timeout: float):
+    """(status, headers, body). Raises HTTPError for 3xx, 4xx and 5xx, NotAllowed, TooBig, or OSError when it can't connect."""
     try:
         p = urlsplit(url)
         p.port  # noqa: B018 - reading it checks it
@@ -151,7 +188,7 @@ def call(method: str, url: str, headers: dict, data: bytes | None, timeout: floa
                 raise TimeoutError("the answer came too slowly")
         if resp.length:  # read1 does not say so itself
             raise ConnectionError("the connection broke in the middle of the answer")
-        return resp.status, bytes(body)
+        return resp.status, resp.headers, bytes(body)
 
 
 def wait_asked(headers, now: float) -> float | None:

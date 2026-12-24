@@ -271,6 +271,13 @@ def keys(engine):
         engine.secrets.put("acme", name, value)
 
 
+def test_a_busy_hour_ends_up_in_s3_to_the_last_page(engine, world, s3, monkeypatch):
+    keys(engine)
+    monkeypatch.setattr(world.world, "orders", lambda since, until: [{"id": f"ORD-{i:04d}", "total": 10.0} for i in range(130)])
+    cid, url, _ = start(engine, world, s3, "busy")
+    assert engine.case(cid)["status"] == "completed" and len(stored(url + "/orders", options(s3))) == 130
+
+
 def test_the_shops_orders_end_up_in_s3_once(engine, world, s3):
     keys(engine)
     cid, url, orders = start(engine, world, s3, "ten")

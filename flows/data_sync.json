@@ -1,7 +1,7 @@
 {
   "flow": "data_sync",
   "name": "Data sync: copy new orders from the shop to the data warehouse",
-  "description": "One case per sync window (for example each hour). Reads new orders from the shop's API, sends them to the warehouse once, and tells the ops team. If the warehouse is down, the step waits and retries; it never sends the same window twice, and rows are matched on the order id so overlapping windows do not double an order. If the shop answers without an order list, the case stops for a person instead of passing for an hour with no orders.",
+  "description": "One case per sync window (for example each hour). Reads new orders from the shop's API, all pages of them, sends them to the warehouse once, and tells the ops team. If the warehouse is down, the step waits and retries; it never sends the same window twice, and rows are matched on the order id so overlapping windows do not double an order. If the shop answers without an order list, the case stops for a person instead of passing for an hour with no orders. The next page is taken from the answer's Link header; if the shop names it in a field, put that field in config.shop.next_page, and the parameter to send it back as in config.shop.next_page_as.",
   "case_key": "=trigger.window",
   "steps": {
     "fetch": {
@@ -12,7 +12,16 @@
         "max_backoff_s": 1800
       },
       "params": {
-        "url": "{{ config.shop.orders_url }}?since={{ trigger.since }}&until={{ trigger.until }}",
+        "url": "=config.shop.orders_url",
+        "query": {
+          "since": "=trigger.since",
+          "until": "=trigger.until"
+        },
+        "pages": {
+          "list": "orders",
+          "next": "=coalesce(config.shop.next_page, 'link')",
+          "as": "=config.shop.next_page_as"
+        },
         "auth_secret": "shop_token"
       }
     },
