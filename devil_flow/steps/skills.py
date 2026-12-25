@@ -127,8 +127,8 @@ class ClassifyStep(StepType):
         system = instructions("classifier")
 
         def call(masked):
-            user = ((masked["instructions"] or "") + "\n<labels>" + json.dumps(masked["labels"], ensure_ascii=False)
-                    + "</labels>\n<item>" + _as_text(masked["item"]) + "</item>")
+            user = ((masked["instructions"] or "") + "\n<labels>" + _boxed(json.dumps(masked["labels"], ensure_ascii=False))
+                    + "</labels>\n<item>" + _boxed(_as_text(masked["item"])) + "</item>")
             res = call_claude(ctx, model, system, user)
             reply = "".join(b.get("text", "") for b in res.get("content") or [] if b.get("type") == "text")
             m = re.search(r"\{.*\}", reply, re.S)
@@ -151,6 +151,11 @@ class ClassifyStep(StepType):
             conf = 0.0
         return {"label": label, "confidence": conf if label else 0.0, "engine": "claude",
                 "model": res["model"], "reason": str(ans.get("reason") or res["reply"][:200]), "usage": res["usage"]}
+
+
+def _boxed(text: str) -> str:
+    """What came from outside can't close the box it is put in, or open another one."""
+    return re.sub(r"<(?=[\s/]*(?:item|labels)\b)", "&lt;", text, flags=re.I)
 
 
 # ---------------------------------------------------------------------- Match

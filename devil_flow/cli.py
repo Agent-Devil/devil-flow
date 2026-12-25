@@ -10,13 +10,16 @@ import glob
 import json
 import os
 import sys
+import time
 
-from . import audit, insights, schedule
+from . import audit, backup, delivery, insights, schedule
 from .channels import Dispatcher
 from .discovery import booking, handover
 from .engine import Engine
 from .errors import ApprovalError, FlowInvalid
+from .flow import advice, parse_flow
 from .security import new_master_key
+from .storage import MB
 from .store import open_store
 
 
@@ -60,12 +63,15 @@ def cmd_validate(args):
 
 
 def cmd_publish(args):
+    eng, doc = _engine(args), _load(args.flow)
     try:
-        fid, ver = insights.release(_engine(args), _load(args.flow), by=args.by)
+        fid, ver = insights.release(eng, doc, by=args.by)
     except FlowInvalid as e:
         print(e)
         sys.exit(1)
     print(f"published {fid} version {ver}")
+    for a in advice(parse_flow(doc), eng.registry):
+        print(f"worth a look: {a}")
 
 
 def _triggers_from(args):
@@ -112,7 +118,6 @@ def cmd_work(args):
     eng = _engine(args)
     disp = Dispatcher(eng)
     if args.forever:  # pragma: no cover
-        import time
         _start_handover(args.db)
         while True:
             n = eng.run_until_idle(500)
@@ -252,6 +257,8 @@ def cmd_door(args):
         with open(args.file, encoding="utf-8") as fh:
             key = doors.add(args.tenant, args.door, json.load(fh))
         print(f"door {args.door} is open for {args.tenant}")
+        for a in doors.advice(args.tenant, args.door):
+            print(f"worth a look: {a}")
     elif args.action == "new-key":
         key = doors.new_key(args.tenant, args.door)
     else:
@@ -283,6 +290,12 @@ def cmd_client(args):
         sys.exit(str(e.args[0] if e.args else e))
 
 
+def cmd_storage(args):
+    r = _engine(args).storage.report()
+    print(f"database {r['total'] / MB:.1f} MB" + (f" of {r['limit'] / MB:.0f}" if r["limit"] else ", no limit set"))
+    print(f"photos and files {r['files'] / MB:.1f} MB" + (f" of {r['files_limit'] / MB:.0f}" if r["limit"] else ""))
+
+
 def cmd_rotate(args):
     print(f"encrypted {_engine(args).secrets.rotate()} secret(s) again with the current master key")
 
@@ -290,7 +303,6 @@ def cmd_rotate(args):
 def _start_handover(db: str):  # pragma: no cover
     """In its own thread: one call to Claude can take minutes, and other work must not wait for it."""
     import threading
-    import time
     claude = handover.claude()
     if not claude:
         return
@@ -306,21 +318,34 @@ def _start_handover(db: str):  # pragma: no cover
     threading.Thread(target=loop, daemon=True, name="handover").start()
 
 
-def _worker_loop(db: str, poll: float):  # pragma: no cover
-    import time
-    eng = Engine(open_store(db), worker_id="web-worker")
-    disp = Dispatcher(eng)
-    while True:
-        try:
-            n = eng.run_until_idle(500)
-            eng.tick()
-            booking.tick(eng)
-            disp.deliver()
-        except Exception as e:  # keep the web service up; the step's own error handling has already run
-            print(f"worker loop error: {e!r}", flush=True)
+class Worker:
+    """The worker that runs inside the web service. /health asks it whether it still goes round: a step that never
+    returns would otherwise stop all work while the page looks fine. The host then starts the service again."""
+
+    def __init__(self, db: str, poll: float):
+        self.db, self.poll = db, poll
+        self.engine = None
+        self.began = time.monotonic()
+
+    def alive(self) -> bool:
+        limit = 600 + (self.engine.step_limit + self.engine.lease_s if self.engine else 0)
+        return time.monotonic() - (self.engine.seen_at if self.engine else self.began) < limit
+
+    def loop(self):  # pragma: no cover
+        while True:
             n = 0
-        if not n:
-            time.sleep(poll)
+            try:
+                if self.engine is None:  # the database may not be up yet
+                    self.engine = Engine(open_store(self.db), worker_id="web-worker")
+                    disp = Dispatcher(self.engine)
+                n = self.engine.run_until_idle(500)
+                self.engine.tick()
+                booking.tick(self.engine)
+                disp.deliver()
+            except Exception as e:  # keep the web service up; the step's own error handling has already run
+                print(f"worker loop error: {e!r}", flush=True)
+            if not n:
+                time.sleep(self.poll)
 
 
 def cmd_serve(args):  # pragma: no cover
@@ -329,9 +354,11 @@ def cmd_serve(args):  # pragma: no cover
     if eng.store.kind == "sqlite" and eng.store.one("SELECT COUNT(DISTINCT tenant) AS n FROM cases")["n"] > 1:
         print("note: several clients share this SQLite file. SQLite cannot enforce their separation; "
               "use Postgres for real client data (see SECURITY.md)", flush=True)
+    worker = None
     if args.with_worker:
         import threading
-        threading.Thread(target=_worker_loop, args=(args.db, args.poll), daemon=True, name="worker").start()
+        worker = Worker(args.db, args.poll)
+        threading.Thread(target=worker.loop, daemon=True, name="worker").start()
         _start_handover(args.db)
         from .stories import Wire
         wire = Wire.from_env(eng)
@@ -340,7 +367,7 @@ def cmd_serve(args):  # pragma: no cover
         print("worker running in the same process", flush=True)
     from .demo_login import DemoLogin
     token = os.environ.get("DEVIL_FLOW_API_TOKEN")
-    Api(eng, token, insecure=args.insecure_dev, demo=DemoLogin.from_env(token)).serve(args.host, args.port)
+    Api(eng, token, insecure=args.insecure_dev, demo=DemoLogin.from_env(token), worker=worker).serve(args.host, args.port)
 
 
 def cmd_practice(args):  # pragma: no cover
@@ -449,6 +476,7 @@ def main(argv=None):
     sp.add_argument("door", nargs="?")
     sp.add_argument("--file", help="JSON settings of the door, for add")
     add("rotate-secrets", cmd_rotate, "after changing the master key, encrypt every secret with the new one")
+    add("storage", cmd_storage, "how full the database is, for all clients together (storage.py)")
     sp = add("serve", cmd_serve, "run the HTTP API")
     sp.add_argument("--host", default=os.environ.get("HOST", "127.0.0.1"))
     sp.add_argument("--port", type=int, default=int(os.environ.get("PORT", "8080")))
@@ -471,6 +499,8 @@ def main(argv=None):
     sp.add_argument("--once", action="store_true")
     insights.add_commands(add, _engine)
     schedule.add_commands(add, _engine)
+    delivery.add_commands(add, _engine)
+    backup.add_commands(add, _engine)
     args = p.parse_args(argv)
     args.fn(args)
 

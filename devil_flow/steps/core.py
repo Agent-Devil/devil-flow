@@ -3,13 +3,14 @@ from __future__ import annotations
 
 import math
 import json
+import socket
 import urllib.error
-import urllib.request
 
-from .. import expr
-from ..contacts import contact
+from .. import expr, outgoing
+from ..contacts import contact, not_a_person
 from ..errors import DataError, PermanentError, Suspend, TransientError
 from ..limits import own_limits
+from ..outgoing import with_query
 from .base import NOT_DONE, StepType
 
 
@@ -72,9 +73,17 @@ class HumanTaskStep(StepType):
         "channel": {"type": "string"},
         "due_hours": {"type": "number"},
         "due": {"type": "string"},
+        "same_as": {"type": "string"},
     }
     description = ("Pause and ask a person to do something and enter the result (complete it with resolve/complete). "
-                   "due_hours, or due as 2026-12-30, says when it is needed.")
+                   "due_hours, or due as 2026-12-30, says when it is needed. "
+                   "same_as names an earlier human.task: whoever had that one last gets this one too, also after it was handed on.")
+
+    def check(self, step, flow):
+        before = step.params.get("same_as")
+        if before is not None and (before not in flow.ancestors(step.id) or flow.steps[before].type != self.name):
+            return ["same_as must name a human.task that comes before this one"]
+        return []
 
     def run(self, ctx, p):
         from ..duties import due_of
@@ -82,6 +91,9 @@ class HumanTaskStep(StepType):
             due = due_of(p, ctx.now.timestamp())
         except ValueError as e:
             raise DataError(f"the time this is needed: {e}") from None
+        had = ctx.engine.assignee(ctx.case_id, p["same_as"]) if p.get("same_as") else None
+        if had and ctx.engine.may_take(had):
+            p = {**p, "assignee": had}
         person = contact(ctx.config, p["assignee"]) or {}
         ctx.send(p.get("channel") or person.get("channel", "console"), person.get("address", p["assignee"]),
                  {"kind": "human_task", "case_id": ctx.case_id, "step": ctx.step_id, "title": p["title"],
@@ -135,22 +147,38 @@ class ApprovalGateStep(StepType):
     description = "Pause until approvers chosen by amount band approve (signed replies, maker-checker, quorum, escalation)."
 
     def check(self, step, flow):
-        bands = (step.params.get("policy") or {}).get("bands")
-        if not isinstance(bands, list) or not bands:
-            return ["policy.bands must be a non-empty list"]
+        policy = step.params.get("policy")
+        if not isinstance(policy, dict):  # worked out from the request, it could name anyone
+            return ["policy must be written out, not computed; only the names in it may be"]
+        bands = policy.get("bands")
+        if not isinstance(bands, list) or not bands or not all(isinstance(b, dict) for b in bands):
+            return ["policy.bands must be a non-empty list, each like {\"up_to\": 50000, \"approvers\": [\"owner\"], \"quorum\": 1}"]
         problems = []
         last = None
         for i, b in enumerate(bands):
-            if not b.get("approvers"):
-                problems.append(f"policy band {i + 1} has no approvers")
-            if int(b.get("quorum", 1)) > len(b.get("approvers") or []):
+            who, quorum, up = b.get("approvers"), b.get("quorum", 1), b.get("up_to")
+            if not isinstance(who, list) or not who:
+                problems.append(f"policy band {i + 1} has no approvers; write them as a list")
+                who = []
+            if not isinstance(quorum, int) or isinstance(quorum, bool) or quorum < 1:
+                problems.append(f"policy band {i + 1}: quorum must be a whole number from 1")
+            elif who and quorum > len(who):
                 problems.append(f"policy band {i + 1}: quorum is larger than its approver list")
-            up = b.get("up_to")
-            if last is not None and up is not None and up <= last:
-                problems.append("policy bands must be in increasing order of up_to")
-            last = up if up is not None else last
+            if up is not None and (not isinstance(up, (int, float)) or isinstance(up, bool)):
+                problems.append(f"policy band {i + 1}: up_to must be a number, or null for any amount")
+            elif i < len(bands) - 1 and up is None:
+                problems.append("only the last policy band can have up_to: null; the ones after it would never be used")
+            elif up is not None:
+                if last is not None and up <= last:
+                    problems.append("policy bands must be in increasing order of up_to")
+                last = up
         if bands[-1].get("up_to") is not None:
             problems.append("the last policy band must have up_to: null (covers any amount)")
+        if len(bands) > 1 and "amount" not in step.params:
+            problems.append("a policy with several bands needs an amount; without one the first band would always be used")
+        escalate = step.params.get("escalate_to")
+        people = [a for b in bands if isinstance(b.get("approvers"), list) for a in b["approvers"]] + (escalate if isinstance(escalate, list) else [])
+        problems += [f"approver '{a}' sounds like a machine, and a yes is given by a person" for a in people if not_a_person(a)]
         if not isinstance(step.params.get("lock", False), bool):
             problems.append("lock must be true or false")  # not worked out from the request, which could switch it off
         checks = step.params.get("checks", [])
@@ -158,16 +186,33 @@ class ApprovalGateStep(StepType):
             problems.append('checks must be a list like [{"name": "The payee is on our list", "ok": "=..."}]')
         return problems
 
+    @staticmethod
+    def _amount(p) -> float:
+        """Whatever isn't clearly an amount goes to a person. Counted as 0 it would go to whoever decides
+        the smallest amounts, and the owner's limit for the phone's lock wouldn't count."""
+        if "amount" not in p:
+            if len(p["policy"]["bands"]) > 1:  # a flow published before check() refused this
+                raise DataError("the policy goes by amount, but this step is not given one")
+            return 0.0
+        value = p["amount"]
+        try:
+            amount = float(value) if isinstance(value, (int, float, str)) and not isinstance(value, bool) else math.nan
+        except (ValueError, OverflowError):
+            amount = math.nan
+        if not math.isfinite(amount):
+            raise DataError("the amount is missing or not a number")
+        return amount
+
     def run(self, ctx, p):
-        amount = float(p.get("amount") or 0)
-        if not math.isfinite(amount):  # it compares as false with every limit
-            raise DataError("the amount is not a number")
-        band = next(b for b in p["policy"]["bands"] if b.get("up_to") is None or amount <= float(b["up_to"]))
+        amount = self._amount(p)
+        band = next(b for b in p["policy"]["bands"] if b.get("up_to") is None or abs(amount) <= float(b["up_to"]))  # money that comes back is money too
 
         def person(pid):
             info = contact(ctx.config, pid)
             if info is None:
                 raise DataError(f"approver '{pid}' is not in config.people")
+            if not_a_person(pid):
+                raise DataError(f"approver '{pid}' sounds like a machine, and a yes is given by a person")
             return {"id": pid, **info}
 
         approvers = [person(a) for a in band["approvers"]]
@@ -185,6 +230,7 @@ class ApprovalGateStep(StepType):
 class _Http(StepType):
     params = {
         "url": {"type": "string", "required": True},
+        "query": {"type": "object"},
         "headers": {"type": "object"},
         "json": {"type": "any"},
         "auth_secret": {"type": "string"},
@@ -204,21 +250,31 @@ class _Http(StepType):
             headers["Content-Type"] = "application/json"
         if idem_key:
             headers["Idempotency-Key"] = idem_key
-        req = urllib.request.Request(p["url"], data=data, headers=headers, method=self.method)
+        url = with_query(p["url"], p.get("query"))
         try:
-            with urllib.request.urlopen(req, timeout=float(p.get("timeout_s") or 30)) as resp:
-                body = resp.read().decode("utf-8", "replace")
-                status = resp.status
+            status, raw = outgoing.call(self.method, url, headers, data, float(p.get("timeout_s") or 30))
+        except outgoing.NotAllowed as e:
+            raise PermanentError(f"the web address can't be used: {e}", not_applied=True)
+        except outgoing.TooBig as e:
+            if self.side_effect == "read":
+                raise DataError(f"{e}. Ask for less at a time")
+            status, raw = 200, b""  # the write went through; only its answer is of no use
         except urllib.error.HTTPError as e:
-            body = e.read().decode("utf-8", "replace")[:500]
+            body = e.read(500).decode("utf-8", "replace")
+            wait = {k: v for k, v in {"retry_after_s": outgoing.wait_asked(e.headers, ctx.now.timestamp())}.items() if v}
+            if 300 <= e.code < 400:  # only a write gets here. After 302 and 303 the other system may well have done it
+                raise DataError(f"HTTP {e.code}: the address has moved to {outgoing.shown(e.headers.get('Location') or 'somewhere else')}. "
+                                "Put the right address in the settings", body=body, not_applied=e.code not in (302, 303))
             if e.code in (401, 403):
                 raise PermanentError(f"HTTP {e.code}: not allowed (check the credential)", body=body, not_applied=True)
             if e.code == 429 or e.code >= 500:
-                raise TransientError(f"HTTP {e.code}", body=body, not_applied=e.code == 429)
+                raise TransientError(f"HTTP {e.code}", body=body, not_applied=e.code == 429, **wait)
             # 408 and 409 leave room for an earlier copy of the request having worked; the rest are plain refusals
             raise DataError(f"HTTP {e.code}", body=body, not_applied=e.code not in (408, 409))
         except (urllib.error.URLError, TimeoutError, ConnectionError) as e:
-            raise TransientError(f"could not reach {p['url']}: {e}", not_applied=isinstance(e, ConnectionRefusedError))
+            why = getattr(e, "reason", e)
+            raise TransientError(f"could not reach {outgoing.shown(p['url'])}: {e}", not_applied=isinstance(why, (ConnectionRefusedError, socket.gaierror)))
+        body = raw.decode("utf-8", "replace")
         try:
             parsed = json.loads(body) if body else None
         except ValueError:
@@ -230,7 +286,7 @@ class HttpGetStep(_Http):
     name = "http.get"
     side_effect = "read"
     method = "GET"
-    description = "Read from an HTTP API."
+    description = "Read from an HTTP API. Put values that come from outside in query, not in the url: {email: \"=trigger.from\"}."
 
     def run(self, ctx, p):
         return self._call(ctx, p)

@@ -1,0 +1,168 @@
+"""Web calls that flows make. Python's own urlopen is too trusting for an address that comes out of a flow:
+
+* it opens file:///..., so a flow could read the server's own files, its keys included. Only http and https are allowed.
+* after a redirect it sends the login key along, also to a stranger. Here a redirect to another host, port or scheme
+  gets no headers but Accept, and one from https to http is refused.
+* it turns a redirected write into a read. The other system never sees the write, answers 200, and we would record it as
+  done. Here a write is never redirected.
+* it reads an answer of any size into memory, and waits for ever when it comes in drop by drop.
+* it calls the address where cloud servers hand out their own keys (169.254.169.254 and the like). The check is made on
+  the open connection, before anything is sent, so a name that leads there is caught too.
+
+A flow may call an address inside a private network, because a client's own systems can be there. But a site on the
+internet may not send us on to one. On a server that has no such systems, DEVIL_FLOW_ONLY_PUBLIC=on refuses them all.
+"""
+from __future__ import annotations
+
+import datetime as dt
+import http.client
+import ipaddress
+import os
+import re
+import time
+import urllib.error
+import urllib.request
+from email.utils import parsedate_to_datetime
+from urllib.parse import urlencode, urlsplit
+
+BIGGEST = 20_000_000  # bytes of one answer
+LONGEST_ANSWER = 300  # seconds for one answer to come in
+LONGEST_WAIT = 3600  # however long the other side asks us to wait
+CLOUD_KEYS = {ipaddress.ip_address("fd00:ec2::254"), ipaddress.ip_address("fd20:ce::254")}  # AWS and Google over IPv6
+
+
+class NotAllowed(Exception):
+    """This address is not one a flow may call. Nothing was sent."""
+
+
+class TooBig(Exception):
+    """The answer is larger than BIGGEST. The request itself went through."""
+
+
+def _origin(url: str) -> tuple:
+    p = urlsplit(url)
+    return p.scheme, p.hostname, p.port or {"http": 80, "https": 443}.get(p.scheme)
+
+
+class _Trail:
+    """The connections of one call: the first, and one more for each redirect."""
+
+    def __init__(self):
+        self.began_outside = os.environ.get("DEVIL_FLOW_ONLY_PUBLIC") == "on"
+
+    def check(self, sock) -> None:
+        try:
+            ip = ipaddress.ip_address(str(sock.getpeername()[0]).split("%")[0])
+        except (OSError, ValueError, IndexError):
+            return  # not an internet connection
+        ip = getattr(ip, "ipv4_mapped", None) or ip
+        if ip.is_link_local or ip in CLOUD_KEYS or (self.began_outside and not ip.is_global):
+            sock.close()
+            raise NotAllowed(f"it leads to {ip}, an address inside a private network")
+        self.began_outside = self.began_outside or ip.is_global
+
+
+def _watched(base: type, trail: _Trail) -> type:
+    class Watched(base):
+        def connect(self):
+            super().connect()
+            trail.check(self.sock)
+    return Watched
+
+
+class _HttpHandler(urllib.request.HTTPHandler):
+    def __init__(self, trail):
+        super().__init__()
+        self.kind = _watched(http.client.HTTPConnection, trail)
+
+    def http_open(self, req):
+        return self.do_open(self.kind, req)
+
+
+class _HttpsHandler(urllib.request.HTTPSHandler):
+    def __init__(self, trail):
+        super().__init__()
+        self.kind = _watched(http.client.HTTPSConnection, trail)
+
+    def https_open(self, req):
+        return self.do_open(self.kind, req, context=self._context)
+
+
+class _Redirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        if req.get_method() not in ("GET", "HEAD"):
+            return None  # the caller sees the 3xx itself
+        new = super().redirect_request(req, fp, code, msg, headers, newurl)
+        if new is None:
+            return None
+        old_origin, new_origin = _origin(req.full_url), _origin(newurl)
+        if old_origin[0] == "https" and new_origin[0] != "https":
+            raise NotAllowed(f"{old_origin[1]} sent us on to an address without encryption")
+        made_safe = old_origin == ("http", new_origin[1], 80) and new_origin[::2] == ("https", 443)
+        if old_origin != new_origin and not made_safe:
+            new.headers = {k: v for k, v in new.headers.items() if k.lower() == "accept"}
+            new.unredirected_hdrs = {}
+        return new
+
+
+def _opener() -> urllib.request.OpenerDirector:
+    o = urllib.request.OpenerDirector()  # not build_opener(): it adds handlers for files and ftp
+    trail = _Trail()
+    for h in (urllib.request.ProxyHandler(), urllib.request.UnknownHandler(), _HttpHandler(trail), _HttpsHandler(trail), _Redirect(),
+              urllib.request.HTTPDefaultErrorHandler(), urllib.request.HTTPErrorProcessor()):
+        o.add_handler(h)
+    return o
+
+
+def shown(url: str) -> str:
+    """`url` as it may stand in an error text: without the parts that can carry a key (name and password, query, fragment)."""
+    head, more = re.match(r"([^?#]*)(.*)", str(url), re.S).groups()
+    return re.sub(r"//[^/]*@", "//", head)[:200] + ("?..." if more else "")
+
+
+def with_query(url: str, query: dict | None) -> str:
+    """`url` with these values added, each written so that it can only be a value. None is left out."""
+    pairs = {k: v for k, v in (query or {}).items() if v is not None}
+    if not pairs:
+        return url
+    head, mark, tail = url.partition("#")
+    return head + ("&" if "?" in head else "?") + urlencode(pairs, doseq=True) + mark + tail
+
+
+def call(method: str, url: str, headers: dict, data: bytes | None, timeout: float) -> tuple[int, bytes]:
+    """(status, body). Raises HTTPError for 3xx, 4xx and 5xx, NotAllowed, TooBig, or OSError when it can't connect."""
+    try:
+        p = urlsplit(url)
+        p.port  # noqa: B018 - reading it checks it
+    except ValueError as e:
+        raise NotAllowed(f"it is not a valid address ({e})") from None
+    if p.scheme not in ("http", "https") or not p.hostname:
+        raise NotAllowed("the address must start with http:// or https:// and name a host")
+    if re.search(r"[\x00-\x20\x7f]", url):
+        raise NotAllowed("it is not a valid address (it has a space or a line break in it; put values in query)")
+    req = urllib.request.Request(url, data=data, headers=headers, method=method)
+    with _opener().open(req, timeout=timeout) as resp:
+        body, end = bytearray(), time.monotonic() + max(timeout, LONGEST_ANSWER)
+        while chunk := resp.read1(65536):
+            body += chunk
+            if len(body) > BIGGEST:
+                raise TooBig(f"the answer is larger than {BIGGEST // 1_000_000} MB")
+            if time.monotonic() > end:  # `timeout` is only for each wait, and a drop now and then would go on for ever
+                raise TimeoutError("the answer came too slowly")
+        if resp.length:  # read1 does not say so itself
+            raise ConnectionError("the connection broke in the middle of the answer")
+        return resp.status, bytes(body)
+
+
+def wait_asked(headers, now: float) -> float | None:
+    """Seconds the other side asks us to wait (Retry-After: a number, or a date), at most LONGEST_WAIT."""
+    raw = ((headers.get("Retry-After") if headers else None) or "").strip()
+    if raw.isdecimal():
+        return float(min(int(raw), LONGEST_WAIT))
+    try:
+        at = parsedate_to_datetime(raw)
+    except (TypeError, ValueError):
+        return None
+    if at.tzinfo is None:
+        at = at.replace(tzinfo=dt.timezone.utc)
+    return max(0.0, min(at.timestamp() - now, LONGEST_WAIT))

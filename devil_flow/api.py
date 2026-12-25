@@ -27,6 +27,9 @@ These need a person's token:
   GET  /people   POST /people              {name, role, title?} -> {user_id}, or {user_id, role} -> {token}
   POST /people/{id}/name|role|sign-out     {name, title?} | {role} | a lost phone: all their devices
   POST /people/{id}/known                  the owner knows this person, whom a manager let in
+  GET|POST /places                         {name, people: [user_id], page?} -> {id, code, link, qr}  a phone several people use (counter.py);
+                                           /places/{id}/code {page?} | people {people} | remove
+  POST /pin, /people/{id}/pin-code         {pin}  one's own, for those phones; the owner makes a one-time code to set it there
   POST /people/{id}/remove                 {to?}  out at once; `to` takes over. Later: /people/{id}/take-over {to}
   GET  /people/log, /people/left-behind    what happened to people; what still waits for someone who left
   GET  /questions  POST /questions/seen    open and freshly answered questions; {ids} the asker has read (questions.py)
@@ -57,6 +60,11 @@ These need a person's token:
   POST /sign-in/codes                      {user_id?, page?} -> {code, expires_at, link, qr}  one device, ten minutes
   GET  /devices  POST /sign-out            {device?}  this person's own devices
   POST /join-code  POST /join-code/stop    {page?}  the code for the wall
+  POST /jobs/read                          {words}, {room_id, n} or {sound} -> drafts: who, what, until when (jobs.py); starts nothing
+  POST /jobs                               {who, what, due_at?, send_id} -> {case_id}; the colleague does it, the asker checks it
+  GET|POST /repeats                        jobs that come back: {who, what, often, minute?, send_id}; /repeats/{id}/stop (repeats.py)
+  POST /rooms/{id}/catch-up                what matters in the messages one hasn't read, each with its message (catch_up.py)
+  GET  /listener                           whether jobs and the AI are there; POST /listener {on}, owner only (listening.py)
   GET  /joining                            who asks to join; POST /joining/{id}/let-in {number, role?, title?} | refuse
   GET  /stories                            ?topic=  news from outside, their topics first; POST /stories/topics {topics} (stories.py)
   GET  /look                               {company, mine, may_set}; POST /look {look}, the whole of one's own (looks.py)
@@ -79,6 +87,7 @@ The personal side (personal.py). It takes a key of its own, except for the first
   POST /personal/posts                     {words, to: all|close, for_a_day, send_id}; /personal/posts/{id}/remove
   POST /personal/friends/code, .../add     {page?} -> {code, link, qr}; {code} -> {name}
   POST /personal/friends/{id}/{action}     yes | no | close | not-close | remove
+  GET  /personal/look                      {look}; POST /personal/look {look}, the whole of it; {} goes back to the usual
   POST /personal/devices/code|sign-out|leave
 
 Public routes, each with its own check:
@@ -86,15 +95,18 @@ Public routes, each with its own check:
   POST /sign-in                            {code, device?, shared?} -> {token}
   POST /join                               {code, name, job?, device?} -> {token, number, expires_at}
   POST /join/check                         {token} -> {state: waiting|in|refused|over}
+  POST /place/open                         {code, device?} -> {token}  the phone belongs to the counter now (counter.py)
+  POST /place/look                         {token} -> {place, people: [{id, name, pin: set|missing|resting, rests_until}], quiet_seconds}
+  POST /place/enter, /place/pin            {token, user_id, pin}, or with the owner's {code} -> {token} for this person's turn
   GET  /approve?id=&d=&sig=                a confirm page for a link sent to an approver (signature checked)
   POST /approve                            the confirm page's form
   GET  /webhooks/whatsapp                  Meta's subscription check (hub.verify_token)
-  POST /webhooks/whatsapp                  button replies and booking chats (X-Hub-Signature-256 checked with the app secret)
+  POST /webhooks/whatsapp                  button replies, booking chats and reports of messages that did not arrive (X-Hub-Signature-256 checked with the app secret)
   GET|POST /interview/{token}              the interview page behind a private link (signature in the token)
   GET  /bridge/jobs                        Tally bridge: jobs for its tenant (Bearer = tenant secret bridge_token)
   POST /bridge/jobs/{msg_id}               Tally bridge: report what Tally said
   POST /intake                             one entry from a client's website (Bearer = the door's key, intake.py)
-  GET  /health
+  GET  /health                             503 when the worker in this process is stuck, so that the host restarts it
 """
 from __future__ import annotations
 
@@ -105,12 +117,16 @@ import re
 import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-from . import audit, company_screen, connect_screen, design_screen, home_screen, insights, intake, personal, qr, screen, social
+from . import audit, company_screen, connect_screen, design_screen, home_screen, insights, intake, jobs, personal, repeats, qr, screen, social
 from .channels import handle_whatsapp_replies, verify_meta_signature
+from .delivery import Deliveries
 from .access import Session, Users
+from .counter import Counter, Turn
+from .counter import door_route as counter_door, person_route as counter_route
 from .discovery import booking, call_page
 from .discovery.sarvam import default_voice
 from .errors import AccessDenied, ApprovalError, FlowInvalid, TenantBreach
+from .flow import advice, parse_flow
 from .security import same, verify
 from .sight import with_names
 from .signin import SignIn
@@ -184,11 +200,13 @@ def _code(made: dict, page, kind: str = "") -> dict:
 
 
 def door_route(engine, path: str, body: dict) -> dict | None:
-    """The four routes for a phone that nobody knows yet. The code, or the token it was given, is the check."""
-    if path not in ("/codes/look", "/sign-in", "/join", "/join/check"):
+    """The routes for a phone that belongs to nobody yet, or to a counter. The code, or the token it was given, is the check."""
+    if path not in ("/codes/look", "/sign-in", "/join", "/join/check") and not path.startswith("/place/"):
         return None
     if not isinstance(body, dict):
         raise ValueError("the body must be a JSON object")
+    if path.startswith("/place/"):
+        return counter_door(engine, path, body)
     door = SignIn(engine)
     if path == "/codes/look":
         return door.look(body.get("code"))
@@ -201,7 +219,12 @@ def door_route(engine, path: str, body: dict) -> dict | None:
 
 def person_route(s: Session, method: str, path: str, q: dict, body: dict) -> tuple:
     """What a logged-in person asked for, with everyone's name filled in."""
-    code, answer, *more = _person_route(s, method, path, q, body)
+    if isinstance(s, Turn):
+        s.allow(method, path)
+    if isinstance(s, Turn) and method == "POST":
+        code, answer, *more = s.noted(path, lambda: _person_route(s, method, path, q, body))
+    else:
+        code, answer, *more = _person_route(s, method, path, q, body)
     return code, with_names(s.sight.store, s.user.tenant, answer), *more
 
 
@@ -211,7 +234,9 @@ def _person_route(s: Session, method: str, path: str, q: dict, body: dict) -> tu
         raise ValueError("the body must be a JSON object")
     if body.get("tenant") not in (None, s.user.tenant):
         raise AccessDenied("this token is for another client")
-    ours = insights.person_route(s, method, path, q, body) or social.person_route(s, method, path, q, body)
+    ours = insights.person_route(s, method, path, q, body) or social.person_route(s, method, path, q, body) \
+        or counter_route(s, method, path, body, _code) \
+        or jobs.person_route(s, method, path, q, body) or repeats.person_route(s, method, path, body)
     if ours:
         return ours
     route = (method, path)
@@ -340,7 +365,7 @@ def _person_route(s: Session, method: str, path: str, q: dict, body: dict) -> tu
         return 200, {"closed": s.close_flow(body["flow"], body["user_id"])}
     if route == ("POST", "/flows"):
         fid, ver = s.publish(body)
-        return 201, {"flow": fid, "version": ver}
+        return 201, {"flow": fid, "version": ver, "advice": s.advice(body)}
     if route == ("POST", "/flows/dry-run"):
         return 200, {"results": s.dry_run(body["flow"], body.get("triggers") or [], body.get("config"))}
     if route == ("GET", "/secrets"):
@@ -411,8 +436,9 @@ def _person_route(s: Session, method: str, path: str, q: dict, body: dict) -> tu
 
 
 class Api:
-    def __init__(self, engine, token: str | None, insecure: bool = False, interviewer=None, voice=None, demo=None):
+    def __init__(self, engine, token: str | None, insecure: bool = False, interviewer=None, voice=None, demo=None, worker=None):
         self.engine = engine
+        self.worker = worker  # cli.Worker, when the work is done in this process too
         self.interviewer = interviewer  # the AI model for interviews; None: Claude if there is a key
         self.voice = voice  # the speech service for interviews; None: Sarvam if there is a key
         self.demo = demo  # demo_login.DemoLogin, or None: no made-up company on this server
@@ -477,7 +503,8 @@ class Api:
                         return self._intake()
                     raw = self._body() if method == "POST" else b""
                     if path == "/health":
-                        return self._send(200, {"ok": True})
+                        ok = api.worker is None or api.worker.alive()
+                        return self._send(200 if ok else 503, {"ok": ok})
                     if path == "/app" and method == "GET":
                         return screen.send_page(self)
                     if path == "/home" and method == "GET":
@@ -499,7 +526,7 @@ class Api:
                         if not secret or not verify_meta_signature(secret, raw, self.headers.get("X-Hub-Signature-256")):
                             return self._send(401, {"error": "bad signature"})
                         hook = self._json(raw)
-                        return self._send(200, {"results": handle_whatsapp_replies(eng, hook), "bookings": booking.handle_whatsapp(eng, hook)})
+                        return self._send(200, {"results": handle_whatsapp_replies(eng, hook), "not_delivered": Deliveries(eng).reports(hook), "bookings": booking.handle_whatsapp(eng, hook)})
                     if path.startswith("/interview/"):
                         model = api.interviewer or call_page.default_model()
                         code, ctype, page = call_page.handle(eng, method, path.removeprefix("/interview/"), raw,
@@ -518,15 +545,16 @@ class Api:
                             return self._send(200, bridge_report(eng, tenant, m.group(1), self._json(raw)))
                         return self._send(404, {"error": "not found"})
                     if method == "POST":
-                        body = self._json(raw) if path.startswith(("/join", "/sign-in", "/codes/")) else {}
-                        made_up = api.demo.door(body) if api.demo and isinstance(body, dict) and not SignIn(eng).knows(body.get("code"), body.get("token")) else None
+                        body = self._json(raw) if path.startswith(("/join", "/sign-in", "/codes/", "/place/")) else {}
+                        made_up = api.demo.door(body) if api.demo and isinstance(body, dict) and not SignIn(eng).knows(body.get("code"), body.get("token")) \
+                            and not Counter(eng).knows(body.get("code"), body.get("token")) else None
                         opened = door_route(made_up or eng, path, body)
                         if opened is not None:
                             return self._send(200, opened)
                     # ---------------- admin routes
                     if not self._admin():
                         got = (self.headers.get("Authorization") or "").removeprefix("Bearer ").strip()
-                        session = Users(eng).login(got) or (api.demo.login(got) if api.demo else None)
+                        session = Users(eng).login(got) or Counter(eng).turn(got) or (api.demo.login(got) or api.demo.turn(got) if api.demo else None)
                         if session:
                             body = self._json(raw) if method == "POST" else {}
                             code, res, *ctype = person_route(session, method, path, q, body)
@@ -540,9 +568,11 @@ class Api:
                     ours = insights.route(eng, method, path, q, body)
                     if ours:
                         return self._send(*ours)
+                    if path == "/storage" and method == "GET":  # only with the admin token: it counts all clients
+                        return self._send(200, eng.storage.report())
                     if path == "/flows" and method == "POST":
                         fid, ver = insights.release(eng, body, by=body.get("_published_by"))
-                        return self._send(201, {"flow": fid, "version": ver})
+                        return self._send(201, {"flow": fid, "version": ver, "advice": advice(parse_flow(body), eng.registry)})
                     if path == "/flows/dry-run" and method == "POST":
                         return self._send(200, {"results": eng.dry_run(body["flow"], body.get("triggers") or [], config=body.get("config"))})
                     if path == "/cases" and method == "POST":

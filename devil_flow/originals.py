@@ -29,7 +29,7 @@ KEPT = 90  # days after the work is over; to be checked with the lawyer
 LONGEST = 4000
 BIGGEST = 3_000_000
 MANY = 10  # for one request
-ROOM = 100_000_000  # for one client. In the database it takes a third more; the free one holds 1 GB for everybody
+ROOM = 100_000_000  # for one client. For all of them together see storage.py
 EVERY = 3600  # how often the clock looks for what is past its time
 _OPEN = ", ".join(f"'{s}'" for s in OPEN)
 
@@ -87,7 +87,7 @@ class Originals:
             raise KeyError(f"no case {case_id}")
         row = {"tenant": self.user.tenant, "original_id": new_id("org")}
         size = len(words.encode()) + len(data or b"")
-        with self.store.tx():
+        with self.engine.storage.need(size, files=data is not None), self.store.tx():
             self.store.one(self.store.lock_case_sql(), (case_id,))
             if self.store.one("SELECT COUNT(*) AS n FROM originals WHERE case_id = ? AND erased_at IS NULL", (case_id,))["n"] >= MANY:
                 raise ValueError(f"a request can have {MANY} of these at most")

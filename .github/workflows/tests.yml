@@ -1,5 +1,9 @@
 name: tests
-on: [push, pull_request]
+# a push to a pull request would otherwise run twice
+on:
+  push:
+    branches: [main]
+  pull_request:
 jobs:
   test:
     runs-on: ubuntu-latest

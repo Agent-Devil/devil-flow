@@ -16,6 +16,7 @@ journal    append-only events per case, each carrying the hash of the one before
 effects    side effects with idempotency keys (intent -> committed)
 approvals  approval requests and decisions
 outbox     messages waiting to be sent (WhatsApp, email, alerts)
+deliveries how often each message was tried and when it is tried again (delivery.py)
 breakers   circuit breaker state per connector
 corrections  a person's fixes per client, used on the next similar case and as release tests
 savings_baselines  how long work took by hand, per client and flow (append-only)
@@ -67,6 +68,7 @@ CLIENT_TABLES = {
     "effects": "SELECT, INSERT, UPDATE, DELETE",
     "approvals": "SELECT, INSERT, UPDATE",
     "outbox": "SELECT, INSERT, UPDATE",
+    "deliveries": "SELECT",  # only the sender (delivery.py), which works for all clients, changes them
     "breakers": "SELECT, INSERT, UPDATE",
     "secrets": "SELECT, INSERT, UPDATE, DELETE",
     "business_keys": "SELECT, INSERT",
@@ -113,12 +115,19 @@ CLIENT_TABLES = {
     "lessons_done": "SELECT, INSERT, DELETE",
     "stories": "SELECT",  # the same for every client, under SHARED, so a client's own role finds none (stories.py)
     "story_topics": "SELECT",
+    "repeats": "SELECT, INSERT, UPDATE",
+    "listener": "SELECT",  # the owner's switch for the AI and what it was used today (listening.py)
     "looks": "SELECT",  # only Looks (looks.py) changes these two: the company's is the owner's
     "logos": "SELECT",
     # signing in happens before we know the client, so only SignIn (signin.py) touches these three
     "devices": "SELECT",
     "codes": "SELECT",
     "joins": "SELECT",
+    "places": "SELECT",  # and only Counter (counter.py) these five: phones that several people use
+    "place_people": "SELECT",
+    "pins": "SELECT",
+    "pin_codes": "SELECT",
+    "turns": "SELECT",
     "users": "SELECT",  # only Users (access.py) changes people, after checking the role
     "doors": "SELECT",  # only Doors (intake.py) changes them: a door's settings decide who approves
 }
@@ -175,6 +184,15 @@ CREATE TABLE IF NOT EXISTS personal_friends (
     PRIMARY KEY (person_id, friend_id)
 );
 CREATE INDEX IF NOT EXISTS personal_friends_other ON personal_friends (friend_id);
+CREATE TABLE IF NOT EXISTS personal_starts (
+    company_day TEXT PRIMARY KEY,
+    day         INTEGER NOT NULL,
+    n           INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS personal_looks (
+    person_id TEXT PRIMARY KEY,
+    look      TEXT NOT NULL
+);
 """
 PERSONAL_TABLES = tuple(re.findall(r"CREATE TABLE IF NOT EXISTS (\w+)", PERSONAL_SCHEMA))
 
@@ -379,6 +397,17 @@ CREATE TABLE IF NOT EXISTS outbox (
     sent_at    DOUBLE PRECISION,
     error      TEXT
 );
+CREATE TABLE IF NOT EXISTS deliveries (
+    tenant     TEXT NOT NULL,
+    msg_id     TEXT PRIMARY KEY,
+    tries      INTEGER NOT NULL DEFAULT 0,
+    next_at    DOUBLE PRECISION NOT NULL DEFAULT 0,
+    heard      INTEGER NOT NULL DEFAULT 0,
+    before     INTEGER NOT NULL DEFAULT 0,
+    their_id   TEXT
+);
+CREATE INDEX IF NOT EXISTS deliveries_their_id ON deliveries (their_id);
+CREATE INDEX IF NOT EXISTS outbox_pending ON outbox (created_at) WHERE status = 'pending';
 CREATE TABLE IF NOT EXISTS breakers (
     tenant       TEXT NOT NULL,
     connector    TEXT NOT NULL,
@@ -508,6 +537,51 @@ CREATE TABLE IF NOT EXISTS codes (
     expires_at DOUBLE PRECISION NOT NULL
 );
 CREATE INDEX IF NOT EXISTS codes_of ON codes (tenant, user_id);
+CREATE TABLE IF NOT EXISTS places (
+    place_id   TEXT PRIMARY KEY,
+    tenant     TEXT NOT NULL,
+    name       TEXT NOT NULL,
+    created_at DOUBLE PRECISION NOT NULL,
+    code_hash  TEXT UNIQUE,
+    code_ends  DOUBLE PRECISION,
+    token_hash TEXT UNIQUE,
+    device     TEXT,
+    seen_at    DOUBLE PRECISION,
+    expires_at DOUBLE PRECISION
+);
+CREATE INDEX IF NOT EXISTS places_of ON places (tenant);
+CREATE TABLE IF NOT EXISTS place_people (
+    tenant   TEXT NOT NULL,
+    place_id TEXT NOT NULL,
+    user_id  TEXT NOT NULL,
+    PRIMARY KEY (place_id, user_id)
+);
+CREATE TABLE IF NOT EXISTS pins (
+    tenant      TEXT NOT NULL,
+    user_id     TEXT NOT NULL,
+    pin_hash    TEXT NOT NULL,
+    salt        TEXT NOT NULL,
+    set_at      DOUBLE PRECISION NOT NULL,
+    wrong       INTEGER NOT NULL DEFAULT 0,
+    rests_until DOUBLE PRECISION NOT NULL DEFAULT 0,
+    stopped     INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (tenant, user_id)
+);
+CREATE TABLE IF NOT EXISTS pin_codes (
+    code_hash  TEXT PRIMARY KEY,
+    tenant     TEXT NOT NULL,
+    user_id    TEXT NOT NULL,
+    expires_at DOUBLE PRECISION NOT NULL
+);
+CREATE TABLE IF NOT EXISTS turns (
+    token_hash TEXT PRIMARY KEY,
+    tenant     TEXT NOT NULL,
+    place_id   TEXT NOT NULL,
+    user_id    TEXT NOT NULL,
+    began_at   DOUBLE PRECISION NOT NULL,
+    seen_at    DOUBLE PRECISION NOT NULL
+);
+CREATE INDEX IF NOT EXISTS turns_at ON turns (place_id);
 CREATE TABLE IF NOT EXISTS joins (
     join_id    TEXT PRIMARY KEY,
     tenant     TEXT NOT NULL,
@@ -702,6 +776,31 @@ CREATE TABLE IF NOT EXISTS looks (
     look    TEXT NOT NULL,
     PRIMARY KEY (tenant, user_id)
 );
+CREATE TABLE IF NOT EXISTS repeats (
+    tenant    TEXT NOT NULL,
+    repeat_id TEXT NOT NULL,
+    by_user   TEXT NOT NULL,
+    send_id   TEXT NOT NULL,
+    who       TEXT NOT NULL,
+    what      TEXT NOT NULL,
+    often     TEXT NOT NULL,
+    minute    INTEGER,
+    next_day  TEXT NOT NULL,
+    next_at   DOUBLE PRECISION NOT NULL,
+    last_case TEXT,
+    stopped   TEXT,
+    made_at   DOUBLE PRECISION NOT NULL,
+    PRIMARY KEY (tenant, repeat_id),
+    UNIQUE (tenant, by_user, send_id)
+);
+CREATE TABLE IF NOT EXISTS listener (
+    tenant TEXT NOT NULL PRIMARY KEY,
+    is_on  INTEGER NOT NULL,
+    set_by TEXT NOT NULL,
+    set_at DOUBLE PRECISION NOT NULL,
+    day    TEXT NOT NULL DEFAULT '',
+    used   INTEGER NOT NULL DEFAULT 0
+);
 CREATE TABLE IF NOT EXISTS logos (
     tenant  TEXT NOT NULL,
     logo_id TEXT NOT NULL,
@@ -752,6 +851,7 @@ CREATE TABLE IF NOT EXISTS discovery_questions (
 CREATE INDEX IF NOT EXISTS discovery_bookings_due ON discovery_bookings (next_at);
 CREATE INDEX IF NOT EXISTS discovery_bookings_phone ON discovery_bookings (phone);
 """
+ALL_TABLES = tuple(re.findall(r"CREATE TABLE IF NOT EXISTS (\w+)", SCHEMA + PERSONAL_SCHEMA))
 
 
 def dumps(obj: Any) -> str:
@@ -847,6 +947,15 @@ class Store:
         return rows[0] if rows else None
 
     def all(self, sql: str, params: tuple = ()) -> list[dict]:
+        raise NotImplementedError
+
+    @contextlib.contextmanager
+    def snapshot(self) -> Iterator["Store"]:
+        """Everything read inside is from one moment, while others go on writing. Only for reading."""
+        raise NotImplementedError
+
+    def each(self, sql: str) -> Iterator[dict]:
+        """The rows one after another, for a table that may not fit into memory. Inside tx() or snapshot()."""
         raise NotImplementedError
 
     def claim_sql(self) -> str:
@@ -982,6 +1091,18 @@ class SQLiteStore(Store):
 
     def all(self, sql, params=()):
         return [dict(r) for r in self.conn.execute(sql, params).fetchall()]
+
+    @contextlib.contextmanager
+    def snapshot(self):
+        self.conn.execute("BEGIN")  # a plain one: with a file (WAL) nobody has to wait for it
+        try:
+            yield self
+        finally:
+            self.conn.execute("ROLLBACK")
+
+    def each(self, sql):
+        for r in self.conn.execute(sql):
+            yield dict(r)
 
     def close(self):
         c = getattr(self._local, "conn", None)
@@ -1134,6 +1255,18 @@ class PostgresStore(Store):
         with self.tx(), self.conn.cursor() as cur:
             cur.execute(self._q(sql), params)
             return list(cur.fetchall()) if cur.description else []
+
+    @contextlib.contextmanager
+    def snapshot(self):
+        with self.tx():
+            self.run("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
+            yield self
+
+    def each(self, sql):
+        with self.conn.cursor(name="each") as cur:
+            cur.itersize = 20
+            cur.execute(sql)
+            yield from cur
 
     def claim_sql(self):
         return super().claim_sql() + " FOR UPDATE SKIP LOCKED"
