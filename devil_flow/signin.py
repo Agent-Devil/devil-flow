@@ -199,12 +199,14 @@ class SignIn:
         return [{**r, "shared": bool(r["shared"])} for r in rows]
 
     def sign_out(self, tenant: str, user_id: str, device_id: str | None = None) -> int:
-        """One device, or with None all of them, together with their phone's locks and a code or an access key that could bring one back."""
+        """One device, or with None all of them, together with their phone's locks, their PIN for shared phones (counter.py), and a code or an
+        access key that could bring one back."""
         if device_id is not None:
             return self.store.run("DELETE FROM devices WHERE tenant = ? AND user_id = ? AND device_id = ?", (tenant, user_id, device_id))
         with self.store.tx():
             self.stop_codes(tenant, user_id)
-            self.store.run("DELETE FROM locks WHERE tenant = ? AND user_id = ?", (tenant, user_id))
+            for table in ("locks", "turns", "pin_codes", "pins"):
+                self.store.run(f"DELETE FROM {table} WHERE tenant = ? AND user_id = ?", (tenant, user_id))
             self.store.run("UPDATE users SET expires_at = 0 WHERE tenant = ? AND user_id = ?", (tenant, user_id))
             return self.store.run("DELETE FROM devices WHERE tenant = ? AND user_id = ?", (tenant, user_id))
 

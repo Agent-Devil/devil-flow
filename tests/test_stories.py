@@ -1,6 +1,8 @@
 """News from outside: only from a source we may use, nothing strange gets in, and nobody waits for a source."""
 import http.server
 import json
+import time
+from types import SimpleNamespace
 
 import pytest
 
@@ -134,7 +136,11 @@ def test_topics_need_whole_words(headline, topic):
     assert topic_of(headline) == topic
 
 
-def test_the_made_up_company_has_five_weeks_behind_it_and_news_that_says_it_is_made_up():
+def test_the_made_up_company_has_five_weeks_behind_it_and_news_that_says_it_is_made_up(monkeypatch):
+    # always at noon in India: the demo skips its short waits, so just before midnight it would already be tomorrow
+    real, noon = time.time, 86400 / 4 + 1800
+    shift = noon - real() % 86400
+    monkeypatch.setattr("devil_flow.demo.time", SimpleNamespace(time=lambda: real() + shift, sleep=time.sleep))
     from devil_flow.demo import PEOPLE, TENANT, Demo
     from devil_flow.practice import PracticeServer
     world = PracticeServer().start()

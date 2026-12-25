@@ -20,6 +20,7 @@ from devil_flow.architect.render import to_markdown
 from devil_flow.designer.checks import check_design, problems
 from devil_flow.errors import AccessDenied
 from devil_flow.practice_designer import QUESTION, PracticeStudio
+from devil_flow.storage import FILES, FRESH, MB, NoRoom, Storage
 
 from test_api import call, serve
 from test_architect import PracticeBrain, company, profile, sample  # noqa: F401
@@ -150,6 +151,22 @@ def test_a_client_has_a_limit_and_failures_and_changes_count(engine, clock, on, 
     assert of(engine, tenant="zenith").list()["left"] == 2
     clock.advance(designs.MONTH + 1)
     assert mine.list()["left"] == 2
+
+
+def test_designs_count_as_files_and_a_full_database_starts_none(engine, clock, on, monkeypatch):
+    before = engine.storage.measure()["files"]
+    id_ = ready(engine)
+    kept = engine.store.one("SELECT LENGTH(files) AS n FROM design_versions")["n"]
+    assert engine.storage.measure()["files"] - before >= kept
+    engine.storage.limit = 1000 * MB
+    monkeypatch.setattr(Storage, "measure", lambda self: {"total": 0, "files": int(FILES * 1000 * MB)})
+    clock.advance(FRESH)
+    mine = of(engine)
+    for start in (lambda: mine.ask("page", BRIEF), lambda: mine.change(id_, "Bigger")):
+        with pytest.raises(NoRoom):  # before anything is paid for
+            start()
+    assert mine.show(id_)["status"] == "ready"
+    mine.approve(id_, 1)  # a yes always goes on
 
 
 def test_the_same_form_sent_twice_is_made_once(engine, on):

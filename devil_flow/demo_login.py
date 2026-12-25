@@ -22,6 +22,7 @@ import os
 import threading
 
 from .access import Session, User, Users
+from .counter import Counter, Turn
 from .lock import Locks
 from .security import same
 from .signin import SignIn
@@ -92,6 +93,10 @@ class DemoLogin:
         found = running and Users(running.engine).login(token)  # a phone that came in with a code
         return DemoSession(running.engine, found.user, found._device) if found else None
 
+    def turn(self, token: str | None) -> Turn | None:
+        """Somebody at a shared phone in the made-up company. Not part of login(), because that also opens the personal side."""
+        return self._demo and Counter(self._demo.engine).turn(token)
+
     @property
     def running(self):
         """The made-up company's engine, or None while nobody has opened it."""
@@ -100,7 +105,8 @@ class DemoLogin:
     def door(self, body: dict):
         """The made-up company's engine, if this code or this waiting phone belongs to it."""
         running = self._demo
-        return running.engine if running and SignIn(running.engine).knows(body.get("code"), body.get("token")) else None
+        return running.engine if running and (SignIn(running.engine).knows(body.get("code"), body.get("token"))
+                                          or Counter(running.engine).knows(body.get("code"), body.get("token"))) else None
 
     def _start(self):
         from .demo import TENANT, Demo

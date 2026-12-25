@@ -45,9 +45,10 @@ function tick(at) {
   for (const s of scenes) if (!s.c.isConnected) scenes.delete(s);
   if (!scenes.size || document.hidden) return;
   if (at - lastFrame > 30) { lastFrame = at; for (const s of scenes) show(s, at / 1000); }
-  if (!calm() || [...scenes].some(s => !s.c.width || !s.drawn)) ticking = requestAnimationFrame(tick);
+  if ([...scenes].some(s => !s.c.width || !s.drawn || (s.seen && !calm()))) ticking = requestAnimationFrame(tick);
 }
 const wake = () => { if (!ticking) ticking = requestAnimationFrame(tick); };
+const eyes = new IntersectionObserver(all => { for (const {target, isIntersecting} of all) { if (target.isConnected) target.seen(isIntersecting); else eyes.unobserve(target); } }); // off screen nothing moves, and no frames are asked for
 document.addEventListener('visibilitychange', wake); calmPhone.addEventListener('change', wake);
 addEventListener('resize', () => { for (const s of scenes) s.drawn = false; wake(); });
 function show(s, t) {
@@ -58,9 +59,9 @@ function show(s, t) {
   s.drawn = true; s.draw(g, w, h, calm() ? 3 : t);
 }
 function scene(cls, label, draw) {
-  const c = el('canvas', cls), s = {c, draw, drawn: false};
+  const c = el('canvas', cls), s = {c, draw, drawn: false, seen: true};
   if (label) { c.setAttribute('role', 'img'); c.setAttribute('aria-label', label); } else c.setAttribute('aria-hidden', 'true');
-  scenes.add(s); c.again = () => { s.drawn = false; wake(); }; requestAnimationFrame(wake);
+  scenes.add(s); c.again = () => { s.drawn = false; wake(); }; c.seen = on => { s.seen = on; if (on) wake(); }; eyes.observe(c); requestAnimationFrame(wake);
   return c;
 }
 function glow(g, x, y, r, c, a) { const l = g.createRadialGradient(x, y, 0, x, y, r); l.addColorStop(0, rgb(c, a)); l.addColorStop(1, rgb(c, 0)); g.fillStyle = l; g.fillRect(x - r, y - r, r * 2, r * 2); }

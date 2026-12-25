@@ -27,6 +27,7 @@ from .intake import Doors
 from .practice import PracticeServer
 from .practice_designer import PracticeStudio
 from .security import new_master_key, sign
+from .storage import MB
 from .store import SQLiteStore
 from .stories import MADE_UP, put
 
@@ -118,7 +119,7 @@ def prepare(engine: Engine) -> None:
     """Publish the flows and store made-up keys for the made-up company."""
     for name in ("instagram_token", "shop_token", "warehouse_token", "crm_token"):
         engine.secrets.put(TENANT, name, "practice-" + name)
-    for name in FIRST_FLOWS + ASK_FLOWS:
+    for name in (*FIRST_FLOWS, *ASK_FLOWS, "quick_job"):  # quick_job: a job for a colleague in one sentence (jobs.py)
         with open(os.path.join(FLOWS, name + ".json"), encoding="utf-8") as fh:
             engine.publish(json.load(fh), by="demo")
 
@@ -136,6 +137,7 @@ class Demo:
         self.clock = SkippingClock()
         self.engine = Engine(SQLiteStore(os.path.join(self.folder.name, "demo.db")), clock=self.clock, worker_id="demo")
         self.engine.practice_designer = True
+        self.engine.storage.limit = 100 * MB  # on a server it shares the disk with the real one
         self.messages = PlainMessages(self.engine, printer=say)
         self.cases: dict[str, str] = {}
         prepare(self.engine)

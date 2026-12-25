@@ -35,6 +35,11 @@ the reply. Passwords and keys are removed for good. [privacy.py](devil_flow/priv
 
 - It does **not** find names, street addresses or private facts in ordinary sentences, except people listed
   in `config.people`.
+- What staff write in the rooms goes to a model only with `DEVIL_FLOW_LISTENER=on` on the server and the owner's own
+  switch, at most 200 times a day for each company, and only when somebody taps for it. Names and private details are
+  masked, but the rest of the words are sent (`listening.py`). Summaries are not stored.
+- A voice note for a job goes to Sarvam under the same switch and limit, and only with `SARVAM_API_KEY`. A recording can't be
+  masked. We don't keep it, but Sarvam does, forever unless its workspace is set to "No retention".
 - It cannot mask images or PDFs. They are refused unless the client agrees (`"ai": {"allow_documents": true}`).
   The Reader's `claude` engine inside a flow follows the same rule. The separate Reader web service in
   `reader/` does not go through this check.
@@ -66,12 +71,28 @@ client only. The name in the record comes from the token. An approval cannot be 
 approver it was sent to can give it. In a flow, `"maker": "=case.started_by"` stops people approving what they
 started, whatever they typed in the form.
 
-There is no login page, password or one-time code yet, and no limit on repeated wrong tokens.
+People sign a phone in with a one-time code (`signin.py`). There is no limit on repeated wrong tokens, which are too
+long to guess. On a phone that several people use, each has a six-digit PIN (`counter.py`): wrong ones are counted, and
+whatever the person's role is, it opens only their own part of requests that are not private. A new page stays closed
+there until it is put on the list `OPEN`.
 
 ## 5. Files
 
 With `DEVIL_FLOW_FILES_DIR` set, a client's bills must be in `<that folder>/<client>/`. Paths and links that
 lead anywhere else are refused. The Docker image sets it to `/data/files`.
+
+## 6. Web calls that flows make
+
+`http.get` and `http.post` go through [outgoing.py](devil_flow/outgoing.py).
+
+- Only http and https. Until 24 December 2026 an address like `file:///...` could read the server's own files.
+- A login key is not sent along when a site redirects us to another one, and a write is never redirected.
+- The address where cloud servers hand out their own keys (169.254.169.254) is refused, also behind a name. A site on
+  the internet cannot send us on to an address inside a private network.
+- A flow itself may name an address inside a private network, because a client's systems can be there. Set
+  `DEVIL_FLOW_ONLY_PUBLIC=on` on a server where that is never needed.
+- Put values that come from outside in `query`, not in `url`: there they can only be a value.
+- Not covered: the calls with a fixed address in our own code (WhatsApp, Claude, Sarvam, Tally).
 
 ## Rules for new code
 

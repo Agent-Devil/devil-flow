@@ -36,11 +36,14 @@ from .day_sheet import DaySheet
 from .days import Days
 from .designs import Designs
 from .duties import Duties
+from .contacts import not_a_person
+from .flow import advice, parse_flow
 from .errors import AccessDenied
 from .leaving import Leaving
 from .lessons import Lessons
 from .looks import Looks
 from .looks import forget_person as forget_look
+from .listening import Listener
 from .lessons import forget_person as forget_lessons
 from .lock import Locks, money_lock
 from .originals import Originals, keep, kept_days, would_erase
@@ -87,6 +90,8 @@ class Users:
             raise ValueError(f"role must be one of {', '.join(ROLES)}")
         if not isinstance(user_id, str) or not _USER_RE.fullmatch(user_id):
             raise ValueError("user id: lower-case letters, digits, dots, - and _, starting with a letter")
+        if not_a_person(user_id):
+            raise ValueError(f"'{user_id}' sounds like a machine; use the person's own name")
         token = "dfu_" + random_secrets.token_urlsafe(32)
         now = self.engine.clock.now()
         with self.store.tx():
@@ -111,6 +116,7 @@ class Users:
                            "WHERE tenant = ? AND user_id = ? ON CONFLICT DO NOTHING", (self.engine.clock.now(), tenant, user_id))
             self.store.run("DELETE FROM flow_openings WHERE tenant = ? AND user_id = ?", (tenant, user_id))
             self.store.run("DELETE FROM vouched WHERE tenant = ? AND user_id = ?", (tenant, user_id))
+            self.store.run("DELETE FROM place_people WHERE tenant = ? AND user_id = ?", (tenant, user_id))
             self.store.run("DELETE FROM away WHERE tenant = ? AND user_id = ?", (tenant, user_id))
             self.store.run("UPDATE away SET stand_in = NULL WHERE tenant = ? AND stand_in = ?", (tenant, user_id))
             forget_rooms(self.store, tenant, user_id)
@@ -158,12 +164,14 @@ class Users:
 class Session:
     """Everything one logged-in person can do. Each method checks the role first."""
 
+    sight_class = Sight
+
     def __init__(self, engine, user: User, device: dict | None = None):
         self.user = user
         self._device = device  # what they signed in with, or None for an access key
         self._all = engine
         self._engine = engine.for_tenant(user.tenant)
-        self._sight = Sight(self._engine, user)
+        self._sight = self.sight_class(self._engine, user)
         self._news = News(self._engine, user, self._sight)
         self._questions = Questions(self._engine, user, self._sight)
         self._originals = Originals(self._engine, user, self._sight)
@@ -443,6 +451,10 @@ class Session:
         except ReleaseBlocked as e:
             raise ReleaseBlocked(self.readable_report(e.report)) from None
 
+    def advice(self, doc: dict) -> list[str]:
+        """What is allowed in this flow, but probably not meant."""
+        return advice(parse_flow(doc), self.engine_for("build").registry)
+
     def readable_report(self, report: dict) -> dict:
         """A check of a new version replays every past correction, also those of private cases. About a case this
         person does not see in full they hear only whether it passed."""
@@ -513,6 +525,12 @@ class Session:
         """How the app looks for this person and their company (looks.py)."""
         self._need("look")
         return Looks(self._all, self.user)
+
+    @property
+    def listener(self) -> Listener:
+        """The AI that reads what people wrote, and the owner's switch for it (listening.py)."""
+        self._need("look")
+        return Listener(self._all, self.user)
 
     # signing in
     def me(self) -> dict:

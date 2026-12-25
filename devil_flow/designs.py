@@ -21,6 +21,7 @@ import os
 import posixpath
 import re
 import zipfile
+from contextlib import nullcontext
 
 from .discovery.service import Discovery
 from .engine import new_id
@@ -29,11 +30,13 @@ from .privacy import Masker
 from .rooms import not_ours, text
 from .security import sign, verify
 from .sight import person
+from .storage import MB
 from .store import dumps, loads
 
 KINDS = ("page", "screen")
 MONTH = 30 * 86400
 BUSY = 60 * 60  # a design another worker has started is left alone this long, in case that worker died
+ROOM = MB // 2  # a start needs this much free in the database (storage.py), so nothing is paid for that can't be kept
 SEEN_FOR = 60 * 60  # how long an address to look at a design works
 YOU_DECIDE = "They left this to you."
 STOPPED = "It stopped halfway."
@@ -158,7 +161,7 @@ class Designs:
         facts = text(facts, 8000) if facts else ""
         same = hashlib.sha256(f"{self.user.tenant} {self.user.user_id} {send_id}".encode()).hexdigest()[:20] if send_id else None
         design_id, now = f"des_{same}" if same else new_id("des"), self.engine.clock.now()
-        with self.store.tx():
+        with self.engine.storage.need(ROOM, files=True), self.store.tx():
             if same and self.store.one("SELECT 1 AS x FROM designs WHERE tenant = ? AND design_id = ?", (self.user.tenant, design_id)):
                 return {"id": design_id}  # the same form, sent again
             self._may_start()
@@ -168,7 +171,8 @@ class Designs:
         return {"id": design_id}
 
     def _step(self, design_id: str, allowed: tuple, to: str, what: str, change=lambda d: None) -> None:
-        with self.store.tx():
+        room = self.engine.storage.need(ROOM, files=True) if to == "waiting" else nullcontext()
+        with room, self.store.tx():
             status, d = _read(self.store, self.user.tenant, design_id)
             if status not in allowed:
                 raise ValueError("this design changed meanwhile; open it again")
@@ -312,8 +316,9 @@ def _end(engine, design_id: str, run: str, out: dict | None, given: dict) -> Non
             d["changes"] += [d["change"]] if d["change"] else []
             d["change"], to, what = None, "ready", f"made version {d['version']}"
             used = {k: base64.b64encode(b).decode() for k, b in given.items() if k not in out["files"] and any(k in t for t in out["files"].values())}
-            store.run("INSERT INTO design_versions (tenant, design_id, n, files, about, made_at) VALUES (?, ?, ?, ?, ?, ?)",
-                      (tenant, design_id, d["version"], dumps({"files": out["files"], "given": used}),
+            files = dumps({"files": out["files"], "given": used})
+            store.run("INSERT INTO design_versions (tenant, design_id, n, files, size, about, made_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                      (tenant, design_id, d["version"], files, len(files),
                        dumps({k: out[k] for k in ("plan", "verdict", "invented", "not_checked")}), now))
         else:  # what was there stays, and so do the words of the change, to send again
             d["trouble"] = "It did not pass our checks." if out else STOPPED

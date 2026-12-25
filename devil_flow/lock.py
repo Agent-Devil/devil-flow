@@ -16,7 +16,7 @@ amount from the one the owner has set for the company (``money_lock``). A no nev
 in the app can give such a yes, so not a button in WhatsApp, not a link, and not our own access to the server.
 
 The owner's amount is compared with the ``amount`` of the approval step. A flow that has money in its form but gives that
-step no amount is not covered by it.
+step no amount is not covered by it; whoever publishes the flow or opens the form is told so (advice() in flow.py).
 
 The keys belong to the address of the site (DEVIL_FLOW_ORIGIN). Moving to another address means new locks for everyone.
 """
