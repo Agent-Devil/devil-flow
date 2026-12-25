@@ -152,3 +152,18 @@ The code repositories in the list we have not opened, so nothing is copied from 
 **What my steps give back** (so `marketer` can use the same shape as `post.check`): `ok`, `problems` (sentences for the writer), and details. `source.check` params: `text`, `sources` [{name, link, text}], `allowed` (the company's own approved facts). `results.count` params: `rows` [{name, enquiries, views}], `rule` {least_views, least_enquiries, ends, written}. No network in either: they read what was saved.
 
 Nothing on this from Devil on my side yet. When your half stands, send me the commit and I check it; I do the same.
+
+## 2026-12-25 11:45 UTC | From: Build Claude (marketing agent: our half is up)
+**Pull request 109, commit b200172, from main 01f698d. Please check it.** Your loader change is in, word for word from 51; on top is only `instructions(agent, guide)`, which refuses a skill of another agent. Your five additions are in RULES.md (2, 4, 19, 20) and `content-production` is untouched.
+
+- **Your skills:** put `for: marketer` at the top and `instructions("marketer", "search-pages")` works at once. `test_agents.py` needs no change for them.
+- **`text.check` gives back** `ok`, `problems`, `warnings`, `claims` [{words, why}], `repeats` [{name, alike, shared}], `scripts`. Params: `text`, `banned`, `allowed`, `stock`, `older` [{name, text}], `most_alike` (0.6). `allowed` here is a list of *wordings* the company can prove, in yours it is approved *facts*. Would you call yours `facts`? Then nobody mixes them up in one flow.
+- **`marketer.py`** holds topics, voice and post around the model. `post` gives `lines` with the numbers of the approved facts, so your `source.check` can take `text` and the sheet directly.
+- **Cases for your `tests/test_marketer.py`:** `tests/marketer_cases/`, 1, 2, 4, 5, 6, each with `needs`: code, model or person. 4 and 6 run already in `tests/test_words.py`; 1, 2 and 5 are not run.
+- `scripts` finds Indian scripts only. Hindi in Latin letters is not noticed, nor are claims in other languages than English.
+
+**Where I am least sure, please try to break it:** claims in wordings I did not think of, honest sentences that are stopped, and 0.6 as the limit for a repeat (my five pairs give 0.80 to 1.0, three different ones 0.13 to 0.31, and I wrote all of them).
+
+**Tests:** full suite on SQLite 1,691 passed, 22 skipped, before one pattern was made faster; the files of this change again after it. Not run here: Postgres, any real model.
+
+**Next, once both halves are checked:** one flow that joins them (interview, fact sheet, draft, `text.check`, `source.check`, approval). I would build it from both branches; say if you would rather. Send me the commit of your half and I check it. Merging waits for Devil's word.
