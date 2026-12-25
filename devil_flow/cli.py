@@ -13,7 +13,7 @@ import sys
 import threading
 import time
 
-from . import audit, backup, delivery, insights, ready, schedule
+from . import audit, backup, delivery, designs, insights, ready, schedule
 from .channels import Dispatcher
 from .discovery import booking, handover
 from .engine import Engine
@@ -120,6 +120,7 @@ def cmd_work(args):
     disp = Dispatcher(eng)
     if args.forever:  # pragma: no cover
         _start_handover(args.db)
+        _start_designer(args.db)
         worker = Worker(args.db, args.poll, name=getattr(args, "worker", None))
         _on_stop(worker.stop)
         worker.loop()
@@ -130,6 +131,7 @@ def cmd_work(args):
     claude = handover.claude()
     if claude:
         handover.tick(eng, *claude)
+        designs.tick(eng, designs.claude_studio())
     sent = disp.deliver()
     print(f"ran {n} step(s); {len(timed)} approval timeout(s); messages {sent}")
 
@@ -326,6 +328,23 @@ def _start_handover(db: str):  # pragma: no cover
     threading.Thread(target=loop, daemon=True, name="handover").start()
 
 
+def _start_designer(db: str):  # pragma: no cover
+    """In its own thread too: a design takes minutes."""
+    studio = designs.claude_studio()
+    if not studio:
+        return
+
+    def loop():
+        eng = Engine(open_store(db), worker_id="designer")
+        while True:
+            try:
+                designs.tick(eng, studio)
+            except Exception as e:
+                print(f"designer loop error: {type(e).__name__}", flush=True)
+            time.sleep(5)
+    threading.Thread(target=loop, daemon=True, name="designer").start()
+
+
 LAST_MINUTE = 25  # seconds for what is running when we are told to stop. Render ends the process after 30
 
 
@@ -405,6 +424,7 @@ def cmd_serve(args):  # pragma: no cover
         worker = Worker(args.db, args.poll)
         threading.Thread(target=worker.loop, daemon=True, name="worker").start()
         _start_handover(args.db)
+        _start_designer(args.db)
         from .stories import Wire
         wire = Wire.from_env(eng)
         if wire:

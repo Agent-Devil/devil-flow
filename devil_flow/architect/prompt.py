@@ -46,6 +46,7 @@ SCHEMA = _obj(
         edges=_list(**{"from": _STR, "to": _STR, "when": _NSTR}))]},
     trigger_fields=_list(name=_STR, meaning=_STR, example_json=_STR),
     person_enters=_list(step=_STR, example_json=_STR),
+    designs=_list(kind={"type": "string", "enum": ["page", "screen"]}, what=_STR, brief=_STR),
     assumptions=_STRS,
     could_not_do=_STRS,
 )
@@ -56,12 +57,14 @@ SYSTEM = instructions("architect").replace("@FUNCTIONS@", ", ".join(sorted(expr.
 
 def user_message(job: str, answers: list[dict], company: Company, masker, last: dict | None = None,
                  problems: list[str] | None = None, feedback: list[str] | None = None, tech: dict | None = None,
-                 library: dict | None = None, fetched: list[str] = ()) -> str:
-    """library: {name: {description, text}}. Only names and descriptions are shown until something is fetched."""
+                 library: dict | None = None, fetched: list[str] = ()) -> list[str]:
+    """[what is the same for every job of this company, the job and what happened to it so far]. The first part is long and is
+    sent again in every round, so the brain caches it: nothing that changes may go in it.
+    library: {name: {description, text}}. Only names and descriptions are shown until something is fetched."""
     steps = [{k: d[k] for k in ("type", "side_effect", "params", "description")}
              for d in company.registry.describe() if company.step_available(d["type"])]
-    parts = [_section("step_types", steps), _section("company", {**company.for_model(masker), "tech": masker.mask(tech or {})}),
-             f"<job>\n{masker.text(job)}\n</job>", masker.text(_section("answers", answers))]
+    same = [_section("step_types", steps), _section("company", {**company.for_model(masker), "tech": masker.mask(tech or {})})]
+    parts = [f"<job>\n{masker.text(job)}\n</job>", masker.text(_section("answers", answers))]
     library = library or {}
     unread = {n: masker.text(d["description"]) for n, d in library.items() if n not in fetched}
     if unread:
@@ -75,7 +78,7 @@ def user_message(job: str, answers: list[dict], company: Company, masker, last: 
         parts.append(masker.text(_section("problems_found_by_the_checks", problems)))
         parts.append("Fix these problems and change nothing else. If one cannot be fixed with what is available, "
                      "say so through questions or missing instead.")
-    return "\n\n".join(parts)
+    return ["\n\n".join(same), "\n\n".join(parts)]
 
 
 def _section(tag: str, value) -> str:

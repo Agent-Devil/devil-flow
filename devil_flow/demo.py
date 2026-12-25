@@ -19,11 +19,13 @@ import tempfile
 import threading
 import time
 
+from . import designs
 from .channels import Dispatcher
 from .days import DAYS, IST
 from .engine import Clock, Engine
 from .intake import Doors
 from .practice import PracticeServer
+from .practice_designer import PracticeStudio
 from .security import new_master_key, sign
 from .storage import MB
 from .store import SQLiteStore
@@ -134,6 +136,7 @@ class Demo:
         self.folder = tempfile.TemporaryDirectory(prefix="devil-flow-demo-", ignore_cleanup_errors=True)
         self.clock = SkippingClock()
         self.engine = Engine(SQLiteStore(os.path.join(self.folder.name, "demo.db")), clock=self.clock, worker_id="demo")
+        self.engine.practice_designer = True
         self.engine.storage.limit = 100 * MB  # on a server it shares the disk with the real one
         self.messages = PlainMessages(self.engine, printer=say)
         self.cases: dict[str, str] = {}
@@ -277,7 +280,7 @@ class Demo:
         self.clock.skipped = 0.0
 
     def fill_rooms(self) -> None:
-        """A server with three rooms, a few messages, three things to learn and some news, so that no tab is empty."""
+        """A server with three rooms, a few messages, three things to learn, a design and some news, so that no tab is empty."""
         from .access import Session, User
         as_ = {who: Session(self.engine, User(TENANT, who, role)) for who, role in PEOPLE.items()}
         owner = as_["kavya"].servers
@@ -295,6 +298,8 @@ class Demo:
             as_[who].rooms.send(rooms[room], words, f"made-up-{i}", self.cases.get(case))
         for who, lesson, to in LESSONS:
             as_[who].lessons.give(as_[who].lessons.add(**lesson)["id"], role=roles.get(to, server["everyone"]))
+        as_["ops"].designs.ask("screen", "A screen where our shops say which spices run low.")
+        designs.tick(self.engine, PracticeStudio())
         now = self.clock.now()
         put(self.engine, MADE_UP, [{"title": title, "link": f"https://news.example.com/{i}", "at": now - 5 * 3600 * (i + 1)} for i, title in enumerate(HEADLINES)])
 
@@ -310,6 +315,7 @@ class Demo:
                     worker.run_until_idle()
                     worker.tick()
                     out.deliver()
+                    designs.tick(worker, PracticeStudio())
                 except Exception as e:  # noqa: BLE001 - keep the demo going
                     self.say(f"worker: {e!r}")
 

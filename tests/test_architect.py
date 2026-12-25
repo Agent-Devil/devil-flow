@@ -241,7 +241,8 @@ def test_it_sees_only_names_of_skills_until_it_reads_one(company):
     d = Architect(brain).design(j["job"], company, j["answers"])
     text = agents.skill("content-production")["text"]
     assert '"content-production"' in brain.messages[0] and "2.5 words" not in brain.messages[0]
-    assert text in brain.messages[1] and "<library>" not in brain.messages[1]
+    assert text in brain.messages[1]
+    assert '"content-production"' not in brain.messages[1].split("<fetched")[0]  # not offered again
     assert d["fetched"] == ["content-production"] and len(d["attempts"]) == 1  # reading does not use up an attempt
     page = to_markdown(d, company)
     assert "## This may cause a problem" in page and "Posts wait whenever Meera is away." in page and "Why this way" in page
@@ -288,6 +289,7 @@ def test_private_details_are_masked_for_the_model_and_restored_in_the_design(com
     brain, sent = PracticeBrain([]), []
 
     def complete(system, message, schema):  # quotes the masked text back, as the real model is told to
+        message = "\n\n".join(message)
         sent.append(message)
         reply = copy.deepcopy(j["replies"][0])
         job = message.split("<job>\n")[1].split("\n</job>")[0]
@@ -391,6 +393,34 @@ def test_answering_and_asking_for_a_change(company, desk_for):
     assert [x["status"] for x in desk.list("kaveri")] == ["declined"]
 
 
+def test_nobody_is_asked_twice_about_the_companys_tools(engine, profile):
+    del profile["tech"]
+    company, j = Company(profile, default_registry()), sample("sales_lead")
+    brain = PracticeBrain(j["replies"] * 4)
+    desk = ArchitectDesk(engine, Architect(brain))
+
+    def ask_again(tenant="kaveri"):
+        return desk.ask(tenant, j["job"], company, "asha", answers=j["answers"])
+
+    p = ask_again()
+    questions = [q["question"] for q in p["design"]["questions"]]
+    assert questions == list(ASK_COMPANY.values())
+    told = ["Shopify and a sheet", "In the sheet", "None are connected", "I don\u2019t know"]
+    desk.answer("kaveri", p["proposal_id"], [{"question": q, "answer": a} for q, a in zip(questions, told)], company, "asha")
+
+    p = ask_again()  # the next job: only what nobody could say is asked again
+    assert [q["question"] for q in p["design"]["questions"]] == [ASK_COMPANY["costs"]]
+    p = desk.answer("kaveri", p["proposal_id"], [{"question": ASK_COMPANY["costs"], "answer": "2,500 a month"}], company, "asha")
+    assert p["status"] == "ready_for_approval"
+    p = ask_again()
+    assert p["status"] == "ready_for_approval" and len(p["answers"]) == len(j["answers"]) + 4
+    assert '"said_on": "2026-01-01"' in brain.messages[-1]  # the model can see how old an answer is
+
+    assert len(ask_again("other")["design"]["questions"]) == 4  # another client's answers are never used
+    engine.clock.advance(181 * 86400)
+    assert len(ask_again()["design"]["questions"]) == 4  # tools and prices change
+
+
 # ------------------------------------------------------------------------------------------ on the real engine
 
 @pytest.fixture
@@ -441,11 +471,11 @@ def test_approved_draft_runs_on_the_engine(engine, profile, desk_for, server):
 
 # ------------------------------------------------------------------------------------------ the Claude adapter
 
-def _sse(reply, stop="end_turn"):
+def _sse(reply, stop="end_turn", cached=0):
     events = [
         {"type": "message_start", "message": {"id": "msg_1", "type": "message", "role": "assistant", "content": [],
          "model": "claude-opus-5-6", "stop_reason": None, "stop_sequence": None,
-         "usage": {"input_tokens": 10, "output_tokens": 0}}},
+         "usage": {"input_tokens": 10, "output_tokens": 0, "cache_read_input_tokens": cached}}},
         {"type": "content_block_start", "index": 0, "content_block": {"type": "text", "text": ""}},
         {"type": "content_block_delta", "index": 0, "delta": {"type": "text_delta", "text": json.dumps(reply)}},
         {"type": "content_block_stop", "index": 0},
@@ -461,12 +491,38 @@ def test_claude_adapter_speaks_the_real_library(server, company):
     server.reply = lambda body: _sse(j["replies"][0])
     brain = ClaudeBrain(client=anthropic.Anthropic(api_key="test", base_url=server.url, max_retries=0))
     d = Architect(brain).design(j["job"], company, j["answers"])
-    assert d["outcome"] == "draft" and d["usage"] == {"model": "claude-opus-5-6", "input_tokens": 10, "output_tokens": 20}
+    assert d["outcome"] == "draft" and d["usage"] == {
+        "model": "claude-opus-5-6", "input_tokens": 10, "output_tokens": 20, "cached_tokens": 0}
     sent = server.seen[0][1]
     assert sent["output_config"]["format"]["schema"] == SCHEMA and sent["system"][0]["text"] == SYSTEM
     server.reply = lambda body: _sse({}, stop="max_tokens")
     with pytest.raises(BrainError, match="max_tokens"):
         brain.complete(SYSTEM, "x", SCHEMA)
+
+
+def test_what_does_not_change_between_rounds_is_sent_the_same_and_cached(server, company):
+    """Every round sends the step list and the company again. Byte for byte the same, they are read from the cache for a
+    twentieth of the price."""
+    anthropic = pytest.importorskip("anthropic")
+    j = sample("marketing_post")  # reads a skill first, so there are two rounds
+    replies = iter(j["replies"])
+    server.reply = lambda body: _sse(next(replies), cached=7)
+    brain = ClaudeBrain(client=anthropic.Anthropic(api_key="test", base_url=server.url, max_retries=0))
+    d = Architect(brain).design(j["job"], company, j["answers"])
+    first, second = (sent["messages"][0]["content"] for _, sent, _ in server.seen)
+    assert first[0] == second[0] and first[0]["cache_control"] == {"type": "ephemeral"} and first[1] != second[1]
+    assert "<step_types>" in first[0]["text"] and "<company>" in first[0]["text"] and "<job>" in first[1]["text"]
+    assert not any("cache_control" in part for part in first[1:] + second[1:])
+    assert d["usage"]["cached_tokens"] == 14 and d["usage"]["input_tokens"] == 34  # cached ones are counted in both
+
+
+def test_pictures_are_sent_the_way_the_api_wants_them(server):
+    anthropic = pytest.importorskip("anthropic")
+    server.reply = lambda body: _sse({"ok": True})
+    brain = ClaudeBrain(client=anthropic.Anthropic(api_key="test", base_url=server.url, max_retries=0))
+    brain.complete("s", ["look", {"media_type": "image/jpeg", "data": "AAAA"}], {"type": "object"})
+    assert server.seen[0][1]["messages"][0]["content"][1] == {
+        "type": "image", "source": {"type": "base64", "media_type": "image/jpeg", "data": "AAAA"}}
 
 
 def test_schema_is_closed_everywhere():

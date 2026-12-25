@@ -57,7 +57,7 @@ class Architect:
                            questions=[{"about": "other", "question": q} for q in open_questions] + about_tech)
 
         said = _norm(job + "\n" + "\n".join(str(a.get("answer") or "") for a in answers))
-        usage = {"model": None, "input_tokens": 0, "output_tokens": 0}
+        usage = {"model": None, "input_tokens": 0, "output_tokens": 0, "cached_tokens": 0}
         attempts: list[dict] = []
         problems: list[str] | None = None
         result = None
@@ -68,7 +68,7 @@ class Architect:
             reply, used = self.brain.complete(
                 SYSTEM, user_message(job, answers, company, masker, last, problems, feedback, tech, library, fetched), SCHEMA)
             reply = masker.unmask(reply)
-            usage = {"model": used["model"], **{k: usage[k] + used[k] for k in ("input_tokens", "output_tokens")}}
+            usage = {"model": used["model"], **{k: usage[k] + used.get(k, 0) for k in usage if k != "model"}}
             wanted = _wanted(reply, library, fetched)
             if wanted:  # reading is not an attempt at a design; it ends because each round must read something new
                 fetched += wanted
@@ -89,6 +89,7 @@ class Architect:
         try:
             outcome = reply["outcome"]
             common = {k: reply[k] for k in ("summary", "brief", "assumptions", "could_not_do", "missing", "plan", "risks")}
+            common["designs"] = reply.get("designs") or []
             if outcome == "fetch":
                 return _result("failed", problems=["outcome is 'fetch' but nothing new from <library> was named; go on "
                                                   "with what you have"], reply=reply, **common)
@@ -147,10 +148,10 @@ def inspect(doc: dict, company: Company, trigger: dict, person_enters: dict) -> 
 
 
 def _result(outcome: str, **kw) -> dict:
-    base = {"outcome": outcome, "summary": "", "plan": {}, "risks": [], "fetched": [], "brief": {}, "questions": [], "missing": [], "assumptions": [],
+    base = {"outcome": outcome, "summary": "", "plan": {}, "risks": [], "designs": [], "fetched": [], "brief": {}, "questions": [], "missing": [], "assumptions": [],
             "could_not_do": [], "flow": None, "trigger_fields": [], "trigger_example": {}, "person_enters": {},
             "problems": [], "unchecked": [], "uses": [], "gated": [], "practice": None, "reply": None,
-            "attempts": [], "usage": {"model": None, "input_tokens": 0, "output_tokens": 0}}
+            "attempts": [], "usage": {"model": None, "input_tokens": 0, "output_tokens": 0, "cached_tokens": 0}}
     return {**base, **kw}
 
 

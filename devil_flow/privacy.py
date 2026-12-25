@@ -183,6 +183,17 @@ class Masker:
             return self._token(re.sub(r"[^A-Z]", "", m.group(2).upper()), value)
         return self.mask(value)
 
+    def known(self, s: str) -> str:
+        """Only the values this conversation has already hidden. For code a model wrote: there, a number that looks like a
+        phone number is often just a number, and ``pin: true`` is no secret."""
+        values = sorted((v for v in self._by_token.values() if isinstance(v, str)), key=len, reverse=True)
+        return self._outside_tokens(s, lambda t: re.sub("|".join(map(re.escape, values)), lambda m: self._by_value[("str", m[0])], t)) \
+            if values else s
+
+    def shapes(self, s: str) -> str:
+        """For a picture: every stand-in becomes 00000 00000 or Xxxx, as long as the real value but saying nothing."""
+        return self._token_re.sub(lambda m: re.sub(r"[^\W\d_]", "x", re.sub(r"\d", "0", str(self._by_token.get(m[0], "")))), s)
+
     def unmask(self, obj: Any) -> Any:
         if isinstance(obj, str):
             if obj in self._by_token:

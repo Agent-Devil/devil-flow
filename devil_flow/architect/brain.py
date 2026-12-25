@@ -1,4 +1,9 @@
-"""The one place a model is called. A brain has complete(system, message, schema) -> (reply dict, usage dict)."""
+"""The one place a model is called. A brain has complete(system, message, schema) -> (reply dict, usage dict).
+
+``message`` is a text, or a list of parts. The first part of a list should be what stays the same from call to call: it is
+cached, so sending it again within five minutes costs about a twentieth. A part can also be a picture:
+{"media_type": "image/jpeg", "data": base64}.
+"""
 from __future__ import annotations
 
 import json
@@ -25,7 +30,7 @@ class ClaudeBrain:
         self.max_tokens = max_tokens
         self._client = client
 
-    def complete(self, system: str, message: str, schema: dict) -> tuple[dict, dict]:
+    def complete(self, system: str, message: str | list, schema: dict) -> tuple[dict, dict]:
         try:
             import anthropic
         except ImportError as e:
@@ -51,7 +56,7 @@ class ClaudeBrain:
         with client.beta.messages.stream(
             model=model, max_tokens=self.max_tokens,
             system=[{"type": "text", "text": system, "cache_control": {"type": "ephemeral"}}],
-            messages=[{"role": "user", "content": message}],
+            messages=[{"role": "user", "content": message if isinstance(message, str) else _blocks(message)}],
             output_config={"effort": self.effort, "format": {"type": "json_schema", "schema": schema}},
             betas=["server-side-fallback-2026-07-01"], fallbacks="default",
         ) as stream:
@@ -63,9 +68,18 @@ class ClaudeBrain:
             reply = json.loads(text)
         except ValueError as e:
             raise BrainError("Claude's answer was not in the agreed format. Try again.") from e
-        return reply, {"model": res.model, "input_tokens": res.usage.input_tokens
-                       + (res.usage.cache_read_input_tokens or 0) + (res.usage.cache_creation_input_tokens or 0),
-                       "output_tokens": res.usage.output_tokens}
+        cached = res.usage.cache_read_input_tokens or 0
+        return reply, {"model": res.model, "output_tokens": res.usage.output_tokens, "cached_tokens": cached,
+                       "input_tokens": res.usage.input_tokens + cached + (res.usage.cache_creation_input_tokens or 0)}
+
+
+def _blocks(parts: list) -> list[dict]:
+    """A list of parts as the API wants it, with everything up to the end of the first part cached."""
+    out = [{"type": "text", "text": p} if isinstance(p, str) else {"type": "image", "source": {"type": "base64", **p}}
+           for p in parts]
+    if len(out) > 1:
+        out[0]["cache_control"] = {"type": "ephemeral"}
+    return out
 
 
 class PracticeBrain:
@@ -77,7 +91,7 @@ class PracticeBrain:
         self.messages: list[str] = []
 
     def complete(self, system, message, schema):
-        self.messages.append(message)
+        self.messages.append(message if isinstance(message, str) else "\n\n".join(p for p in message if isinstance(p, str)))
         if not self.replies:
             raise BrainError("The practice stand-in has no more prepared replies for this job.")
-        return self.replies.pop(0), {"model": "practice", "input_tokens": 0, "output_tokens": 0}
+        return self.replies.pop(0), {"model": "practice", "input_tokens": 0, "output_tokens": 0, "cached_tokens": 0}

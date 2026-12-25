@@ -1,11 +1,13 @@
 """The routes behind the social app's tabs: rooms and chat (rooms.py), learning (lessons.py), the days (days.py),
-news from outside (stories.py) and how it all looks (looks.py).
+news from outside (stories.py), the designs (designs.py) and how it all looks (looks.py).
 
 They need the same sign-in as every other page. Who may do what is decided in those files, not here.
 """
 from __future__ import annotations
 
 import re
+
+from . import designs
 
 
 def _number(q: dict, name: str) -> int | None:
@@ -26,10 +28,12 @@ def person_route(s, method: str, path: str, q: dict, body: dict) -> tuple | None
             return None
         save(body.get("look"))
         return 200, s.looks.show()
-    m = re.fullmatch(r"/(rooms|messages|servers|chat-roles|learning|days|stories)(?:/([a-z]+_[0-9a-f]+))?(?:/([a-z]+))?", path)
+    m = re.fullmatch(r"/(rooms|messages|servers|chat-roles|learning|days|stories|designs)(?:/([a-z]+_[0-9a-f]+))?(?:/([a-z]+))?", path)
     if not m:
         return None
     what, id_, act = m.groups()
+    if what == "designs":
+        return designs.route(s.designs, method, id_, act, body)
     route = (method, what, bool(id_), act)
     if method == "GET":
         if route == ("GET", "rooms", False, None):

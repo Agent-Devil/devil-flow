@@ -55,6 +55,7 @@ def _card(p: dict, company: Company, keys: list[str], me: str) -> dict:
         "not_tried": [f"Step {order.index(s) + 1}" for s in ran["never_ran"]],
         "starts_from": [t["meaning"] or t["name"] for t in d["trigger_fields"]],
         "risks": [f"{r['risk']} {r['prevent']}".strip() for r in d.get("risks") or []],
+        "designs": [f"{x['what']}: {x['brief']}" for x in d.get("designs") or []],
         "assumed": d["assumptions"], "check": d["could_not_do"] + d["unchecked"],
         "connect_first": company.setup_needed(set(d["uses"]), keys),
     }

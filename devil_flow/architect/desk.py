@@ -1,18 +1,23 @@
 """The desk: saves each proposal, and publishes a draft only when a named person approves exactly what they saw."""
 from __future__ import annotations
 
+import datetime as dt
 import hashlib
 import uuid
 
+from .. import designs
 from ..flow import canonical
 from ..learning import ReleaseBlocked, release
 from ..store import SHARED, dumps, loads
+from ..tech import open_questions
 from .company import Company
 from .core import Architect, inspect
+from .render import step_lines
 
 # outcome of a design -> status of the proposal
 STATUS = {"questions": "needs_answers", "cannot_build": "cannot_build", "draft": "ready_for_approval",
           "failed": "failed_checks"}
+REMEMBER = 180 * 86400  # answers about the company's tools are used again for this long; tools and prices change
 
 
 class DeskError(ValueError):
@@ -35,9 +40,23 @@ class ArchitectDesk:
         """tech: what the interviews found out about the company's tools (``brief["tech"]`` from the Diagnoser).
         source: what the job came from, such as the id of the problem the owner picked."""
         now = self.engine.clock.now()
+        answers = [*(answers or []), *self._known(tenant, company.tech if tech is None else tech, answers or [])]
         p = {"proposal_id": f"prop_{uuid.uuid4().hex[:16]}", "tenant": tenant, "job": job, "asked_by": by, "source": source,
-             "settle_first": settle_first or [], "answers": answers or [], "tech": tech, "feedback": [], "events": [], "created_at": now}
+             "settle_first": settle_first or [], "answers": answers, "tech": tech, "feedback": [], "events": [], "created_at": now}
         return self._design(p, company, "asked", by, last=None)
+
+    def _known(self, tenant: str, tech: dict, given: list[dict]) -> list[dict]:
+        """Answers this client already gave about its tools for an earlier job, so nobody is asked the same thing twice.
+        Only the fixed questions about tech, never one about the work itself. The newest answer wins, and it says when it
+        was given, so the Architect and the person reading the draft can see that it is not fresh."""
+        wanted = {q["question"] for q in open_questions(tech)} - {a["question"] for a in given}
+        oldest, out = _day(self.engine.clock.now() - REMEMBER), {}
+        for p in self.list(tenant) if wanted else []:  # newest first
+            for a in reversed(p["answers"]):
+                q, when = a["question"], a.get("said_on") or _day(p["created_at"])
+                if q in wanted and q not in out and when >= oldest and _is_answer(a.get("answer")):
+                    out[q] = {"question": q, "answer": a["answer"], "said_on": when}
+        return list(out.values())
 
     def answer(self, tenant: str, proposal_id: str, answers: list[dict], company: Company, by: str) -> dict:
         """answers: [{question, answer}] for the questions the proposal asked."""
@@ -106,6 +125,7 @@ class ArchitectDesk:
             except ReleaseBlocked as e:
                 raise DeskError("it gets past corrections wrong: " + "; ".join(e.problems)) from e
             p["status"], p["published"], p["setup_needed"] = "live", {"flow": fid, "version": version}, []
+            designs.want(own, p, step_lines(flow, company), by)
             return self._save(p, "approved" + (f": {note}" if note else ""), by)
 
     def decline(self, tenant: str, proposal_id: str, by: str, reason: str) -> dict:
@@ -147,3 +167,13 @@ class ArchitectDesk:
                           "VALUES (?, ?, ?, ?, ?, ?)",
                           (p["proposal_id"], p["tenant"], p["status"], dumps(p), p["created_at"], now))
         return p
+
+
+def _day(at: float) -> str:
+    return dt.datetime.fromtimestamp(at, dt.timezone.utc).date().isoformat()
+
+
+def _is_answer(text) -> bool:
+    """Someone else may know what one person did not, so "I don't know" is not kept."""
+    said = " ".join(str(text or "").lower().replace("\u2019", "'").split()).strip(" .!")
+    return bool(said) and not said.startswith(("i don't know", "i dont know", "don't know", "dont know", "not sure", "no idea"))

@@ -416,6 +416,7 @@ class AskThenDraft:
 
 class NoCompany:
     go_live_approvers = ()
+    tech: dict = {}
 
     def setup_needed(self, *a):
         return []

@@ -5,7 +5,7 @@ from devil_flow import agents
 
 
 def test_every_agent_has_its_three_parts():
-    assert agents.names() == ("architect", "classifier", "diagnoser", "interviewer", "listener", "mapper", "recorder")
+    assert agents.names() == ("architect", "classifier", "design-critic", "designer", "diagnoser", "interviewer", "listener", "mapper", "recorder")
     for a in agents.names():
         text = agents.instructions(a)
         assert agents.own_skills(a), a
@@ -20,7 +20,10 @@ def test_every_skill_says_when_to_use_it():
 
 
 def test_skills_about_one_field_are_kept_apart_from_the_agents():
-    assert set(agents.field_skills()) == {"content-production"}
+    assert set(agents.field_skills()) == {"content-production", "connecting-apps"}
+    for a in agents.names():  # a skill with "for:" goes to that agent only, and the agent has to exist
+        assert not set(agents.guides(a)) & set(agents.field_skills())
+    assert {agents.skill(p.parent.name)["for"] for p in agents.SKILLS.glob("*/SKILL.md")} <= {"", *agents.names()}
 
 
 @pytest.mark.parametrize("name", ["nope", "../agents/architect", ""])

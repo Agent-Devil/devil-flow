@@ -1,6 +1,6 @@
 """How full the database is, for all clients together, so that one busy client can't fill it for everybody.
 
-Each client has a limit of its own for photos and files (originals.py, lessons.py). Many clients below theirs can still
+Each client has a limit of its own for photos and files (originals.py, lessons.py, designs.py). Many clients below theirs can still
 be too much for one database, and a full database stops everything, also a yes that somebody is waiting for. So:
 
 * photos and files of all clients together may take FILES of the space. Then no new ones are taken, until some are erased
@@ -73,7 +73,8 @@ class Storage:
             pages, free, size = (next(iter(one(f"PRAGMA {p}").values())) for p in ("page_count", "freelist_count", "page_size"))
             total = (pages - free) * size
         files = sum(one(sql)["n"] for sql in ("SELECT COALESCE(SUM(size), 0) AS n FROM originals WHERE erased_at IS NULL",
-                                              "SELECT COALESCE(SUM(size), 0) AS n FROM lessons"))
+                                              "SELECT COALESCE(SUM(size), 0) AS n FROM lessons",
+                                              "SELECT COALESCE(SUM(size), 0) AS n FROM design_versions"))
         return {"total": int(total), "files": int(int(files) * IN_THE_DATABASE)}
 
     def _now(self) -> dict:

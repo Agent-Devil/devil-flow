@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>@TITLE@</title>
+<style>
+:root{--ink:#2b1204;--sun:#ffc629;--cloth:#fff6dc;--chilli:#a3200d}
+*{box-sizing:border-box;margin:0}
+body{font:1.0625rem/1.5 "Trebuchet MS","Gill Sans",Candara,sans-serif;color:var(--ink);background:var(--sun);padding-bottom:7rem}
+main{max-width:64rem;margin:auto;padding:1.25rem}
+.note{font-size:1rem;border-left:4px solid var(--chilli);padding:.1rem .8rem;max-width:46rem}
+h1{font-size:clamp(2.6rem,10vw,5.6rem);line-height:.95;letter-spacing:-.04em;margin:2.2rem 0 .8rem;max-width:12ch}
+.how{max-width:32rem;font-size:1.2rem}
+.shelf{list-style:none;padding:0;margin:2.4rem 0 0;display:grid;grid-template-columns:repeat(auto-fit,minmax(9.5rem,1fr));gap:1.5rem 1rem;border-bottom:14px solid var(--ink)}
+.shelf li{display:grid;justify-items:center;gap:.7rem}
+.shelf h2{font-size:1.2rem;text-align:center}
+.jar{position:relative;width:7.5rem;height:9.5rem;border:3px solid var(--ink);border-radius:1.1rem 1.1rem .6rem .6rem;background:var(--cloth);overflow:hidden}
+.jar i{position:absolute;inset:0;background:var(--powder);transform:translateY(calc(100% - var(--full)*1%));transition:transform .45s cubic-bezier(.2,.8,.2,1)}
+.lid{width:6.4rem;height:1rem;background:var(--ink);border-radius:.4rem .4rem 0 0;margin-bottom:-.7rem}
+.count{display:flex;align-items:center;gap:.4rem;order:-1}
+.count output{min-width:2.2rem;text-align:center;font-size:1.6rem;font-weight:700}
+button{font:inherit;font-weight:700;color:var(--ink);background:var(--cloth);border:3px solid var(--ink);border-radius:.8rem;min-width:3rem;min-height:3rem;cursor:pointer}
+button:hover{background:#fff}
+button:focus-visible{outline:4px solid var(--chilli);outline-offset:3px}
+.bar{position:fixed;inset:auto 0 0;background:var(--ink);color:var(--cloth);padding:.9rem 1.25rem;display:flex;flex-wrap:wrap;gap:.6rem 1.2rem;align-items:center;justify-content:space-between}
+.bar p{font-size:1.15rem}.bar button{background:var(--sun);border-color:var(--sun);padding:0 1.6rem}
+.bar button:focus-visible{outline-color:var(--cloth)}
+@media(prefers-reduced-motion:reduce){.jar i{transition:none}}
+</style></head><body><main>
+<p class="note">Practice design, not made by AI. You asked for: @ASKED@</p>
+<h1>What is low on your shelf?</h1>
+<p class="how">Fill each jar to the number of cases you want. The bar below keeps count.</p>
+<ul class="shelf" id="shelf"></ul></main>
+<div class="bar"><p id="sum" role="status">No cases yet</p><button type="button" id="send">Send the order</button></div>
+<script>
+const spices = [['Chilli powder', '#c22a12'], ['Turmeric', '#e58a00'], ['Garam masala', '#6d3b1c'], ['Coriander', '#7d7a2c']], cases = spices.map(() => 0), most = 9;
+const shelf = document.getElementById('shelf'), sum = document.getElementById('sum');
+spices.forEach(([name, colour], i) => {
+  const li = document.createElement('li'), lid = document.createElement('div'), jar = document.createElement('div'), powder = document.createElement('i'), title = document.createElement('h2'), count = document.createElement('div'), out = document.createElement('output');
+  lid.className = 'lid'; jar.className = 'jar'; count.className = 'count'; title.textContent = name; out.textContent = '0'; jar.append(powder);
+  jar.style.setProperty('--powder', colour); jar.style.setProperty('--full', 4);
+  const add = (n, sign, word) => { const b = document.createElement('button'); b.type = 'button'; b.textContent = sign; b.setAttribute('aria-label', word + ' ' + name); b.onclick = () => {
+    cases[i] = Math.min(most, Math.max(0, cases[i] + n)); out.textContent = cases[i]; jar.style.setProperty('--full', 4 + cases[i] * 96 / most);
+    const all = cases.reduce((a, c) => a + c); sum.textContent = all ? all + (all === 1 ? ' case' : ' cases') + ' to order' : 'No cases yet'; }; return b; };
+  count.append(add(-1, '\u2212', 'One case less of'), out, add(1, '+', 'One case more of')); li.append(title, count, lid, jar); shelf.append(li);
+});
+document.getElementById('send').onclick = () => { sum.textContent = cases.some(Boolean) ? 'This is a practice page, so nothing was sent.' : 'Add at least one case first.'; };
+</script></body></html>

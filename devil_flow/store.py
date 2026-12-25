@@ -115,6 +115,9 @@ CLIENT_TABLES = {
     "lessons_done": "SELECT, INSERT, DELETE",
     "stories": "SELECT",  # the same for every client, under SHARED, so a client's own role finds none (stories.py)
     "story_topics": "SELECT",
+    "designs": "SELECT, INSERT, UPDATE",
+    "design_versions": "SELECT, INSERT",
+    "design_runs": "SELECT, INSERT, UPDATE",
     "repeats": "SELECT, INSERT, UPDATE",
     "repeat_points": "SELECT, INSERT",
     "mornings": "SELECT, INSERT, UPDATE",
@@ -833,6 +836,23 @@ CREATE TABLE IF NOT EXISTS architect_proposals (
     body        TEXT NOT NULL,
     created_at  DOUBLE PRECISION NOT NULL,
     updated_at  DOUBLE PRECISION NOT NULL
+);
+CREATE TABLE IF NOT EXISTS designs (
+    design_id  TEXT PRIMARY KEY,
+    tenant     TEXT NOT NULL,
+    status     TEXT NOT NULL,
+    body       TEXT NOT NULL,
+    created_at DOUBLE PRECISION NOT NULL,
+    updated_at DOUBLE PRECISION NOT NULL
+);
+CREATE TABLE IF NOT EXISTS design_versions (
+    tenant TEXT NOT NULL, design_id TEXT NOT NULL, n INTEGER NOT NULL,
+    files TEXT NOT NULL, size INTEGER NOT NULL, about TEXT NOT NULL, made_at DOUBLE PRECISION NOT NULL,
+    PRIMARY KEY (tenant, design_id, n)
+);
+CREATE TABLE IF NOT EXISTS design_runs (
+    run_id TEXT PRIMARY KEY, tenant TEXT NOT NULL, design_id TEXT NOT NULL,
+    at DOUBLE PRECISION NOT NULL, usage TEXT
 );
 CREATE TABLE IF NOT EXISTS discovery_docs (
     tenant TEXT NOT NULL, kind TEXT NOT NULL, doc_id TEXT NOT NULL, version INTEGER NOT NULL,
