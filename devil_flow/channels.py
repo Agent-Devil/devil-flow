@@ -87,6 +87,8 @@ class WhatsAppCloud:
             if self.approval_template:  # one message is all we have, so the picture goes in as a link
                 shown = _pictures(body)
                 picture = f" Picture: {shown[0]}" + (f" (and {len(shown) - 1} more, see the app)" if shown[1:] else "") if shown else ""
+                if len(picture) > VALUE // 2:  # a link can't be cut, and the words matter more
+                    picture = " The pictures are in the app." if shown[1:] else " The picture is in the app."
                 text = shortened(one_line(text), VALUE - len(picture), CUT.replace("read all of it", "read all of it before you answer")) + picture
                 msg.update({"type": "template", "template": {
                     "name": self.approval_template, "language": {"code": self.language},

@@ -16,7 +16,7 @@ const onClock = m => String(Math.floor(m / 60)).padStart(2, '0') + ':' + String(
 function handOutPart(d) {
   if (!jobsOn()) return null;
   const list = (d.repeats || []).filter(r => r.stopped !== 'stopped');
-  const text = r => (r.stopped ? 'Stopped, because one of you can\'t do it any more. It was with ' + who(r.who) : who(r.who) + ', ' + oftenText(r.often) + (r.minute === null ? '' : ' by ' + minuteText(r.minute))) + '.' + (r.next ? ' Next on ' + niceDates(r.next) + '.' : '');
+  const text = r => (r.stopped ? 'Stopped, because one of you can\'t do it any more. It was with ' + who(r.who) : who(r.who) + ', ' + oftenText(r.often) + (r.minute === null ? '' : ' by ' + minuteText(r.minute)) + (asksFor(r) ? ', with ' + asksFor(r) : '')) + '.' + (r.next ? ' Next on ' + niceDates(r.next) + '.' : '');
   return el('section', '', el('h2', '', 'Hand out work'), el('div', 'asks', button('', () => jobSheet(), icon('send'), 'Give someone a job')),
     list.length > 0 && el('h3', 'again', 'Jobs that come back'), list.length > 0 && el('ul', 'rows', ...list.map(r => row(r.what, text(r), r.may_stop && button('btn', () => askFor({title: 'Stop this job?', about: el('p', '', r.what), fields: [], action: 'Stop it',
       send: () => call('POST', '/repeats/' + r.id + '/stop'), done: 'It won\'t come back. One that is already with them stays.'}), 'Stop')))));
@@ -32,7 +32,7 @@ function jobSheet(words_ = '') {
   const stop = err => { wrong.replaceChildren(warning(trouble(err))); go.disabled = false; if (talk) { talk.disabled = false; talk.textContent = 'Say it instead'; } };
   const read = async (body, said) => {
     go.disabled = true; if (talk) talk.disabled = true; wrong.replaceChildren();
-    try { const got = await call('POST', '/jobs/read', body); if (asked === key && form.isConnected) draftSheet(got, {words: got.heard || said}); } catch (err) { stop(err); }
+    try { const got = await call('POST', '/jobs/read', {...body, points: true}); if (asked === key && form.isConnected) draftSheet(got, {words: got.heard || said}); } catch (err) { stop(err); }
   };
   const record = async () => {
     if (tape) { talk.disabled = true; talk.textContent = 'One moment'; return tape.stop(); }
@@ -47,7 +47,7 @@ function jobSheet(words_ = '') {
   };
   const form = el('form', '', el('label', '', 'Who should do what, and until when?', box), wrong, el('div', 'row', button('btn', closeSheet, 'Go back'), go), talk, talk && el('p', 'mute', 'Up to 28 seconds. The recording goes to a speech service to be written down. We don\'t keep it.'));
   form.onsubmit = e => { e.preventDefault(); const text = box.value.trim(); if (!text) return box.focus(); read({words: text}, text); };
-  sheet('Give someone a job', el('p', 'mute', 'You check it on the next page before it goes out.'), form);
+  sheet('Give someone a job', el('p', 'mute', 'You check it on the next page before it goes out. A list below the sentence, one line each, becomes points to tick.'), form);
   $('sheet').addEventListener('close', () => { if (tape) tape.drop(); }, {once: true});
   box.focus();
 }
@@ -55,7 +55,7 @@ function jobSheet(words_ = '') {
 async function jobFrom(m) {
   const here = room, asked = key;
   try {
-    const [got, inside] = await Promise.all([call('POST', '/jobs/read', {room_id: here.id, n: m.n}), call('GET', '/rooms/' + here.id + '/people').catch(() => null)]);
+    const [got, inside] = await Promise.all([call('POST', '/jobs/read', {room_id: here.id, n: m.n, points: true}), call('GET', '/rooms/' + here.id + '/people').catch(() => null)]);
     if (asked === key) draftSheet(got, {words: m.words, room: here.name, inside: inside && new Set(inside.people.map(p => p.person.id))});
   } catch (err) { closeSheet(); say(trouble(err)); }
 }
@@ -73,7 +73,7 @@ function draftSheet(got, from, at = 0) {
   const unsure = what => d.unsure.includes(what), pick = choices({colleagues: got.people}), who_ = el('select'), what = el('textarea'), wrong = el('div'), outside = el('div');
   who_.append(...['Choose', ...pick.labels].map((text, i) => { const o = el('option', '', i && got.people[i - 1].id === org.me.user_id ? 'Myself' : text); o.value = i ? got.people[i - 1].id : ''; return o; }));
   who_.value = d.who ? d.who.id : ''; what.rows = 2; what.maxLength = 500; what.value = d.what; wrong.setAttribute('role', 'alert'); outside.setAttribute('aria-live', 'polite');
-  const when = whenPart(d), named = d.maybe.filter(p => got.people.some(x => x.id === p.id));
+  const when = whenPart(d), proof = proofForm(d), named = d.maybe.filter(p => got.people.some(x => x.id === p.id));
   const go = el('button', 'btn main'), nameOf = () => { const p = got.people.find(x => x.id === who_.value); return p && (p.id === org.me.user_id ? 'myself' : who(p)); };
   let id = newId(), sure = false;
   const fresh = () => {
@@ -83,7 +83,7 @@ function draftSheet(got, from, at = 0) {
     go.textContent = p ? nameOf() === 'myself' ? 'Put it on my list' : 'Give it to ' + nameOf() : 'Give it';
   };
   const form = el('form', '', el('div', 'choice', el('label', '', 'Who does it', who_), unsure('who') && el('p', 'hint', named.length ? 'Who is meant?' : 'It isn\'t clear who should do this.'),
-    named.length > 0 && el('div', 'seg', ...named.map(p => button('', () => { who_.value = p.id; fresh(); }, pick.labels[got.people.findIndex(x => x.id === p.id)]))), outside), el('label', '', 'What', what), when.box, wrong, el('div', 'row', again, go), skip);
+    named.length > 0 && el('div', 'seg', ...named.map(p => button('', () => { who_.value = p.id; fresh(); }, pick.labels[got.people.findIndex(x => x.id === p.id)]))), outside), el('label', '', 'What', what), when.box, proof.box, wrong, el('div', 'row', again, go), skip);
   const stop = text => { wrong.replaceChildren(warning(text)); go.disabled = false; };
   form.addEventListener('input', fresh); form.addEventListener('changed', fresh); form.noValidate = true;
   form.onsubmit = async e => {
@@ -96,7 +96,7 @@ function draftSheet(got, from, at = 0) {
     go.disabled = true;
     const name = nameOf();
     try {
-      const made = await (t.often ? call('POST', '/repeats', {who: p, what: text, often: t.often, minute: t.minute, send_id: id}) : call('POST', '/jobs', {who: p, what: text, due_at: t.due_at, send_id: id}));
+      const made = await (t.often ? call('POST', '/repeats', {who: p, what: text, often: t.often, minute: t.minute, ...proof.read(), send_id: id}) : call('POST', '/jobs', {who: p, what: text, due_at: t.due_at, ...proof.read(), send_id: id}));
       if (asked !== key) return;
       next(); say(name === 'myself' ? 'It is on your list.' : t.often ? name + ' gets it ' + oftenText(t.often) + '.' : name + ' has it now. You hear when it is done.');
       return made;
@@ -106,6 +106,11 @@ function draftSheet(got, from, at = 0) {
   $('sheet').scrollTop = 0;
   fresh();
 }
+const weekDays = (week, changed) => el('div', 'seg week', ...WEEK.map((name, i) => {
+  const b = button('', () => { if (!week.delete(i)) week.add(i); b.setAttribute('aria-pressed', week.has(i)); changed(); }, name.slice(0, 3));
+  b.setAttribute('aria-pressed', week.has(i)); b.setAttribute('aria-label', name);
+  return b;
+}));
 // Once, on days of the week, or on a day of the month. Days and times are India's, like everywhere on the server.
 function whenPart(d) {
   let mode = !d.often ? 'once' : d.often.month ? 'month' : 'week';
@@ -116,7 +121,7 @@ function whenPart(d) {
   const box = el('div', 'choice'), changed = () => box.dispatchEvent(new Event('changed', {bubbles: true})), pressed = (b, is) => { b.setAttribute('aria-pressed', is); return b; };
   const show = () => box.replaceChildren(el('h3', '', 'Until when'), d.unsure.includes('when') && el('p', 'hint', 'The sentence isn\'t clear about this.') || '',
     el('div', 'seg', ...[['once', 'Once'], ['week', 'Weekly'], ['month', 'Monthly']].map(([m, text]) => pressed(button('', () => { mode = m; show(); changed(); }, text), m === mode))),
-    mode === 'month' ? el('label', '', 'Which day of the month, 1 to 31', date) : mode === 'week' && el('div', 'seg week', ...WEEK.map((name, i) => { const b = pressed(button('', () => { if (!week.delete(i)) week.add(i); show(); changed(); }, name.slice(0, 3)), week.has(i)); b.setAttribute('aria-label', name); return b; })) || '',
+    mode === 'month' ? el('label', '', 'Which day of the month, 1 to 31', date) : mode === 'week' && weekDays(week, changed) || '',
     el('div', 'pair', mode === 'once' && el('label', '', 'Day', day), el('label', '', mode === 'once' ? 'Time' : 'By what time', time)), el('p', 'hint', mode === 'once' ? 'Leave them empty if there is no hurry.' : 'Leave it empty for the end of the day.'));
   show();
   const read = () => {

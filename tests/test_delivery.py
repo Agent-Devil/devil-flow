@@ -371,3 +371,12 @@ def test_all_pictures_of_a_post_are_shown(meta):
     meta.got.clear()
     (ask,) = question(meta, "Post this?", template="ask", picture=more)
     assert ask["template"]["components"][0]["parameters"][0]["text"] == f"Post this? Picture: {PICTURE} (and 1 more, see the app)"
+
+
+def test_a_link_too_long_for_a_template_is_not_cut():
+    from devil_flow.channels import VALUE, WhatsAppCloud
+    wa = WhatsAppCloud("t", "1", approval_template="ask")
+    body = {"kind": "approval_request", "approval_id": "a", "text": "Diwali post. " * 200, "picture": "https://example.com/" + "x" * 990,
+            "approve": {"sig": "y"}, "reject": {"sig": "n"}}
+    text = wa.build("+919800000001", body)["template"]["components"][0]["parameters"][0]["text"]
+    assert len(text) <= VALUE and "xxx" not in text and "read all of it before you answer" in text and text.endswith("The picture is in the app.")

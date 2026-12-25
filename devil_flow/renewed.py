@@ -38,6 +38,7 @@ FETCHING = 90  # seconds one worker has for it, before another may try. More tha
 ANSWER = 50  # seconds from the first contact until the whole answer is in, give or take one wait of 30
 PATIENCE = 45  # seconds the others wait for that worker
 HOUR, DAY = 3600, 86400
+ROUND = 60  # seconds the clock spends on such keys in one go: when their system is away, each costs half a minute
 KEPT = 30 * DAY  # how long a key with `key_in` is taken to last when the answer doesn't say
 YOUNG = 60  # a key younger than this that is refused will not get better by a new one
 
@@ -177,8 +178,11 @@ def keep_alive(engine) -> None:
     """Part of the clock (Engine.tick), about once an hour: renew the keys with `key_in` that are halfway through their life."""
     if engine.clock.now() < engine.keys_looked_at + HOUR:
         return
-    engine.keys_looked_at = engine.clock.now()
+    engine.keys_looked_at, began = engine.clock.now(), time.monotonic()
     for r in engine.store.all("SELECT tenant, name FROM secrets ORDER BY tenant, name"):
+        if time.monotonic() - began > ROUND:  # the clock has other work; those that were tried are not tried again today
+            engine.keys_looked_at -= HOUR - 60
+            return
         try:
             _keep_one(engine, r["tenant"], r["name"])
         except Exception as e:  # noqa: BLE001 - one client's key must not stop the clock for the others

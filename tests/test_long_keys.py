@@ -1,5 +1,6 @@
 """Keys that are renewed with the key itself, and only while they are still good: an Instagram login (renewed.py, key_in)."""
 import json
+import types
 from urllib.parse import parse_qs, urlsplit
 
 import pytest
@@ -107,3 +108,25 @@ def test_a_recipe_that_cannot_work_is_refused(engine):
 def test_the_key_is_masked(engine, meta):
     engine.secrets.put("c", "ig", meta.recipe)
     assert "IG-key-0" in engine.secrets.values("c")
+
+
+def test_a_system_that_is_away_does_not_stop_the_clock_for_long(engine, clock, meta, monkeypatch):
+    from devil_flow import renewed
+    from devil_flow.errors import TransientError
+    tried, now = [], [0.0]
+
+    def away(doc, name, secrets):
+        tried.append(name)
+        now[0] += 30
+        raise TransientError("away")
+    monkeypatch.setattr(renewed, "_fetch", away)
+    monkeypatch.setattr(renewed, "time", types.SimpleNamespace(monotonic=lambda: now[0]))  # not the one all threads use
+    for n in range(7):
+        engine.secrets.put("c", f"ig{n}", meta.recipe)
+    engine.tick()
+    assert tried == ["ig0", "ig1", "ig2"]
+    clock.advance(61)
+    engine.tick()
+    clock.advance(61)
+    engine.tick()
+    assert tried == [f"ig{n}" for n in range(7)]  # the others had their turn, and nobody a second one

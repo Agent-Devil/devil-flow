@@ -64,7 +64,9 @@ The owner or a manager sets one up under Organisation, "Shared phones"; the page
 
 **The start page:** open `/home` with the same key. It shows one thing at a time: what waits for you, forms to ask for
 something (leave, money), which answers came back since you last looked, and what came of what you asked for ([devil_flow/home_screen.py](devil_flow/home_screen.py)).
-"Give someone a job" takes a sentence, shows what was understood and hands it out only after a press. A room with several new
+"Give someone a job" takes a sentence, shows what was understood and hands it out only after a press. A job can carry points to tick and ask for a photo;
+"Done" counts when both are there, and a point that doesn't apply is settled with a reason. Under Organisation everyone can
+switch on one message each morning that says how much waits. A room with several new
 messages offers "Catch me up".
 The owner and the leads also see the Day Sheet there. Organisation is where people come in, sign out a lost phone, say that
 they are away and set up their phone's lock. Chats, Analytics and News are in the bottom bar but not built yet. Its typeface is Anek (Ek Type, SIL Open
@@ -240,13 +242,14 @@ saves files (`data_sync_files`) keeps the field named in `total` as a number; na
 
 **A real CRM.** The same for leads, in `config.crm`. `names` gives a field the CRM's name for it (`null` leaves it out), `always` adds
 fields, and `shape` puts them where the CRM wants them. Some CRMs answer "fine" to the call and refuse the lead inside the answer;
-`accepted` says what the answer must hold. Otherwise the case stops for a person with the CRM's own words.
+`accepted` says what the answer must hold. Otherwise the case stops for a person with the CRM's own words. `refused` names the words that surely
+mean no; after any other word the person is told that the lead may be in the CRM, so that nobody sends it twice.
 
 ```
 Zoho:     {"contacts_url": "https://www.zohoapis.in/crm/v8/Leads/upsert", "auth_as": "Authorization: Zoho-oauthtoken {key}",
            "names": {"name": "Last_Name", "email": "Email", "phone": "Phone", "source": "Lead_Source", "note": "Description"},
            "shape": {"data": ["{fields}"], "duplicate_check_fields": ["Email"]},
-           "accepted": {"field": "data.0.status", "values": ["success"], "why": "data.0.message"}}
+           "accepted": {"field": "data.0.status", "values": ["success"], "refused": ["error"], "why": "data.0.message"}}
 HubSpot:  {"contacts_url": "https://api.hubapi.com/crm/v3/objects/contacts",
            "names": {"name": "firstname", "source": null, "note": null}, "shape": {"properties": "{fields}"},
            "accepted": {"field": "id"}}

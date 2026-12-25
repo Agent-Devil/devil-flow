@@ -489,6 +489,11 @@ def _with_item(part, item):
     return item if part == "{item}" else part
 
 
+def _among(said, values) -> bool:
+    """Written differently is still the same word: "SUCCESS" and "success", true and "true"."""
+    return str(said).strip().casefold() in {str(v).strip().casefold() for v in values or []}
+
+
 def _in_their_words(p) -> object:
     """What is sent, with the names and in the form the other system wants (json_names, json_always, json_shape)."""
     ours, names, always, shape = p.get("json"), p.get("json_names"), p.get("json_always"), p.get("json_shape")
@@ -536,7 +541,9 @@ class HttpPostStep(_Http):
                    "also read before anything is sent, for systems that need time to prepare: a not_done value sends, a wait value "
                    "tries again later, and failed: {value: \"what the person should do\"} stops with those words (why: a second "
                    "field to quote). Some systems answer 200 also when they refuse: accepted: {field: \"data.0.status\", values: "
-                   "[\"success\"], why: \"data.0.message\"} says what the answer must hold (without values: the field must be there). "
+                   "[\"success\"], why: \"data.0.message\"} says what the answer must hold (without values: the field must be there, and not false or 0). "
+                   "refused: [\"error\"] names the values that surely mean no, so that a person may send it again; with any other "
+                   "value nobody knows whether it was taken. "
                    "json_names: {name: \"Last_Name\"} sends a field under the name the other system has for it (null leaves it out, and "
                    "empty fields are left out), json_always adds fields, and json_shape: {data: [\"{fields}\"]} puts them where the "
                    "system wants them (\"{email}\" is one field). All of these can come from config, so one flow fits several systems. "
@@ -566,9 +573,8 @@ class HttpPostStep(_Http):
         if isinstance(a, dict):
             if not a.get("field"):
                 problems.append("accepted needs field: where the answer says whether it worked")
-            problems += [f"accepted: unknown key '{k}'" for k in a if k not in ("field", "values", "why")]
-            if not isinstance(a.get("values", []), list):
-                problems.append("accepted.values must be a list")
+            problems += [f"accepted: unknown key '{k}'" for k in a if k not in ("field", "values", "refused", "why")]
+            problems += [f"accepted.{k} must be a list" for k in ("values", "refused") if not isinstance(a.get(k, []), list)]
         if c is None:
             return problems
         problems += [f"check_done needs {k}" for k in ("url", "field", "done") if not c.get(k)]
@@ -625,14 +631,15 @@ class HttpPostStep(_Http):
         a = p.get("accepted")
         if a:
             said = _field(out["json"], a["field"])
-            if said in (None, "", [], {}):
-                why = _field(out["json"], a["why"]) if a.get("why") else None
-                raise DataError(f"HTTP {out['status']}, but the answer has no {a['field']}, so nobody knows whether it was taken"
-                                + _reason(json.dumps({"message": why}))[0], body=ctx.scrub(json.dumps(out["json"]))[:500], answered=True)
-            if a.get("values") and said not in a["values"]:
-                why = _field(out["json"], a["why"]) if a.get("why") else None
-                raise DataError(f"HTTP {out['status']}, but it was refused: {a['field']} is {ctx.scrub(str(said))[:100]}" + _reason(json.dumps({"message": why}))[0],
-                                body=ctx.scrub(json.dumps(out["json"]))[:500], answered=True, not_applied=True)
+            why = _field(out["json"], a["why"]) if a.get("why") else None
+            why, body = _reason(json.dumps({"message": why}))[0], ctx.scrub(json.dumps(out["json"]))[:500]
+            if said in (None, "", [], {}) and said is not False and said != 0:
+                raise DataError(f"HTTP {out['status']}, but the answer has no {a['field']}, so nobody knows whether it was taken{why}", body=body, answered=True)
+            is_ = f"{a['field']} is {ctx.scrub(str(said))[:100]}"
+            if _among(said, a.get("refused")) or said is False and not _among(said, a.get("values")):  # a plain no needs no list
+                raise DataError(f"HTTP {out['status']}, but it was refused: {is_}{why}", body=body, answered=True, not_applied=True)
+            if not (_among(said, a["values"]) if a.get("values") else said):  # it may have been taken: a person looks before it is sent again
+                raise DataError(f"HTTP {out['status']}, but {is_}, so nobody knows whether it was taken{why}", body=body, answered=True)
         return out
 
     def run(self, ctx, p):

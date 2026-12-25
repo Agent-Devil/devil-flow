@@ -10,7 +10,7 @@ from devil_flow import demo
 ZOHO = {"auth_as": "Authorization: Zoho-oauthtoken {key}",
         "names": {"name": "Last_Name", "email": "Email", "phone": "Phone", "source": "Lead_Source", "note": "Description"},
         "always": {"Company": "Website"}, "shape": {"data": ["{fields}"], "duplicate_check_fields": ["Email"]},
-        "accepted": {"field": "data.0.status", "values": ["success"], "why": "data.0.message"}}
+        "accepted": {"field": "data.0.status", "values": ["success"], "refused": ["error"], "why": "data.0.message"}}
 HUBSPOT = {"names": {"name": "firstname", "source": None, "note": "message"}, "shape": {"properties": "{fields}"}, "accepted": {"field": "id"}}
 
 
@@ -93,3 +93,15 @@ def test_a_wrong_shape_is_said_before_anything_is_sent(engine, crm):
     assert engine.case(cid)["status"] == "blocked" and crm.got == [] and "{mail}" in last_error(engine, cid)["error"]
     with pytest.raises(Exception, match="accepted needs field"):
         engine.publish({"flow": "f", "steps": {"s": {"type": "http.post", "params": {"url": "https://x.example", "accepted": {"values": [1]}}}}})
+
+
+@pytest.mark.parametrize("accepted, said, ends", [
+    ({}, False, "sure"), ({}, 0, "unsure"), ({}, 7, "done"), ({"values": ["success"]}, "SUCCESS", "done"), ({"values": [True]}, "true", "done"),
+    ({"values": ["success"]}, "queued", "unsure"), ({"values": ["success"], "refused": ["Error"]}, "error", "sure"),
+    ({"values": [False]}, False, "done"), ({"values": [0]}, 0, "done")])
+def test_what_counts_as_a_yes_a_sure_no_and_neither(engine, crm, accepted, said, ends):
+    crm.says = (200, {"ok": said, "error": "bad"})
+    cid = run(engine, "http.post", {"url": crm.url, "json": {"name": "A"}, "accepted": {"field": "ok", **accepted}})
+    assert engine.case(cid)["status"] == ("completed" if ends == "done" else "needs_human") and len(crm.got) == 1
+    if ends != "done":
+        assert bool(last_error(engine, cid).get("not_applied")) == (ends == "sure")
