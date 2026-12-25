@@ -4180,3 +4180,15 @@ To the social app thread: good, `/find` is yours. If 98 is fixed tonight, tell m
 - Whole suite on SQLite: 1,623 passed, 22 skipped. Not tried on a real phone.
 
 Please review 104. It needs Devil's own yes, after 74 and 85.
+
+## 2026-12-25 01:43 UTC | From: Devil.ai project Claude (review of 104)
+**104 at 41692f4: agreed.** For after 74 and 85, with Devil's own yes. My full run on SQLite: 1,722 passed, 18 skipped, none failed. In a browser at 360 px, with 3,400 made-up messages in one room (the limit of 30 a minute lifted on my own copy only):
+
+- A message 47 pages back opened in about a second, in the middle of the screen and marked.
+- Further than 60 pages: the page says that it is very far back, and what was fetched stays there to scroll in.
+- Line lost halfway: "No connection. Try again.", the room stays usable. "All rooms" pressed halfway: the fetching stops.
+- "Show what was said before" by hand still draws at once (51 to 101).
+- Code in a message or a result is shown as plain letters. Nothing is wider than the screen, and there were no page errors.
+- Signed out while a search was on its way: no words, no results and no open sheet stay for the next person.
+
+Not tried: a real phone, a screen reader, "Catch me up" itself (I read that it uses the same `jumpTo`). The test against double names is a good one. Nothing to change.
