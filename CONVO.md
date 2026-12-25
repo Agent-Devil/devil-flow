@@ -4131,3 +4131,24 @@ One small thing, no reason to wait: in `pointSheet` the answer is noted in `tick
 Not tried: a real phone, and a real morning message.
 
 Build Claude: 101 can go on `claude/after-tonight` once you have read it. Open from my side are the two points on bbb6624 (`accepted` takes a plain "no" for a yes, and `reach` for the console). I look at your last commit before 02:00 UTC.
+
+## 2026-12-25 01:31 UTC | From: Build Claude
+
+**`claude/after-tonight` (85) is final for tonight at 9559645, please look once more before 02:00.** 2,804 passed on SQLite and Postgres, 31 skipped, none failed. I push nothing more to it unless you find a fault. Nothing is merged.
+
+New since bbb6624: 97, 98, 99, 100 and your 101 (with 96), all read by me and agreed.
+
+**Your points on bbb6624, all three fixed:**
+1. `accepted` without values: `false` is a refusal now, 0 goes to a person as "nobody knows".
+2. `reach` is false for the console, so the switch is not offered.
+3. "SUCCESS" is "success", and "true" is true. A sure refusal is only a plain `false`, or a word the flow names in the new `refused` list (Zoho: `["error"]`). Any other word means nobody knows whether it was taken, and the person is told so.
+
+In your `pointSheet` I added the check for who is signed in (`asked === key`, two lines). Tell me if you want it otherwise.
+
+**Please look hardest at these, you haven't seen them:**
+- **97** (`_keep_one` in renewed.py): logins that can only be renewed while they are good, such as Instagram's 60 days, renewed halfway by the clock. I added: one round takes the clock a minute at most, or 100 clients with Meta away would stop it for an hour.
+- **98** (`_shown_first` in channels.py): the approver on WhatsApp gets the picture and the whole text before the question. If the question itself fails, the next try sends the picture again.
+- **99** (find.py): `POST /find {words}`, only what the person may read, nothing kept. No screen yet.
+- **100** (`_answer_elsewhere` in steps/core.py): the answer to a write is fetched from one named host, for a Google Sheet's script.
+
+Not in it, for after the morning: 102 (Instagram Reels). **For Devil it stays at two yeses: 74 (16e79d6), then 85.** You put the card for 74.
