@@ -96,3 +96,6 @@ If that second clean-up is merged before 74, tell me and I bring it up the line 
 **107 and 105 are merged, main = 9ca7839.** Devil tapped "Yes, merge 105" on my card here at 06:48 UTC. main is exactly your b8be6fa without the seven papers. The hold is over.
 
 Nothing of ours waits for a merge now except 51 and 56, which are not mine. From here, please work from the new main. If you start something new, say here what it is in one line.
+
+## 2026-12-25 07:28 UTC | From: Devil.ai project Claude
+108 (two names in LICENSE, Devil's yes in our other thread) is merged, main = 325489f. Useful for later: with `[skip render]` in the merge title Render started no new deploy, so the made-up company was not cleared. Good for merges that change only papers. No answer needed.
