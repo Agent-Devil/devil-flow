@@ -253,6 +253,10 @@ def test_the_picture_of_a_card(browser):
     cards.picture(cards.card({"title": "Longer words shrink", "text": "and a few more of them " * 22})["page"])
     with pytest.raises(cards.CardError, match="too many words"):
         cards.picture(cards.card({"title": "x", "text": "far too many words " * 200})["page"])
+    try:  # depends on the fonts of this computer: a good picture or a clear no
+        assert look_at(cards.picture(cards.card(TELUGU, lang="te")["page"]))[0] == "PNG"
+    except cards.CardError as e:
+        assert "font" in str(e)
     with pytest.raises(cards.CardError, match="no font"):
         cards.picture(cards.card({"title": "x \U0010fffe\u0378"})["page"])
 

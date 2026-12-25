@@ -115,6 +115,16 @@ def card(words: dict, look: dict | None = None, lang: str = "en", read: dict | N
     return {"page": page, "ready": not wrong, "problems": wrong, "reader": reader, "mark": stamp}
 
 
+def _fonts(tab) -> set[str]:
+    """The fonts that the words are really drawn with."""
+    cdp = tab.context.new_cdp_session(tab)
+    cdp.send("DOM.enable")
+    cdp.send("CSS.enable")
+    root = cdp.send("DOM.getDocument")["root"]["nodeId"]
+    nodes = cdp.send("DOM.querySelectorAll", {"nodeId": root, "selector": "h1, #text, footer"})["nodeIds"]
+    return {f["familyName"] for n in nodes for f in cdp.send("CSS.getPlatformFontsForNode", {"nodeId": n})["fonts"]}
+
+
 def picture(page: str) -> bytes:
     """The PNG of a card's page. The words shrink until they fit; words that still don't fit, or that no font here can write, are refused."""
     from playwright.sync_api import sync_playwright
@@ -128,6 +138,9 @@ def picture(page: str) -> bytes:
             lost = tab.evaluate(_BOXES)
             if lost:
                 raise CardError(f"no font on this computer can write: {' '.join(lost[:10])}")
+            rough = [f for f in _fonts(tab) if re.search("unifont|last ?resort|fallback", f, re.I)]
+            if rough:
+                raise CardError(f"this computer has only the rough font {rough[0]} for these letters; install one such as Noto Sans")
             if not any(tab.evaluate(_FITS, n / 20) for n in range(20, 9, -1)):
                 raise CardError("there are too many words for one card")
             return tab.screenshot(type="png")
