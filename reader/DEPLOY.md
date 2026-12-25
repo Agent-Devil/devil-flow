@@ -1,23 +1,30 @@
 # Deploy the Reader on Render and test it live
 
-About 10 minutes. You need a GitHub account (the repo) and a Render account (free).
+About 10 minutes. You need a Render account (free). The Reader lives in the `reader/` folder of the
+`P6-Puneeth/devil-flow` repo.
 
 ## 1. Create the service
-1. Go to https://dashboard.render.com and sign up with GitHub.
-2. **New +** > **Blueprint** > give Render access to the `devil-reader` repo > pick it.
-   Render reads `render.yaml` and proposes one web service called `devil-reader` (Docker, free plan).
-3. It asks for `ANTHROPIC_API_KEY`. Paste your Claude API key from https://console.anthropic.com
+1. Go to https://dashboard.render.com and sign up with GitHub. Give Render access to the `devil-flow` repo.
+2. Pick one way:
+   - **Reader only (simplest):** **New +** > **Web Service** > pick `devil-flow` > set **Root Directory** to `reader`,
+     **Language/Runtime** to Docker, **Instance type** Free, **Health check path** `/health`.
+     Under **Environment** add `READER_TOKEN` (any long random text), `READER_SLOTS` = `1`, and optionally `ANTHROPIC_API_KEY`.
+   - **Everything at once:** **New +** > **Blueprint** > pick `devil-flow`. The repo's root `render.yaml` proposes three things:
+     the `devil-flow` engine, its Postgres database, and `devil-reader` (built from `reader/`). All free plans,
+     but note free Postgres on Render is deleted after 30 days.
+3. If asked for `ANTHROPIC_API_KEY`: Paste your Claude API key from https://console.anthropic.com
    (leave it empty if you only want the free OCR engine for now; you can add it later under **Environment**).
 4. **Apply**. The first build takes a few minutes (it installs Tesseract OCR inside the container).
 5. When it says **Live**, copy the URL, e.g. `https://devil-reader-xxxx.onrender.com`.
-6. Open the service > **Environment** and copy the value of `READER_TOKEN` (Render generated it).
+6. Open the service > **Environment** and copy the value of `READER_TOKEN` (the Blueprint generates one; with the
+   Reader-only route it is the text you entered).
 
 Check: open `https://<your-url>/health` in a browser. You should see `{"ok":true,...}`.
-Try one bill by hand: open `https://<your-url>/`, pick a bill from `testset/out/bills/`, paste the token, **Read**.
+Try one bill by hand: open `https://<your-url>/`, pick a bill from `reader/testset/out/bills/`, paste the token, **Read**.
 
 ## 2. Run the live test (from any computer with Python)
 ```
-git clone https://github.com/P6-Puneeth/devil-reader && cd devil-reader
+git clone https://github.com/P6-Puneeth/devil-flow && cd devil-flow/reader
 pip install -r requirements-dev.txt
 python3 evals/live_test.py https://<your-url> --token <READER_TOKEN> --engine rules --concurrency 2
 python3 evals/live_test.py https://<your-url> --token <READER_TOKEN> --engine claude --concurrency 2
