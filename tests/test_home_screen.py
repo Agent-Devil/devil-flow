@@ -158,7 +158,7 @@ def test_every_list_the_page_asks_for_is_there(site):
 @pytest.mark.skipif(not shutil.which("node"), reason="needs node")
 def test_only_the_key_that_ended_is_forgotten():
     """An old tab must not throw away a newer sign-in, and being refused at the wall code ends no sign-in."""
-    door = (home_screen.WEB / "door.js").read_text(encoding="utf-8")
+    door = "".join((home_screen.WEB / f"{name}.js").read_text(encoding="utf-8") for name in ("door", "personal"))
     code = """
 const store = () => { const m = new Map(); return {getItem: k => m.has(k) ? m.get(k) : null, setItem: (k, v) => m.set(k, v), removeItem: k => m.delete(k)}; };
 var sessionStorage = store(), localStorage = store(), key = '', clearOut = () => {};
@@ -172,3 +172,73 @@ console.log(JSON.stringify(seen));
 """
     out = subprocess.run(["node", "-e", code], capture_output=True, text=True, timeout=30)
     assert json.loads(out.stdout) == [[None, "new", None], [None, "new", None], ["shared", None, None], [None, None, None]], out.stderr
+
+
+@pytest.mark.skipif(not shutil.which("node"), reason="needs node")
+def test_a_personal_side_kept_on_the_phone_is_not_for_whoever_comes_for_one_shift():
+    web = {name: (home_screen.WEB / f"{name}.js").read_text(encoding="utf-8") for name in ("door", "personal", "home")}
+    leave = re.search(r"^function leave.*$", web["home"], re.M)[0]
+    code = """
+const store = () => { const m = new Map(); return {getItem: k => m.has(k) ? m.get(k) : null, setItem: (k, v) => m.set(k, v), removeItem: k => m.delete(k)}; };
+var sessionStorage = store(), localStorage = store(), key = '', ownLook = {}, clearOut = () => {}, draw = () => {}, say = () => {};
+""" + web["door"] + web["personal"] + leave + """
+const seen = [], see = () => seen.push([ownKey, localStorage.getItem('personal'), sessionStorage.getItem('personal')]);
+keep('asha'); keepOwn('A'); sharing.words = 'half written'; see();
+leave(''); see();                       // Asha keeps it open on her phone
+keep('ravi', true); see();              // Ravi, for one shift
+keepOwn('R'); see();                    // starts one of his own
+leave(''); see();
+keep('asha'); see(); dropOwn(); see();  // Asha is back, and closes it
+seen.push(sharing.words);
+console.log(JSON.stringify(seen));
+"""
+    out = subprocess.run(["node", "-e", code], capture_output=True, text=True, timeout=30)
+    assert json.loads(out.stdout or "null") == [["A", "A", None], ["A", "A", None], ["", "A", None], ["R", "A", "R"], ["A", "A", None], ["A", "A", None], ["", None, None], ""], out.stderr
+
+@pytest.mark.skipif(not shutil.which("node"), reason="needs node")
+def test_the_network_holds_only_what_the_lists_hold():
+    """The picture at the top of the Work page: rooms with something new are lit, and only a question has a name on it."""
+    code = (home_screen.WEB / "network.js").read_text(encoding="utf-8") + """
+const room = (name, unread) => ({name, unread}), names = (web, lit) => web.nodes.filter(n => n.name && Boolean(n.lit) === lit).map(n => n.name).sort();
+const one = workWeb([{name: 'Kaveri', rooms: [room('Notices', 0), room('Shop floor', 2)]}], [{name: ''}, {name: 'Asha'}]);
+const two = workWeb([{name: 'Kaveri', rooms: [room('Notices', 0)]}, {name: 'Buyers', rooms: [room('Vizag', 1)]}], []);
+const many = workWeb(Array.from({length: 40}, (_, i) => ({name: 's' + i, rooms: Array.from({length: 90}, (_, j) => room('r' + j, 1))})), Array(500).fill({name: ''}));
+const joined = web => web.nodes.every((n, i) => !i || web.links.some(l => l[1] === i)) && web.nodes.every(n => n.p.every(Number.isFinite));
+console.log(JSON.stringify([names(one, true), names(one, false), one.nodes.filter(n => n.lit).length, names(two, true), names(two, false), many.nodes.length < 90, [one, two, many, workWeb([], [])].every(joined)]));
+"""
+    out = subprocess.run(["node", "-e", code], capture_output=True, text=True, timeout=60)
+    assert json.loads(out.stdout or "null") == [["Asha", "Shop floor"], ["Notices"], 3, ["Vizag"], ["Buyers", "Kaveri", "Notices"], True, True], out.stderr
+
+
+def _template(code: str):
+    out = subprocess.run(["node", "-e", (home_screen.WEB / "template.js").read_text(encoding="utf-8") + code], capture_output=True, text=True, timeout=60)
+    assert out.returncode == 0, out.stderr
+    return json.loads(out.stdout)
+
+
+def test_any_colour_gives_words_that_can_be_read():
+    """The ready-made colours and whatever someone picks: words, links, numbers on the buttons and white on a full button."""
+    bad = _template("""
+const picked = ['#000000', '#ffffff', '#ffff00', '#00ff00', '#0000ff', '#ff00ff', '#808080', '#010203', '#fefefe'];
+for (let i = 0; i < 1500; i++) picked.push(toHex([i * 97 % 256, i * 57 % 256, i * 31 % 256]));
+const bad = [];
+for (const c of [...Object.keys(COLOURS), ...picked]) for (const dark of [true, false]) {
+  const [a, b, ink, page, fill] = coloursOf(c, dark), words = mixed(page, ink, .76), least = Math.min(contrast(words, page), contrast(b, dark ? DARK_WORDS : WHITE), contrast(fill, WHITE), contrast(mixed(fill, b, WASHED), WHITE), contrast(dark ? mixed(a, ink, .45) : fill, page));
+  if (![a, b, ink, page, fill].flat().every(v => Number.isInteger(v) && v >= 0 && v < 256) || !(least >= 4.4) || contrast(a, page) < 3) bad.push([c, dark, least]);
+}
+console.log(JSON.stringify(bad));""")
+    assert bad == []
+
+
+def test_the_company_sets_the_template_and_each_person_their_own_view():
+    tabs, plain, own, closed, odd, personal, kept = _template("""
+const company = {style: 'signal', colour: 'emerald', tabs: ['news', 'chats', 'analytics', 'organisation'], own_colours: true}, mine = {style: 'core', colour: '#aabbcc', light: 'dark'};
+const pick = l => [l.style, l.colour, l.light];
+console.log(JSON.stringify([worn('work', company, mine).tabs, pick(worn('work', {}, {})), pick(worn('work', company, mine)), pick(worn('work', {...company, own_colours: false}, mine)),
+  worn('work', {style: 'x', light: 7, tabs: ['chats', 'chats', 'news', 'news'], hide: 'all', first: 'status'}, {motion: null}), [...pick(worn('personal', company, {})), worn('personal', company, {}).tabs],
+  differs(worn('work', company, mine), worn('work', company, {}))]));""")
+    assert tabs == ["news", "chats", "analytics", "organisation"] and plain == ["network", "ocean", "auto"]
+    assert own == ["core", "#aabbcc", "dark"] and closed == ["signal", "emerald", "dark"], "the company may keep style and colour to itself"
+    assert (odd["style"], odd["light"], odd["first"], odd["motion"], odd["hide"], len(set(odd["tabs"]))) == ("network", "auto", "work", "full", [], 4)
+    assert personal == ["network", "violet", "auto", ["talk", "status", "share", "friends"]], "nothing of the company reaches the Personal side"
+    assert kept == {"style": "core", "colour": "#aabbcc", "light": "dark"}, "what someone didn't choose keeps following the company"

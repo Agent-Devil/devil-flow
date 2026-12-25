@@ -17,8 +17,10 @@ function device() {
 function keep(token, onlyNow) {
   forget(sessionStorage.getItem('key')); forget(localStorage.getItem('key')); notAsking();
   clearOut();
+  sessionStorage.removeItem('personal'); // that one belonged to whoever tried this phone before
   key = token; atDoor = null;
   (onlyNow ? sessionStorage : localStorage).setItem('key', token);
+  findOwn();
 }
 // Only this key: another tab may have stored a newer one since.
 function forget(old) { for (const store of [sessionStorage, localStorage]) if (store.getItem('key') === old) store.removeItem('key'); }
@@ -81,7 +83,10 @@ function waitAtDoor(asked) {
 }
 function atStart() {
   const code = location.hash.slice(1).replace(/[^0-9a-z-]/gi, ''), asked = sessionStorage.getItem('asked');
-  if (code) { history.replaceState(null, '', location.pathname); useCode(code); return true; }
+  if (code) history.replaceState(null, '', location.pathname);
+  const own_ = code.match(/^(personal|friend)-(.+)/);
+  if (own_) { if (key) load(); ownLink(own_[1], own_[2]); return true; }
+  if (code) { useCode(code); return true; }
   if (asked && !key) { waitAtDoor(JSON.parse(asked)); return true; }
   return false;
 }

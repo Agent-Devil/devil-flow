@@ -20,8 +20,10 @@ function talkPart(x) {
     el('p', '', q.state === 'answered' ? el('b', '', (isMe(q.to) ? 'You' : who(q.to)) + ': ') : null, q.state === 'answered' ? q.answer || 'The answer was taken back.' : said[q.state])]));
 }
 async function askAbout(x) {
+  const asked = key;
   try {
     const {people: list} = await call('GET', '/cases/' + x.case_id + '/people'), pick = choices({colleagues: list});
+    if (asked !== key) return;
     if (!list.length) return say('Nobody else can see this one.');
     askFor({title: 'Ask a question', about: el('p', '', titleOf(x)), fields: [{name: 'to', label: 'Ask', kind: 'choice', options: pick.labels, value: pick.labels.length === 1 ? pick.labels[0] : null, required: true}, {name: 'words', label: 'Your question', kind: 'long', max: 1000, required: true}],
       action: 'Ask', send: v => call('POST', '/cases/' + x.case_id + '/questions', {to: pick.id(v.to), words: v.words}), done: 'Asked. The answer comes back here.'});

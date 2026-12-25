@@ -26,8 +26,10 @@ function qrCode(rows) {
   return svg;
 }
 async function showCode(title, text, path, body) {
+  const asked = key;
   try {
     const c = await call('POST', path, {...body, page: location.origin + location.pathname});
+    if (asked !== key) return;
     sheet(title, qrCode(c.qr), el('p', '', 'Or type this at ' + location.host + location.pathname), el('p', 'code', c.code), el('p', 'mute', text), button('btn main', () => { closeSheet(); load(); }, 'Close'));
   } catch (err) { say(sentence(err.message)); }
 }
@@ -75,14 +77,15 @@ function organisationView(o) {
   if (unknown.length) out.push(el('section', '', el('h2', '', 'Do you know them?'), el('p', 'mute', 'Whoever let them in can\'t answer their requests until you say so.'),
     el('ul', 'rows', ...unknown.map(p => row(name(p), 'Let in by ' + who(p.let_in_by), button('btn', () => act(() => call('POST', '/people/' + p.user_id + '/known'), 'Good. ' + name(p) + ' is known here.'), 'I know them'))))));
   if (boss) out.push(el('section', '', el('h2', '', 'People'), el('ul', 'rows', ...o.people.map(p => {
-    const li = el('li'); li.append(button('person', () => personSheet(p, o), el('b', '', name(p)), el('span', '', [p.person.title, ROLE_WORDS[p.role] || words(p.role)].filter(Boolean).join(', ')))); return li;
+    const li = el('li'); li.append(button('person', () => personSheet(p, o), face(p.person, 44), el('b', '', name(p)), el('span', '', [p.person.title, ROLE_WORDS[p.role] || words(p.role)].filter(Boolean).join(', ')))); return li;
   })), button('btn', () => askFor({title: 'Make a join code?', about: el('p', '', 'For the wall or a new colleague. It replaces the code you made before, and only opens "ask to join". You still let each person in.'),
     fields: [], action: 'Make it', send: async () => null, after: () => showCode('Scan to join', 'Whoever scans it asks to join, and shows you a number.', '/join-code', {})}), 'Bring someone in')));
   if (o.staff) out.push(awayPart(o));
   if (leads(o.me)) out.push(lockPart(o));
+  out.push(lookPart(o));
   out.push(el('section', '', el('h2', '', 'Where you are signed in'), el('ul', 'rows', ...o.devices.map(d => row(d.name, d.this ? 'This one' : since(d.seen_at).replace('since', 'Last used'),
     !d.this && button('btn', () => act(() => call('POST', '/sign-out', {device: d.id}), 'Signed out there.'), 'Sign out')))),
     !o.devices.length && el('p', 'mute', 'You came in with an access key.'),
     button('btn', () => showCode('Sign in on another phone', 'It works once, for ten minutes. Anyone who scans it is signed in as you, so show it to nobody.', '/sign-in/codes', {}), 'Add my other phone or computer')));
-  return out;
+  return out.filter(Boolean);
 }
