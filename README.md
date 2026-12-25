@@ -67,7 +67,7 @@ something (leave, money), which answers came back since you last looked, and wha
 "Give someone a job" takes a sentence, shows what was understood and hands it out only after a press. A job can carry points to tick and ask for a photo;
 "Done" counts when both are there, and a point that doesn't apply is settled with a reason. Under Organisation everyone can
 switch on one message each morning that says how much waits. A room with several new
-messages offers "Catch me up".
+messages offers "Catch me up". "Search" in Chats finds where something was said, among what that person may open ([devil_flow/find.py](devil_flow/find.py)).
 The owner and the leads also see the Day Sheet there. Organisation is where people come in, sign out a lost phone, say that
 they are away and set up their phone's lock. Chats, Analytics and News are in the bottom bar but not built yet. Its typeface is Anek (Ek Type, SIL Open
 Font License, [devil_flow/web/anek-LICENSE.txt](devil_flow/web/anek-LICENSE.txt)).
