@@ -145,6 +145,7 @@ maps how the company works and ranks its problems by cost. It is tested with a s
 | [devil_flow/tech.py](devil_flow/tech.py) | What a company runs on: tools, where the data is kept, what is connected, what it costs. Asked at the start |
 | [devil_flow/architect/](devil_flow/architect) | The Architect: a job in plain words becomes a checked draft flow, questions, or a list of what is missing. A person approves before it goes live ([docs/architect.md](docs/architect.md)) |
 | [devil_flow/designer/](devil_flow/designer) | The Designer: a brief becomes a web page or an app screen, checked by code and by a critic. `designer check` works without a key ([docs/designer.md](docs/designer.md)) |
+| [devil_flow/designs.py](devil_flow/designs.py) | The Designer in the app: the owner and managers ask, look, have it changed and say yes. A limit per client, and a sandbox to look at it |
 
 ## How the engine works
 

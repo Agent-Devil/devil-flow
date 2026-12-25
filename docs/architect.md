@@ -66,7 +66,9 @@ sent again in that time, they cost about a twentieth. A single call on its own p
    approval given, with every approval refused, and once for each lookup finding nothing.
 6. **Repair.** Problems go back to Claude, at most twice. A draft that still fails is shown as failed and cannot be
    approved.
-7. **Approve.** Someone on `go_live_approvers`, other than the person who asked, approves the exact draft they saw. All
+7. **Name the screens.** It lists the web pages and app screens people need for the work. The approver sees the list, and once
+   the flow is live the [Designer](designer.md) can make them.
+8. **Approve.** Someone on `go_live_approvers`, other than the person who asked, approves the exact draft they saw. All
    checks run again, and it is refused if a system is not connected. It goes live as that client's own private flow, which
    no other client can see or run, and never replaces a flow that is already live.
 

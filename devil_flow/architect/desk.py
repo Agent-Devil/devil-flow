@@ -5,12 +5,14 @@ import datetime as dt
 import hashlib
 import uuid
 
+from .. import designs
 from ..flow import canonical
 from ..learning import ReleaseBlocked, release
 from ..store import SHARED, dumps, loads
 from ..tech import open_questions
 from .company import Company
 from .core import Architect, inspect
+from .render import step_lines
 
 # outcome of a design -> status of the proposal
 STATUS = {"questions": "needs_answers", "cannot_build": "cannot_build", "draft": "ready_for_approval",
@@ -123,6 +125,7 @@ class ArchitectDesk:
             except ReleaseBlocked as e:
                 raise DeskError("it gets past corrections wrong: " + "; ".join(e.problems)) from e
             p["status"], p["published"], p["setup_needed"] = "live", {"flow": fid, "version": version}, []
+            designs.want(own, p, step_lines(flow, company), by)
             return self._save(p, "approved" + (f": {note}" if note else ""), by)
 
     def decline(self, tenant: str, proposal_id: str, by: str, reason: str) -> dict:

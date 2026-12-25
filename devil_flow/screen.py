@@ -355,6 +355,7 @@ function designCard(d) {
   c.append(el('p', d.summary), el('p', 'Asked for by ' + names([d.asked_by]) + '.', 'soft'));
   bullets(c, 'What it does each time', d.steps, true);
   bullets(c, 'Know this first', d.risks.concat(d.check));
+  bullets(c, 'Pages and screens it needs. Once this is live, the Designer can make them', d.designs);
   rest.append(el('summary', 'Test run and details', 'soft'));
   bullets(rest, d.asks ? 'In a test run, if approved, it would' : 'In a test run it would', d.practice);
   bullets(rest, 'If refused, it would', d.refused);
@@ -525,14 +526,15 @@ def _sha(text: str) -> str:
     return "'sha256-" + base64.b64encode(hashlib.sha256(text.encode()).digest()).decode() + "'"
 
 
-def page_headers(style: str, script: str, fonts: bool = False, files: bool = False) -> dict:
+def page_headers(style: str, script: str, fonts: bool = False, files: bool = False, frames: bool = False) -> dict:
     """For a page that may run exactly this style and script, and talk only to this server."""
     font_rule = "font-src 'self'; " if fonts else ""  # apart, because Python 3.11 allows no quotes inside an f-string's own
     file_rule = "img-src blob:; media-src blob:; " if files else ""  # what the page fetched itself with the person's key
+    frame_rule = "frame-src 'self'; " if frames else ""  # a design to look at (designs.py)
     return {
         "Content-Type": "text/html; charset=utf-8",
         "Content-Security-Policy": f"default-src 'none'; style-src {_sha(style)}; script-src {_sha(script)}; connect-src 'self'; "
-                                   f"{font_rule}{file_rule}"
+                                   f"{font_rule}{file_rule}{frame_rule}"
                                    "base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
         "X-Content-Type-Options": "nosniff",
         "Referrer-Policy": "no-referrer",

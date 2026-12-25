@@ -29,6 +29,13 @@ def _step_line(step, company: Company, uses: str | None) -> str:
     return step.name or company.registry.get(step.type).description
 
 
+def step_lines(flow_doc: dict, company: Company) -> list[str]:
+    """What happens, without the conditions."""
+    flow = parse_flow(flow_doc)
+    return [_step_line(s, company, action_for(s, company)[0] if company.registry.get(s.type).connector else None).replace("**", "")
+            for s in (flow.steps[sid] for sid in topo_order(flow))]
+
+
 def to_markdown(design: dict, company: Company, setup_needed: list[str] | None = None) -> str:
     out = [f"# {HEAD[design['outcome']]}", "", design["summary"], ""]
 
@@ -65,6 +72,7 @@ def to_markdown(design: dict, company: Company, setup_needed: list[str] | None =
             bullets("Practice run: if refused, it would", [_would(w) for w in practice["refused"]] or nothing)
         bullets("Not covered by the practice run", [f"step {numbers[s]} ({s})" for s in practice["never_ran"]])
         bullets("Starts from this information", [f"{t['name']}: {t['meaning']}" for t in design["trigger_fields"]])
+    bullets("Pages and screens for the Designer to make", [f"{x['what']}: {x['brief']}" for x in design.get("designs") or []])
     bullets("I assumed", design["assumptions"])
     bullets("Not done, or needs a check by eye", design["could_not_do"] + design["unchecked"])
     bullets("To connect before it can go live", setup_needed or [])

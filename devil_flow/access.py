@@ -34,6 +34,7 @@ from .answers import News
 from .away import Away
 from .day_sheet import DaySheet
 from .days import Days
+from .designs import Designs
 from .duties import Duties
 from .errors import AccessDenied
 from .leaving import Leaving
@@ -490,6 +491,11 @@ class Session:
     def lessons(self) -> Lessons:
         self._need("look")
         return Lessons(self._engine, self.user)
+
+    @property
+    def designs(self) -> Designs:
+        self._need("look")
+        return Designs(self._engine, self.user)
 
     @property
     def days(self) -> Days:

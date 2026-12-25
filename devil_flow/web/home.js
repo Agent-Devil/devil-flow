@@ -310,6 +310,8 @@ function workView(d) {
   if (news.length || q.answered.length) out.push(cameBack(news, q.answered));
   if (q.mine.length) out.push(waitingFor(q.mine));
   if (d.sheet) out.push(daySheet(d.sheet));
+  const pages = designsPart(d.designs);
+  if (pages) out.push(pages);
   if (d.forms.length) out.push(el('section', 'asks', el('h2', '', 'Ask for something'), ...d.forms.map(askButton)));
   if (asked.length) out.push(el('section', '', el('h2', '', 'What you asked for'), el('ul', 'stubs', ...asked.map(askedLine)), older > 0 && el('p', 'after', older + ' older ones are in the full list.')));
   out.push(el('p', 'all', all));
@@ -378,6 +380,7 @@ async function load(days = true) {
     let l;
     [d.rooms, d.lessons, counted, d.stories, d.personal, l] = await Promise.all([call('GET', '/rooms').catch(() => null), call('GET', '/learning').catch(() => null), days ? call('GET', '/days').catch(() => null) : null, call('GET', '/stories').catch(() => null), call('GET', '/personal').catch(() => null), call('GET', '/look').catch(() => null)]);
     d.sheet = o && leads(o.me) ? await call('GET', '/day-sheet').catch(() => null) : null;
+    d.designs = o && leads(o.me) ? await call('GET', '/designs').catch(() => null) : null;
     if (asked !== key) return;
     d.days = counted || (now && now.days); now = d; org = o || org; tookLooks(l); draw();
     if (d.sheet && view === 'work') sheetRead();

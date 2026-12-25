@@ -59,6 +59,9 @@ These need a person's token:
   POST /join-code  POST /join-code/stop    {page?}  the code for the wall
   GET  /joining                            who asks to join; POST /joining/{id}/let-in {number, role?, title?} | refuse
   GET  /stories                            ?topic=  news from outside, their topics first; POST /stories/topics {topics} (stories.py)
+  GET|POST /designs                        web pages and app screens the Designer makes: {kind: page|screen, brief, facts?} (designs.py)
+  GET  /designs/{id}, .../file             one, with addresses to look at it; the files, after a yes
+  POST /designs/{id}/{action}              start | answer {answers} | change {words} | approve {version} | remove
   GET  /look                               {company, mine, may_set}; POST /look {look}, the whole of one's own (looks.py)
   POST /look/company                       {look}  owner only, with name, logo and own_colours; GET /look/logo the PNG
 
@@ -90,6 +93,7 @@ Public routes, each with its own check:
   POST /approve                            the confirm page's form
   GET  /webhooks/whatsapp                  Meta's subscription check (hub.verify_token)
   POST /webhooks/whatsapp                  button replies and booking chats (X-Hub-Signature-256 checked with the app secret)
+  GET  /designs/see/{address}/{file}       a design in a sandbox; the address is signed and works for an hour
   GET|POST /interview/{token}              the interview page behind a private link (signature in the token)
   GET  /bridge/jobs                        Tally bridge: jobs for its tenant (Bearer = tenant secret bridge_token)
   POST /bridge/jobs/{msg_id}               Tally bridge: report what Tally said
@@ -105,7 +109,7 @@ import re
 import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-from . import audit, company_screen, connect_screen, design_screen, home_screen, insights, intake, personal, qr, screen, social
+from . import audit, company_screen, connect_screen, design_screen, designs, home_screen, insights, intake, personal, qr, screen, social
 from .channels import handle_whatsapp_replies, verify_meta_signature
 from .access import Session, Users
 from .discovery import booking, call_page
@@ -428,7 +432,7 @@ class Api:
             server_version = "DevilFlow/0.1"
 
             def log_message(self, fmt, *args):  # quieter logs, no bodies
-                print("%s %s" % (self.address_string(), re.sub(r"/(interview|personal)/\S+", r"/\1/***", fmt % args)))
+                print("%s %s" % (self.address_string(), re.sub(r"/(interview|personal|designs/see)/\S+", r"/\1/***", fmt % args)))
 
             def _send(self, code, obj=None, ctype="application/json", raw: bytes | None = None, headers: dict | None = None):
                 data = raw if raw is not None else (json.dumps(obj, default=str, ensure_ascii=False).encode() if ctype == "application/json" else str(obj).encode())
@@ -500,6 +504,12 @@ class Api:
                             return self._send(401, {"error": "bad signature"})
                         hook = self._json(raw)
                         return self._send(200, {"results": handle_whatsapp_replies(eng, hook), "bookings": booking.handle_whatsapp(eng, hook)})
+                    if path.startswith("/designs/see/") and method == "GET":
+                        name = urllib.parse.unquote(u.path)
+                        found = designs.see(eng, name) or (designs.see(api.demo.running, name) if api.demo and api.demo.running else None)
+                        if found is None:
+                            return self._send(404, "This address has stopped working. Open the design again in the app.", "text/plain")
+                        return self._send(200, raw=found[0], ctype=found[1], headers=designs.HEADERS)
                     if path.startswith("/interview/"):
                         model = api.interviewer or call_page.default_model()
                         code, ctype, page = call_page.handle(eng, method, path.removeprefix("/interview/"), raw,

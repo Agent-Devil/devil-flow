@@ -46,6 +46,7 @@ SCHEMA = _obj(
         edges=_list(**{"from": _STR, "to": _STR, "when": _NSTR}))]},
     trigger_fields=_list(name=_STR, meaning=_STR, example_json=_STR),
     person_enters=_list(step=_STR, example_json=_STR),
+    designs=_list(kind={"type": "string", "enum": ["page", "screen"]}, what=_STR, brief=_STR),
     assumptions=_STRS,
     could_not_do=_STRS,
 )

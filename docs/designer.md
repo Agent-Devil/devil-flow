@@ -23,6 +23,23 @@ python -m devil_flow.designer make brief.txt --kind page --out new_page/        
 Kinds: `page` (animated ones too) and `screen`. `--use` names a folder of pictures and fonts it may use. For pictures of the result,
 run `pip install playwright && playwright install chromium`. Without them the critic judges the code alone and says so.
 
+## In the app
+
+On the start page (`/home`), under Work, the owner and managers find "Web pages and screens". There they ask for a design in
+plain words, answer what the Designer wants to know, look at it, ask for changes and say yes. After a yes they can take the
+files. A yes publishes nothing. The code is [designs.py](../devil_flow/designs.py).
+
+The Architect hands work over. It names the pages and screens an automation needs, and whoever approves the automation sees
+them. Once it is live they are on the list as "Not started", with what the automation does, and somebody presses Start.
+
+- **Money.** Only a person starts a design. A client has 20 in thirty days, changes and failures included
+  (`DEVIL_FLOW_DESIGNS_A_MONTH`). One that broke off is not started again by itself. What each used is in `design_runs`.
+- **Switched off** without `ANTHROPIC_API_KEY` on the server: nobody can ask, and the page says so or shows nothing.
+- **Looking at it.** A design is code a model wrote, so it runs in a sandbox, without sign-in or storage, and can send nothing.
+  Its address is signed and works for an hour.
+- **The made-up company** has a practice designer: one fixed page, free, which says that no AI made it.
+- Pictures cannot be added yet, except the company's logo from its look.
+
 ## How a design is made
 
 1. **Ask.** At most three questions, only when a guess would change the design.

@@ -11,7 +11,7 @@ import json
 import os
 import sys
 
-from . import audit, insights, schedule
+from . import audit, designs, insights, schedule
 from .channels import Dispatcher
 from .discovery import booking, handover
 from .engine import Engine
@@ -114,6 +114,7 @@ def cmd_work(args):
     if args.forever:  # pragma: no cover
         import time
         _start_handover(args.db)
+        _start_designer(args.db)
         while True:
             n = eng.run_until_idle(500)
             eng.tick()
@@ -127,6 +128,7 @@ def cmd_work(args):
     claude = handover.claude()
     if claude:
         handover.tick(eng, *claude)
+        designs.tick(eng, designs.claude_studio())
     sent = disp.deliver()
     print(f"ran {n} step(s); {len(timed)} approval timeout(s); messages {sent}")
 
@@ -306,6 +308,25 @@ def _start_handover(db: str):  # pragma: no cover
     threading.Thread(target=loop, daemon=True, name="handover").start()
 
 
+def _start_designer(db: str):  # pragma: no cover
+    """In its own thread too: a design takes minutes."""
+    import threading
+    import time
+    studio = designs.claude_studio()
+    if not studio:
+        return
+
+    def loop():
+        eng = Engine(open_store(db), worker_id="designer")
+        while True:
+            try:
+                designs.tick(eng, studio)
+            except Exception as e:
+                print(f"designer loop error: {type(e).__name__}", flush=True)
+            time.sleep(5)
+    threading.Thread(target=loop, daemon=True, name="designer").start()
+
+
 def _worker_loop(db: str, poll: float):  # pragma: no cover
     import time
     eng = Engine(open_store(db), worker_id="web-worker")
@@ -333,6 +354,7 @@ def cmd_serve(args):  # pragma: no cover
         import threading
         threading.Thread(target=_worker_loop, args=(args.db, args.poll), daemon=True, name="worker").start()
         _start_handover(args.db)
+        _start_designer(args.db)
         from .stories import Wire
         wire = Wire.from_env(eng)
         if wire:

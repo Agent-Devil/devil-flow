@@ -89,6 +89,7 @@ class Architect:
         try:
             outcome = reply["outcome"]
             common = {k: reply[k] for k in ("summary", "brief", "assumptions", "could_not_do", "missing", "plan", "risks")}
+            common["designs"] = reply.get("designs") or []
             if outcome == "fetch":
                 return _result("failed", problems=["outcome is 'fetch' but nothing new from <library> was named; go on "
                                                   "with what you have"], reply=reply, **common)
@@ -147,7 +148,7 @@ def inspect(doc: dict, company: Company, trigger: dict, person_enters: dict) -> 
 
 
 def _result(outcome: str, **kw) -> dict:
-    base = {"outcome": outcome, "summary": "", "plan": {}, "risks": [], "fetched": [], "brief": {}, "questions": [], "missing": [], "assumptions": [],
+    base = {"outcome": outcome, "summary": "", "plan": {}, "risks": [], "designs": [], "fetched": [], "brief": {}, "questions": [], "missing": [], "assumptions": [],
             "could_not_do": [], "flow": None, "trigger_fields": [], "trigger_example": {}, "person_enters": {},
             "problems": [], "unchecked": [], "uses": [], "gated": [], "practice": None, "reply": None,
             "attempts": [], "usage": {"model": None, "input_tokens": 0, "output_tokens": 0, "cached_tokens": 0}}
