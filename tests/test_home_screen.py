@@ -305,3 +305,22 @@ console.log(JSON.stringify([said, [{points: ['a']}, {points: ['a', 'b'], photo: 
     assert said == ["", "First tick what is done, or say why it doesn't apply. 2 points are left.", "First tick what is done, or say why it doesn't apply. 1 point is left.", "Add a photo first.", "", "", "", "", "The photo is still on its way.", "org_1", ""]
     assert asks == ["1 point to tick", "2 points to tick and a photo", "a photo", ""]
     assert kept == [[False, True], [False, False], [True, True]], "only an answer asked for before the tick is out of date"
+
+
+def test_no_two_parts_of_the_page_use_the_same_name():
+    """They share one scope, where a second function of a name silently replaces the first."""
+    names = re.findall(r"^(?:async )?(?:function|const|let) (\w+)", home_screen.SCRIPT, re.M)
+    assert len(names) > 100 and [n for n in set(names) if names.count(n) > 1] == []
+
+
+@pytest.mark.skipif(not shutil.which("node"), reason="needs node")
+def test_a_found_place_opens_only_what_there_is_a_page_for():
+    lines = _web("find", """
+const ICONS = {}, STATES = {waiting: 'Waiting for an answer'}, words = k => k.replace('_', ' '), who = p => p.id, niceDates = t => t, dayName = () => 'Today', clock = () => '9 am';
+""", """
+const now = {mine: [], stuck: [], asked: [{case_id: 'c1'}], lessons: {items: [{id: 'l1'}]}};
+const at = Date.now() / 1000, all = [{kind: 'message', id: 'm', room: {id: 'r', name: 'Shop'}, n: 3, by: {id: 'ravi'}, at, words: 'Code?', next: [{n: 4, by: {id: 'hr'}, at, words: '4711'}]},
+  {kind: 'lesson', id: 'l1', title: 'Till'}, {kind: 'lesson', id: 'gone', title: 'Old'}, {kind: 'request', case_id: 'c1', title: 'Leave', state: 'waiting', at}, {kind: 'request', case_id: 'c2', title: null, state: 'odd_state', at}];
+console.log(JSON.stringify(all.map(p => { const [where, what, more, open] = placeOf(p); return [where, what, more.at(-1) || '', Boolean(open)]; })));""")
+    assert lines == [["Shop", "Code?", "Then hr: 4711", True], ["Lesson", "Till", "", True], ["Lesson", "Old", "", False],
+                     ["Request", "Leave", "Waiting for an answer, asked 9 am", True], ["Request", "A request", "odd state, asked 9 am", False]]
