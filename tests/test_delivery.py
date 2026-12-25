@@ -362,3 +362,12 @@ def test_in_a_template_it_is_one_line_and_a_cut_is_said(meta):
 def test_a_private_question_shows_no_picture(engine):
     from devil_flow.answers import quiet
     assert "picture" not in quiet({"kind": "approval_request", "text": "x", "approval_id": "apr_1", "picture": PICTURE})
+
+
+def test_all_pictures_of_a_post_are_shown(meta):
+    more = [PICTURE, "https://cdn.example.com/q.jpg"]
+    *shown, ask = question(meta, "Post this?", picture=more)
+    assert [m["image"]["link"] for m in shown] == more and ask["type"] == "interactive"
+    meta.got.clear()
+    (ask,) = question(meta, "Post this?", template="ask", picture=more)
+    assert ask["template"]["components"][0]["parameters"][0]["text"] == f"Post this? Picture: {PICTURE} (and 1 more, see the app)"

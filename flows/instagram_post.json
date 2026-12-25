@@ -1,7 +1,7 @@
 {
   "flow": "instagram_post",
   "name": "Marketing post: check, approve, publish to Instagram",
-  "description": "One case per draft post from the content team. The text and the picture or video behind the link are checked against Instagram's limits. Drafts that break them go back to the writer, and the corrected draft is checked again. Nothing is published until the brand manager approves (the marketing head, when the brand manager wrote the post). Publishing is two calls, as on Instagram: make a draft container, then publish it once Instagram says it is ready; the post is published once even if a step is retried. If it is unclear whether the publish call worked, the flow asks Instagram for the status of the draft container, and a person looks only if that does not settle it.",
+  "description": "One case per draft post from the content team. The text and the picture, pictures or video behind the links are checked against Instagram's limits. Drafts that break them go back to the writer, and the corrected draft is checked again. Nothing is published until the brand manager approves (the marketing head, when the brand manager wrote the post). Publishing is two calls, as on Instagram: make a draft container, then publish it once Instagram says it is ready; the post is published once even if a step is retried. If it is unclear whether the publish call worked, the flow asks Instagram for the status of the draft container, and a person looks only if that does not settle it.",
   "case_key": "=trigger.post_id",
   "steps": {
     "check": {
@@ -9,6 +9,7 @@
       "params": {
         "text": "=trigger.caption",
         "picture": "=trigger.image_url",
+        "pictures": "=trigger.image_urls",
         "video": "=trigger.video_url",
         "rules": {
           "most_letters": 2200,
@@ -18,6 +19,7 @@
           "most_mb": 8,
           "narrowest": 0.8,
           "widest": 1.91,
+          "most_pictures": 10,
           "video_kinds": ["MP4", "MOV"],
           "video_most_mb": 300,
           "shortest_s": 3,
@@ -39,7 +41,8 @@
       "params": {
         "text": "=coalesce(fix.caption, trigger.caption)",
         "picture": "=coalesce(fix.image_url, trigger.image_url)",
-        "video": "=coalesce(fix.video_url, if(fix.image_url, null, trigger.video_url))",
+        "pictures": "=coalesce(fix.image_urls, if(fix.image_url, null, trigger.image_urls))",
+        "video": "=coalesce(fix.video_url, if(coalesce(fix.image_url, fix.image_urls), null, trigger.video_url))",
         "rules": {
           "most_letters": 2200,
           "most_hashtags": "=coalesce(config.instagram.most_hashtags, 30)",
@@ -48,6 +51,7 @@
           "most_mb": 8,
           "narrowest": 0.8,
           "widest": 1.91,
+          "most_pictures": 10,
           "video_kinds": ["MP4", "MOV"],
           "video_most_mb": 300,
           "shortest_s": 3,
@@ -60,7 +64,8 @@
       "join": "any",
       "params": {
         "caption": "=coalesce(fix.caption, trigger.caption)",
-        "image_url": "=if(coalesce(check_again.video, check.video), null, coalesce(check_again.link, check.link))",
+        "image_urls": "=coalesce(check_again.links, check.links)",
+        "image_url": "=if(coalesce(check_again.video, check.video) or coalesce(check_again.links, check.links), null, coalesce(check_again.link, check.link))",
         "video_url": "=if(coalesce(check_again.video, check.video), coalesce(check_again.link, check.link), null)",
         "ok": "=coalesce(check_again.ok, check.ok)",
         "picture": "=coalesce(check_again.picture, check.picture)"
@@ -78,10 +83,10 @@
       "params": {
         "amount": 0,
         "message": "Publish this {{ if(post.video_url, 'video to Instagram? ' + post.video_url, 'post to Instagram?') }} {{ post.caption }}",
-        "picture": "=post.image_url",
+        "picture": "=coalesce(post.image_url, post.image_urls)",
         "facts": {
           "post": "=trigger.post_id",
-          "link": "=coalesce(post.video_url, post.image_url)",
+          "link": "=coalesce(post.video_url, post.image_url, join(post.image_urls, ' '))",
           "picture": "=post.picture",
           "written_by": "=trigger.submitted_by"
         },
@@ -118,8 +123,53 @@
         "safe_to_resend": true
       }
     },
+    "parts": {
+      "type": "http.post",
+      "params": {
+        "url": "{{ config.instagram.api_base }}/{{ config.instagram.account_id }}/media",
+        "auth_secret": "instagram_token",
+        "each": "=post.image_urls",
+        "json": {
+          "image_url": "{item}",
+          "is_carousel_item": true
+        },
+        "safe_to_resend": true
+      }
+    },
+    "album": {
+      "type": "http.post",
+      "retry": {
+        "max_attempts": 8,
+        "backoff_s": 60,
+        "max_backoff_s": 120
+      },
+      "params": {
+        "url": "{{ config.instagram.api_base }}/{{ config.instagram.account_id }}/media",
+        "auth_secret": "instagram_token",
+        "json": {
+          "media_type": "CAROUSEL",
+          "children": "=join(pluck(parts.answers, 'id'), ',')",
+          "caption": "=post.caption"
+        },
+        "safe_to_resend": true,
+        "check_done": {
+          "url": "{{ config.instagram.api_base }}/{{ parts.last.id }}?fields=status_code,status",
+          "first": true,
+          "field": "status_code",
+          "done": ["PUBLISHED"],
+          "not_done": ["FINISHED"],
+          "wait": ["IN_PROGRESS"],
+          "failed": {
+            "ERROR": "Instagram could not use one of the pictures, so nothing was published. Each must be a JPEG that anyone can open by its link. Cancel this case and send the post again under a new post id",
+            "EXPIRED": "Instagram keeps a prepared post for 24 hours, and that time is over, so nothing was published. Cancel this case and send the post again under a new post id"
+          },
+          "why": "status"
+        }
+      }
+    },
     "publish": {
       "type": "http.post",
+      "join": "any",
       "retry": {
         "max_attempts": 8,
         "backoff_s": 60,
@@ -129,10 +179,10 @@
         "url": "{{ config.instagram.api_base }}/{{ config.instagram.account_id }}/media_publish",
         "auth_secret": "instagram_token",
         "json": {
-          "creation_id": "=container.json.id"
+          "creation_id": "=coalesce(album.json.id, container.json.id)"
         },
         "check_done": {
-          "url": "{{ config.instagram.api_base }}/{{ container.json.id }}?fields=status_code,status",
+          "url": "{{ config.instagram.api_base }}/{{ coalesce(album.json.id, container.json.id) }}?fields=status_code,status",
           "first": true,
           "field": "status_code",
           "done": ["PUBLISHED"],
@@ -193,7 +243,20 @@
     {
       "from": "gate",
       "to": "container",
-      "when": "=gate.approved"
+      "when": "=gate.approved and not post.image_urls"
+    },
+    {
+      "from": "gate",
+      "to": "parts",
+      "when": "=gate.approved and post.image_urls"
+    },
+    {
+      "from": "parts",
+      "to": "album"
+    },
+    {
+      "from": "album",
+      "to": "publish"
     },
     {
       "from": "container",

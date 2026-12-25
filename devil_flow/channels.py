@@ -57,6 +57,11 @@ def shortened(text: str, most: int, note: str = CUT) -> str:
     return text if len(text) <= most else text[:most - len(note)].rstrip() + note
 
 
+def _pictures(body: dict) -> list[str]:
+    p = body.get("picture") or []
+    return [p] if isinstance(p, str) else [str(x) for x in p]
+
+
 def one_line(text: str) -> str:
     """A value in a template may have no line breaks, tabs or wide gaps."""
     return re.sub(r"\s{2,}", " ", re.sub(r"\s*[\r\n\u2028\u2029]+\s*", " / ", text.strip()).replace("\t", " "))
@@ -80,7 +85,8 @@ class WhatsAppCloud:
             yes = approval_payload(body["approval_id"], "approve", body["approve"]["sig"])
             no = approval_payload(body["approval_id"], "reject", body["reject"]["sig"])
             if self.approval_template:  # one message is all we have, so the picture goes in as a link
-                picture = f" Picture: {body['picture']}" if body.get("picture") else ""
+                shown = _pictures(body)
+                picture = f" Picture: {shown[0]}" + (f" (and {len(shown) - 1} more, see the app)" if shown[1:] else "") if shown else ""
                 text = shortened(one_line(text), VALUE - len(picture), CUT.replace("read all of it", "read all of it before you answer")) + picture
                 msg.update({"type": "template", "template": {
                     "name": self.approval_template, "language": {"code": self.language},
@@ -111,13 +117,13 @@ class WhatsAppCloud:
     def _shown_first(self, to: str, body: dict) -> dict:
         """What the question is about goes out before it, when there is no room for it above the buttons."""
         text = body.get("text") or ""
-        if body.get("picture"):
+        for picture in _pictures(body):
             try:
-                self._post({"messaging_product": "whatsapp", "to": digits(to), "type": "image", "image": {"link": body["picture"]}})
+                self._post({"messaging_product": "whatsapp", "to": digits(to), "type": "image", "image": {"link": picture}})
             except SendError as e:
                 if e.why != "lasting":
                     raise
-                text += f"\n\nPicture: {body['picture']}"  # WhatsApp doesn't take it: the question must still arrive
+                text += f"\n\nPicture: {picture}"  # WhatsApp doesn't take it: the question must still arrive
         if len(text) > QUESTION:
             for at in range(0, len(text), TEXT):
                 self._post({"messaging_product": "whatsapp", "to": digits(to), "type": "text", "text": {"body": text[at:at + TEXT]}})
@@ -264,8 +270,7 @@ class Dispatcher:
         if b.get("kind") == "approval_request":
             for k, v in (b.get("facts") or {}).items():
                 lines.append(f"    {k}: {v}")
-            if b.get("picture"):
-                lines.append(f"    picture: {b['picture']}")
+            lines += [f"    picture: {x}" for x in _pictures(b)]
         if b.get("kind") == "approval_request" and "approve" in b:
             aid = b["approval_id"]
             lines.append(f"    approve: python -m devil_flow decide {aid} approve {b['approve']['sig']}")

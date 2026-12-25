@@ -149,7 +149,7 @@ class ApprovalGateStep(StepType):
       amount        number the policy bands are chosen by (e.g. the bill total)
       message       what the approver reads
       facts         the evidence shown with the request (vendor, bill no., amount)
-      picture       link to the picture the question is about, sent along with it
+      picture       link to the picture the question is about, or a list of them, sent along with it
       line          the one thing to know before answering ("Third ladder this month"), shown largest
       checks        [{"name": "The payee is on our list", "ok": "=trigger.payee in config.payees"}]. Whatever is not
                     exactly true has failed. Then the message has no button for a yes, and a yes needs a reason
@@ -177,7 +177,7 @@ class ApprovalGateStep(StepType):
         "amount": {"type": "number"},
         "message": {"type": "string", "required": True},
         "facts": {"type": "object"},
-        "picture": {"type": "string"},
+        "picture": {"type": "any"},
         "line": {"type": "string"},
         "checks": {"type": "list"},
         "lock": {"type": "boolean"},
@@ -481,6 +481,14 @@ def _field(doc, path: str):
     return doc
 
 
+def _with_item(part, item):
+    if isinstance(part, dict):
+        return {k: _with_item(v, item) for k, v in part.items()}
+    if isinstance(part, list):
+        return [_with_item(v, item) for v in part]
+    return item if part == "{item}" else part
+
+
 def _in_their_words(p) -> object:
     """What is sent, with the names and in the form the other system wants (json_names, json_always, json_shape)."""
     ours, names, always, shape = p.get("json"), p.get("json_names"), p.get("json_always"), p.get("json_shape")
@@ -515,7 +523,8 @@ def _with_field(doc, path: str, value):
 
 class HttpPostStep(_Http):
     params = {**_Http.params, "check_done": {"type": "object"}, "json_names": {"type": "object"}, "json_always": {"type": "object"},
-              "json_shape": {"type": "object"}, "accepted": {"type": "object"}, "answer_from": {"type": "string"}}
+              "json_shape": {"type": "object"}, "accepted": {"type": "object"}, "answer_from": {"type": "string"},
+              "each": {"type": "list"}}
     usual_empty = (*_Http.usual_empty, "answer_from", "json_names", "json_always", "json_shape", "accepted")
     name = "http.post"
     side_effect = "write"
@@ -532,7 +541,9 @@ class HttpPostStep(_Http):
                    "empty fields are left out), json_always adds fields, and json_shape: {data: [\"{fields}\"]} puts them where the "
                    "system wants them (\"{email}\" is one field). All of these can come from config, so one flow fits several systems. "
                    "answer_from: some systems do the write and then send us to another host for the answer (a Google Apps Script: "
-                   "\"script.googleusercontent.com\"). The answer is fetched there; being sent anywhere else still stops the step.")
+                   "\"script.googleusercontent.com\"). The answer is fetched there; being sent anywhere else still stops the step. "
+                   "each: a list; one write for each of its items, where \"{item}\" in json stands for the item. A write that worked is not "
+                   "repeated when a later one fails. It needs safe_to_resend. Outputs answers (a list, in the same order) and last.")
 
     @staticmethod
     def _answer_elsewhere(url, sent_on, p):
@@ -549,6 +560,8 @@ class HttpPostStep(_Http):
 
     def check(self, step, flow):
         c, problems = step.params.get("check_done"), super().check(step, flow)
+        if "each" in step.params and step.params.get("safe_to_resend") is not True:
+            problems.append("each needs safe_to_resend: true; for other writes nobody could say which of them went through")
         a = step.params.get("accepted")
         if isinstance(a, dict):
             if not a.get("field"):
@@ -623,4 +636,10 @@ class HttpPostStep(_Http):
         return out
 
     def run(self, ctx, p):
+        if "each" in p:
+            if not p["each"]:
+                raise DataError("each: the list is empty, so there is nothing to send", not_applied=True)
+            answers = [ctx.effect(f"post {n}", lambda key, item=item: self._send(ctx, {**p, "json": _with_item(p.get("json"), item)}, key),
+                                  resend_safe=True)["json"] for n, item in enumerate(p["each"], 1)]
+            return {"answers": answers, "last": answers[-1]}
         return ctx.effect("post", lambda key: self._send(ctx, p, key), resend_safe=bool(p.get("safe_to_resend")))

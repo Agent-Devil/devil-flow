@@ -290,7 +290,8 @@ programs still says 30; `config.instagram.most_hashtags` sets another number.
 
 A draft with `video_url` goes out as a Reel. Its kind (MP4 or MOV), size (300 MB) and length (3 seconds to 15 minutes) are read
 from small parts of the file, wherever the phone put them; the whole video is never loaded. The approver gets the link to it.
-Posts with several pictures are not built yet.
+A draft with `image_urls` (2 to 10 links) goes out as one post with several pictures; each is looked at, and the approver sees them
+all. Several videos, or videos and pictures in one post, are not built yet.
 
 **Lists that come in pages.** Shops and CRMs give a long list one page at a time (Shopify 50 orders, WooCommerce 10).
 `http.get` with `"pages": {"list": "orders"}` reads them all, by the answer's `Link` header or by a field (`next`, `as`).

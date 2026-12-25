@@ -81,7 +81,7 @@ def test_a_link_that_leads_elsewhere(engine, pictures, reply, problem):
 def test_a_site_that_only_refuses_us_does_not_stop_the_post(engine, pictures):
     pictures.reply = (403, {}, b"")
     got = check(engine, picture="https://pics.shop.in/a.jpg")
-    assert got == {"ok": True, "problems": [], "video": False, "picture": "could not be looked at: its site answered HTTP 403", "link": "https://pics.shop.in/a.jpg"}
+    assert got == {"ok": True, "problems": [], "video": False, "picture": "could not be looked at: its site answered HTTP 403", "link": "https://pics.shop.in/a.jpg", "links": []}
 
 
 def test_a_site_that_is_away_is_asked_again(engine, pictures):
@@ -255,3 +255,54 @@ def test_a_writer_may_send_a_picture_instead_of_a_bad_video(engine, clock, world
     r.run()
     r.decide(cid)
     assert (r.live()[0]["media_type"], r.live()[0]["media_url"]) == ("IMAGE", "https://pics.shop.in/good.jpg")
+
+
+# ------------------------------------------------------------------ several pictures in one post
+
+LINKS = [f"https://pics.shop.in/{n}.jpg" for n in (1, 2, 3)]
+
+
+def test_each_picture_is_looked_at(engine, pictures):
+    pictures.reply = lambda path: (200, {}, png(9, 9) if path == "/2.jpg" else jpeg(1080, 1350))
+    got = check(engine, pictures=LINKS)
+    assert got["problems"] == ["Picture 2: The picture is a PNG file; it must be JPEG."] and got["links"] == LINKS
+    pictures.got.clear()
+    got = check(engine, "2", pictures="\n".join(LINKS), rules={**RULES, "most_pictures": 2})  # typed into a form, a line each
+    assert got["problems"] == ["The post has 3 pictures; at most 2 are allowed."] and pictures.got == []
+    pictures.reply = (200, {}, jpeg(1080, 1350))
+    got = check(engine, "3", pictures=LINKS[:1], picture="https://pics.shop.in/other.jpg")
+    assert (got["link"], got["links"], got["ok"]) == (LINKS[0], [], True)
+
+
+def test_several_pictures_go_out_as_one_post(engine, clock, world, pictures):  # noqa: F811
+    r = Runner(engine, clock, world)
+    pictures.reply = (200, {}, jpeg(1080, 1350))
+    cid = r.start("instagram_post", {**post(), "image_url": None, "image_urls": LINKS})
+    ask = r.engine.approvals(cid)[0]["request"]
+    assert ask["picture"] == LINKS and ask["facts"]["picture"].startswith("3 pictures: JPEG")
+    # the second picture's call fails once: the first is not made again
+    world.world.faults.append({"path": "/instagram/", "status": 503, "times": 1})
+    r.decide(cid)
+    for _ in range(6):
+        clock.advance(130)
+        r.run()
+    (live,) = r.live()
+    assert live["media_type"] == "CAROUSEL_ALBUM" and live["children"] == LINKS and live["caption"] == post()["caption"]
+    assert len(world.world.ig_containers) == 4 and r.engine.case(cid)["status"] == "completed"
+
+
+def test_each_needs_a_write_that_may_be_sent_again(engine, sites):  # noqa: F811
+    with pytest.raises(Exception, match="each needs safe_to_resend"):
+        run(engine, "http.post", {"url": sites[0].url, "each": [1], "json": {"x": "{item}"}})
+
+
+def test_only_the_write_that_failed_is_made_again(engine, clock, sites):  # noqa: F811
+    site, answers = sites[0], [(200, {}, b'{"id": 1}'), (503, {}, b""), (200, {}, b'{"id": 2}')]
+    site.reply = lambda path: answers.pop(0)
+    cid = run(engine, "http.post", {"url": site.url, "each": ["a", "b"], "json": {"x": "{item}"}, "safe_to_resend": True})
+    for _ in range(5):
+        clock.advance(300)
+        engine.run_until_idle()
+    keys = [g[2]["idempotency-key"] for g in site.got]
+    assert len(keys) == 3 and keys[1] == keys[2] != keys[0]
+    assert out(engine, cid) == {"answers": [{"id": 1}, {"id": 2}], "last": {"id": 2}}

@@ -18,7 +18,7 @@ from .. import outgoing
 from ..errors import TransientError
 from .base import StepType
 
-NUMBERS = ("most_letters", "most_hashtags", "most_names", "most_mb", "narrowest", "widest", "video_most_mb", "shortest_s", "longest_s")
+NUMBERS = ("most_letters", "most_hashtags", "most_names", "most_mb", "narrowest", "widest", "most_pictures", "video_most_mb", "shortest_s", "longest_s")
 LISTS = ("kinds", "video_kinds")
 MADE_UP = re.compile(r"(^|\.)(example(\.(com|net|org))?|test|invalid)$")  # names kept free for examples (RFC 2606)
 SHAPE_ROOM = 0.01  # 1200 x 628 is sold everywhere as 1.91:1
@@ -102,12 +102,14 @@ class PostCheckStep(StepType):
     name = "post.check"
     side_effect = "read"
     connector = "http"
-    params = {"text": {"type": "string"}, "picture": {"type": "string"}, "video": {"type": "string"}, "rules": {"type": "object", "required": True}}
+    params = {"text": {"type": "string"}, "picture": {"type": "string"}, "pictures": {"type": "any"}, "video": {"type": "string"}, "rules": {"type": "object", "required": True}}
     description = ("Check a post before it goes to an approver. text and picture (a link) are each needed when given here. rules: "
                    "most_letters, most_hashtags, most_names (@ names), kinds ([\"JPEG\"]), most_mb, narrowest and widest (width divided "
                    "by height). With a link in video that one is looked at instead of the picture; its rules are video_kinds ([\"MP4\", "
-                   "\"MOV\"]), video_most_mb, shortest_s and longest_s. Outputs ok, problems (a list of sentences for the writer), picture (what it is, for the approver), video (true "
-                   "or false) and link (the picture's or video's address as the web writes it: use this one when posting).")
+                   "\"MOV\"]), video_most_mb, shortest_s and longest_s. With links in pictures (a list, or a text with spaces or lines "
+                   "between them) those are looked at instead, at most most_pictures of them. Outputs ok, problems (a list of sentences for the writer), picture (what it is, for the approver), video (true "
+                   "or false) and link (the picture's or video's address as the web writes it: use this one when posting). For several pictures "
+                   "links has their addresses; otherwise it is empty.")
 
     def line(self, p):
         return "http://" + (urlsplit(str(p.get("video") or p.get("picture") or "")).hostname or "")
@@ -126,16 +128,33 @@ class PostCheckStep(StepType):
         rules, wrong, about, link = p["rules"], [], None, None
         if "text" in p:
             wrong += self._text(str(p["text"] or ""), rules)
-        what = "video" if p.get("video") else "picture"
-        if what in p:
-            link = str(p[what] or "").strip().replace(" ", "%20")
-            try:
-                link = outgoing.written(link) if link.startswith("https://") else link
-                more, about = self._file(link, rules, what)
-            except outgoing.NotAllowed as e:
-                more = [f"The link to the {what} can't be used: {e}."]
+        what, links = "video" if p.get("video") else "picture", []
+        several = p.get("pictures") if what == "picture" else None
+        several = several.split() if isinstance(several, str) else [str(x or "") for x in several or []]
+        if len(several) > 1:
+            most, seen = rules.get("most_pictures"), []
+            if most is not None and len(several) > most:
+                wrong.append(f"The post has {len(several)} pictures; at most {most:g} are allowed.")
+                several = []  # they are not all loaded for nothing
+            for n, one in enumerate(several, 1):
+                one, more, about = self._link(one, rules, what)
+                links.append(one)
+                seen.append(about or "not usable")
+                wrong += [f"Picture {n}: {m}" for m in more]
+            about = f"{len(links)} pictures: " + "; ".join(seen) if links else None
+        elif several or what in p:
+            link, more, about = self._link(several[0] if several else p[what], rules, what)
             wrong += more
-        return {"ok": not wrong, "problems": wrong, "picture": about, "video": what == "video", "link": link}
+        return {"ok": not wrong, "problems": wrong, "picture": about, "video": what == "video", "link": link, "links": links}
+
+    def _link(self, link, rules, what):
+        """(the link as the web writes it, what is wrong with it, what it is)"""
+        link = str(link or "").strip().replace(" ", "%20")
+        try:
+            link = outgoing.written(link) if link.startswith("https://") else link
+            return link, *self._file(link, rules, what)
+        except outgoing.NotAllowed as e:
+            return link, [f"The link to the {what} can't be used: {e}."], None
 
     @staticmethod
     def _text(text, rules):
