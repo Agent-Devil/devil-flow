@@ -7,7 +7,7 @@ from devil_flow import AccessDenied, Users
 from devil_flow.api import Api
 from devil_flow.delivery import Deliveries
 from devil_flow.discovery.when import IST
-from devil_flow.morning import STALE, line
+from devil_flow.morning import STALE, counts
 from test_api import call, serve
 from test_away import A, ask, team, zero  # noqa: F401 - team is a fixture
 
@@ -35,7 +35,7 @@ def test_it_comes_once_at_its_time_with_numbers_only(engine, ready, clock):
     assert lines(engine) == []
     go(clock, engine, 1, 9)
     go(clock, engine, 1, 9, 1)
-    assert lines(engine) == [("ravi", "1 thing waits for you. Open the app.")]
+    assert lines(engine) == [("ravi", "Waiting for you: 1. Late: 0. New answers: 0. Open the app.")]
     go(clock, engine, 2, 9)
     assert len(lines(engine)) == 1  # the request ran out, and its asker was told
     go(clock, engine, 2, 12)
@@ -73,25 +73,44 @@ def test_the_days_are_kept_and_it_can_be_switched_off(engine, ready, clock):
     assert len(lines(engine)) == 1
 
 
-def test_what_is_counted(engine, team, clock):  # noqa: F811
-    from devil_flow.morning import counts
+def test_one_a_day_also_when_the_time_is_changed(engine, ready, clock):
+    go(clock, engine, 1, 9)
+    ready["ravi"].morning.set(True, 10 * 60)
+    go(clock, engine, 1, 10)
+    ready["ravi"].morning.set(False)
+    ready["ravi"].morning.set(True, 11 * 60)
+    go(clock, engine, 1, 11)
+    assert len(lines(engine)) == 1
+    ask(engine, ready)
+    go(clock, engine, 2, 10, 59)
+    go(clock, engine, 2, 11, 1)
+    assert len(lines(engine)) == 1  # the request of 11 o'clock has just run out
+    ask(engine, ready)
+    go(clock, engine, 3, 10)
+    ask(engine, ready)
+    go(clock, engine, 3, 11)
+    assert len(lines(engine)) == 2
+
+
+def test_the_numbers_are_those_of_the_start_page(engine, team, clock):  # noqa: F811
+    from devil_flow.screen import data
     engine.publish({"flow": "job", "steps": {"do": {"type": "human.task", "params": {"assignee": "raju", "title": "The secret plan", "due_hours": 2}}}})
     cid, _ = team["imran"].start_case("job", {})
     engine.run_until_idle()
     team["imran"].questions.ask(cid, "raju", "Which one?")
-    one = engine.for_tenant(A)
-    assert counts(one, "raju") == {"waiting": 2, "late": 0, "new": 0}
+    assert counts(team["raju"]) == {"waiting": 2, "late": 0, "new": 0}
     clock.advance(3 * 3600)
-    assert counts(one, "raju") == {"waiting": 2, "late": 1, "new": 0}
+    assert counts(team["raju"]) == {"waiting": 2, "late": 1, "new": 0}
+    page = data(team["raju"])
+    assert len(page["mine"]) + sum(t["mine"] for t in page["stuck"]) + len(team["raju"].questions.open()["for_me"]) == 2
     team["raju"].cannot(cid, "do", "no key")
-    assert counts(one, "imran")["new"] == 1
-    assert counts(engine.for_tenant("other"), "raju") == {"waiting": 0, "late": 0, "new": 0}
+    assert counts(team["imran"])["new"] == 1
 
 
-def test_the_words():
-    assert line({"waiting": 0, "late": 0, "new": 0}) is None
-    assert line({"waiting": 3, "late": 1, "new": 2}) == "3 things wait for you, 1 is late. 2 answers are new. Open the app."
-    assert line({"waiting": 0, "late": 0, "new": 1}) == "1 answer is new. Open the app."
+def test_whatsapp_gets_the_three_numbers_apart():
+    from devil_flow.channels import WhatsAppCloud
+    msg = WhatsAppCloud("t", "1").build("+910000000000", {"kind": "morning", "text": "x", "numbers": [3, 1, 0], "template": "morning_line"})
+    assert [p["text"] for p in msg["template"]["components"][0]["parameters"]] == ["3", "1", "0"]
 
 
 def test_only_where_the_person_can_be_reached(engine, ready, monkeypatch):
@@ -124,6 +143,12 @@ def test_one_that_could_not_be_sent_is_dropped_later(engine, ready, clock):
     post.failed(m, turn, "the network is down", "passing")
     clock.advance(STALE + 60)
     assert post.take(m) is None
+    go(clock, engine, 2, 8)
+    ask(engine, ready)
+    go(clock, engine, 2, 9)
+    late = next(x for x in post.due(50) if x["body"]["kind"] == "morning")
+    clock.advance(STALE + 60)  # the sender itself was asleep, so this is its first try
+    assert post.take(late) is None
     assert engine.store.one("SELECT status FROM outbox WHERE msg_id = ?", (m["msg_id"],))["status"] == "dropped"
 
 
@@ -132,7 +157,7 @@ def test_a_broken_one_does_not_stop_the_others(engine, ready, clock, monkeypatch
     ready["boss"].morning.set(True, 9 * 60)
     engine.for_tenant(A).enqueue_message(None, "console", "x", {"kind": "alert", "text": "x"})
     real = morning.counts
-    monkeypatch.setattr(morning, "counts", lambda e, who: 1 / 0 if who == "boss" else real(e, who))
+    monkeypatch.setattr(morning, "counts", lambda s: 1 / 0 if s.user.user_id == "boss" else real(s))
     go(clock, engine, 1, 9)
     assert [r for r, _ in lines(engine)] == ["ravi"]
 

@@ -96,7 +96,8 @@ class WhatsAppCloud:
                                            {"type": "reply", "reply": {"id": no, "title": "Reject"}}]}}})
         elif body.get("template"):
             msg.update({"type": "template", "template": {"name": body["template"], "language": {"code": self.language},
-                        "components": [{"type": "body", "parameters": [{"type": "text", "text": shortened(one_line(text), VALUE)}]}]}})
+                        "components": [{"type": "body", "parameters": [{"type": "text", "text": shortened(one_line(t), VALUE)}
+                                                                       for t in map(str, body.get("numbers") or [text])]}]}})
         else:
             msg.update({"type": "text", "text": {"body": shortened(text, TEXT)}})
         return msg
