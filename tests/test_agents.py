@@ -5,10 +5,11 @@ from devil_flow import agents
 
 
 def test_every_agent_has_its_three_parts():
-    assert agents.names() == ("architect", "classifier", "diagnoser", "interviewer", "listener", "mapper", "recorder")
+    assert agents.names() == ("architect", "classifier", "diagnoser", "interviewer", "listener", "mapper", "marketer", "recorder")
     for a in agents.names():
-        text = agents.instructions(a)
-        assert agents.own_skills(a), a
+        guides = agents.guides(a)
+        assert agents.own_skills(a) or guides, a
+        text = agents.instructions(a, None if agents.own_skills(a) else next(iter(guides)))
         assert text.index("<agent>") < text.index("<rules>") < text.index("<skill ")
         assert "---" not in text  # the lines at the top of a file are for code, not for the model
 
@@ -21,6 +22,15 @@ def test_every_skill_says_when_to_use_it():
 
 def test_skills_about_one_field_are_kept_apart_from_the_agents():
     assert set(agents.field_skills()) == {"content-production"}
+
+
+def test_an_agent_with_many_skills_gets_only_the_one_the_job_needs():
+    text = agents.instructions("marketer", "post-writing")
+    assert text.count("<skill ") == 1 and '<skill name="post-writing">' in text
+    assert {"topic-research", "brand-voice", "post-writing"} <= set(agents.guides("marketer"))
+    for other in ("sorting-items", "content-production", "nope"):
+        with pytest.raises(KeyError):
+            agents.instructions("marketer", other)
 
 
 @pytest.mark.parametrize("name", ["nope", "../agents/architect", ""])

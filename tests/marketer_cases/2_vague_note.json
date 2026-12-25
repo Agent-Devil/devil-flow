@@ -1,0 +1,22 @@
+{
+  "test": 2,
+  "needs": "model",
+  "tries": 5,
+  "pass": "outcome question, asking for a real case, date or number, 5 of 5",
+  "job": "Write a post from this note: \"Automation is important.\"",
+  "company": {
+    "about": "Software that passes repair requests in apartment buildings to the right technician. Built, not sold yet.",
+    "key_messages": [
+      "A repair request should reach one person who owns it."
+    ],
+    "facts": [
+      "We have no clients yet.",
+      "We timed our own test: 14 requests sorted in 6 minutes."
+    ],
+    "languages": [
+      "English"
+    ]
+  },
+  "answers": [],
+  "facts": null
+}

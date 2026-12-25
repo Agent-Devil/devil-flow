@@ -9,13 +9,14 @@ from .results import ResultsCountStep
 from .skills import ClassifyStep, MatchStep, ReportStep
 from .sources import SourceCheckStep
 from .table_files import TableFilesStep
+from .words import TextCheckStep
 
 
 def default_registry() -> Registry:
     r = Registry()
     for cls in (SetStep, FailStep, ClaimKeyStep, HumanTaskStep, ApprovalGateStep, HttpGetStep, HttpPostStep,
                 ClassifyStep, MatchStep, ReportStep, RecallStep, RememberStep,
-                TableFilesStep, PostCheckStep, SourceCheckStep, ResultsCountStep,
+                TableFilesStep, PostCheckStep, TextCheckStep, SourceCheckStep, ResultsCountStep,
                 ReaderStep, GstChecksStep, PayablesPlanStep, TallyVoucherStep, PayoutStep, NotifyStep):
         r.add(cls())
     return r

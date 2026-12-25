@@ -1,0 +1,88 @@
+"""The Marketer's topics, voice and posts, with a stand-in for the AI. What a real model answers is not tested here."""
+import pytest
+
+from devil_flow import marketer
+from devil_flow.discovery.schema import problems
+from devil_flow.errors import DataError
+
+COMPANY = {"about": "Repair requests in apartment buildings", "key_messages": ["One person owns each request"], "facts": ["We have no clients yet."]}
+
+
+class Says:
+    """Gives one prepared answer, in the agreed shape, and keeps what it was asked."""
+    name = "practice"
+
+    def __init__(self, answer):
+        self.answer = answer
+
+    def ask(self, task, system, payload, schema):
+        self.system, self.payload = system, payload
+        assert problems(self.answer, schema, task) == []
+        return self.answer
+
+
+def post(outcome, **kw):
+    return Says({"outcome": outcome, "why": "", "instead": [], "question": "", "facts": [], "lines": [], "left_out": [], **kw})
+
+
+def topic(**kw):
+    return {"topic": "Lost requests", "reader": "a building manager", "problem": "nobody owns it", "next_step": "write to us", "adds": "our own count",
+            "key_message": "One person owns each request", "finds": [], **kw}
+
+
+def test_confidence_is_counted_and_a_topic_nobody_spoke_of_is_dropped():
+    finds = [{"text": "I call three people and nobody comes", "source": s} for s in ("Interview 1", "a forum", "interview  1", "a review")]
+
+    def on(*ns):
+        return [{"find": n, "quote": "nobody comes"} for n in ns]
+    m = Says({"topics": [topic(topic="three", finds=on(1, 2, 4)), topic(topic="same person", finds=on(1, 3)), topic(topic="two", finds=on(1, 2)),
+                         topic(topic="made up", finds=[{"find": 1, "quote": "everybody comes"}, {"find": 9, "quote": "nobody comes"}]),
+                         topic(topic="empty", adds=" ", finds=on(1))], "dropped": ["x"]})
+    got = marketer.topics(m, COMPANY, finds)
+    assert [(t["topic"], t["confidence"]) for t in got["topics"]] == [("three", "high"), ("same person", "low"), ("two", "medium")]
+    assert got["dropped"] == ["x", "made up: nobody said this", "empty: it adds nothing new"]
+    assert '<skill name="topic-research">' in m.system and "post-writing" not in m.system
+    assert marketer.topics(None, COMPANY, [])["topics"] == []  # nobody is asked
+
+
+def test_a_voice_needs_enough_texts_and_real_lines():
+    trait = {"trait": "Direct", "means": "price first", "does_not_mean": "rude", "sample": 2, "line": "It costs 400."}
+    m = Says({"traits": [trait, {**trait, "sample": 1}, {**trait, "sample": 40}, {**trait, "line": "Cheap!"}]})
+    texts = ["Hello."] + ["It costs 400. Come by."] * 9
+    assert marketer.voice(m, texts) == {"traits": [trait], "samples": 10}
+    with pytest.raises(ValueError, match="too few"):
+        marketer.voice(m, texts[:9] + [" "])
+    with pytest.raises(DataError):
+        marketer.voice(Says({"traits": []}), texts)
+
+
+def test_a_refusal_offers_only_honest_topics():
+    got = marketer.post(post("refused", why="There is no client.", instead=["Our own test", "How our clients save", ""]), COMPANY, "We saved a client 40%")
+    assert got == {"outcome": "refused", "why": "There is no client.", "instead": ["Our own test"]}
+
+
+def test_the_interview_ends_after_six_questions():
+    ask, said = post("question", question="Which one?"), [{"question": "?", "answer": "yes"}]
+    assert marketer.post(ask, COMPANY, "job", said * 5)["question"] == "Which one?"
+    assert ask.payload["questions_left"] == 1
+    with pytest.raises(DataError):
+        marketer.post(ask, COMPANY, "job", said * 6)
+
+
+def test_a_fact_needs_words_that_somebody_said():
+    facts = [{"fact": "The lift stopped at 7", "quote": "it stopped at 7"}, {"fact": "It cost 9,000", "quote": "9,000 rupees"}, {"fact": "No clients yet", "quote": "no clients yet"}]
+    got = marketer.post(post("facts", facts=facts), COMPANY, "job", [{"question": "When?", "answer": "On Monday it stopped at 7"}])
+    assert [f["fact"] for f in got["facts"]] == ["The lift stopped at 7", "No clients yet"] and got["left_out"] == ["It cost 9,000"]
+
+
+def test_no_draft_before_the_sheet_is_approved_and_none_beyond_it():
+    line = {"text": "The lift stopped at 7.", "facts": [1]}
+    draft = post("draft", lines=[line, {"text": "Who calls?", "facts": []}])
+    for nothing in (None, []):
+        with pytest.raises(DataError, match="not open"):
+            marketer.post(draft, COMPANY, "job", facts=nothing)
+    got = marketer.post(draft, COMPANY, "job", facts=["The lift stopped at 7"])
+    assert (got["text"], got["used"], got["unproved"]) == ("The lift stopped at 7.\n\nWho calls?", [1], ["Who calls?"])
+    for lines in ([], [{"text": "Who calls?", "facts": []}], [{"text": "It cost 9,000", "facts": [2]}]):
+        with pytest.raises(DataError):
+            marketer.post(post("draft", lines=lines), COMPANY, "job", facts=["The lift stopped at 7"])
