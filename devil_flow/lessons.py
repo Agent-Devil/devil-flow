@@ -18,7 +18,7 @@ from .sight import person
 from .signin import words as name_of
 
 KINDS = ("video", "pdf", "practice")
-ROOM = 50_000_000  # bytes of files for one client
+ROOM = 50_000_000  # bytes of files for one client; for all of them together see storage.py
 MANY = 500
 _COLUMNS = "l.lesson_id, l.title, l.kind, l.link, l.words, l.file_name, l.size, l.made_by, l.made_at"
 
@@ -102,7 +102,7 @@ class Lessons:
             if (_what(data) or ("",))[0] != "pdf":
                 raise ValueError("the file must be a PDF")
         lid = new_id("learn")
-        with self.store.tx():
+        with self.engine.storage.need(len(data) + len(words or ""), files=bool(data)), self.store.tx():
             have = self.store.one("SELECT COUNT(*) AS n, COALESCE(SUM(size), 0) AS size FROM lessons WHERE tenant = ?", (self.user.tenant,))
             if have["n"] >= MANY or have["size"] + len(data) > ROOM:
                 raise ValueError("there is no room left; remove something old first")

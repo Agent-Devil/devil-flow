@@ -5,12 +5,14 @@ from .india import (GstChecksStep, NotifyStep, PayablesPlanStep, PayoutStep, Rea
                     gstin_valid)
 from .learn import RecallStep, RememberStep
 from .skills import ClassifyStep, MatchStep, ReportStep
+from .table_files import TableFilesStep
 
 
 def default_registry() -> Registry:
     r = Registry()
     for cls in (SetStep, FailStep, ClaimKeyStep, HumanTaskStep, ApprovalGateStep, HttpGetStep, HttpPostStep,
                 ClassifyStep, MatchStep, ReportStep, RecallStep, RememberStep,
+                TableFilesStep,
                 ReaderStep, GstChecksStep, PayablesPlanStep, TallyVoucherStep, PayoutStep, NotifyStep):
         r.add(cls())
     return r

@@ -170,7 +170,7 @@ def test_someone_who_leaves_takes_their_look_along(engine, people):
 def test_what_no_longer_fits_falls_back(people, monkeypatch):
     people["asha"].looks.save(ALL)
     people["kavya"].looks.save_company({"name": "Kaveri", "first": "news", "own_colours": True})
-    monkeypatch.setattr("devil_flow.looks.check", lambda look, real=looks.check: real(look, ("chats", "charts", "news", "organisation")))
+    monkeypatch.setattr("devil_flow.looks.check", lambda look, *_, real=looks.check: real(look, ("chats", "charts", "news", "organisation")))
     assert set(ALL) - set(people["asha"].looks.show()["mine"]) == {"tabs"} and people["asha"].looks.show()["company"]["name"] == "Kaveri"
 
 

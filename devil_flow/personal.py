@@ -5,7 +5,7 @@ A personal account is its own thing, with a key of its own on the phone. It stay
 * The company can't see it. No table here names a company or a company's login, none of the company's tables names a
   personal account, and the database role that works for a company has no right to these tables (store.py). Nothing
   here takes a company's key, except to ask whether there is a personal side and to start an account; that is
-  checked and not written down.
+  checked and not written down. For the limit of a day only a number is kept until the next one (`_count`).
 * What this does not promise: whoever runs the server could look. Names and words are stored encrypted, which protects
   a copy of the database without the key, and both keys come from the same phone.
 * Friends are made face to face: one shows a code, the other types it in, and the first says yes to the name.
@@ -27,9 +27,11 @@ import secrets
 
 from .access import Users
 from .errors import AccessDenied, PermanentError
+from .looks import check, still_fits
 from .rooms import text
-from .security import seal, unseal
+from .security import seal, sign, unseal
 from .signin import ALPHABET, _new_code, _read_code, hashed, words
+from .store import dumps, loads
 
 VARIABLE = "DEVIL_FLOW_PERSONAL"
 KEY = "dfp_"
@@ -37,9 +39,10 @@ DAY = 86400
 CODE_LASTS = 600
 DEVICE_LASTS = 180 * DAY
 ITEMS, FRIENDS, POSTS, FAST = 500, 500, 2000, 30  # the last: posts in a minute
-NEW_A_DAY = 200  # accounts on one server
+NEW_A_DAY = 50  # accounts started from one company, or two for each of its people if that is more
 SHOWN = 100
-_TABLES = ("personal_devices", "personal_codes", "personal_list", "personal_posts", "personal_friends", "personal_people")
+_TABLES = ("personal_devices", "personal_codes", "personal_list", "personal_posts", "personal_friends", "personal_looks", "personal_people")
+TABS, MIDDLE = ("talk", "status", "share", "friends"), "mine"  # the buttons of this side, for its look
 
 
 class SignedOut(AccessDenied):
@@ -82,14 +85,23 @@ class Personal:
         lock = self.store.lock_row_sql("SELECT person_id FROM personal_people WHERE person_id = ?")
         return {pid for pid in sorted(set(pids)) if self.store.one(lock, (pid,))}
 
-    def start(self, name, adult) -> dict:
+    def _count(self, company: str, people: int) -> None:
+        """Inside a transaction. One company's people can't use up the places of another's. What is kept is a number
+        for today under a name that says nothing without the server's key, and no account. Gone the day after."""
+        day = int(self._now() // DAY)
+        row = sign("personal-start", company, str(day))
+        self.store.run("INSERT INTO personal_starts (company_day, day, n) VALUES (?, ?, 1) ON CONFLICT (company_day) DO UPDATE SET n = personal_starts.n + 1", (row, day))
+        if self.store.one("SELECT n FROM personal_starts WHERE company_day = ?", (row,))["n"] > max(NEW_A_DAY, 2 * people):
+            raise ValueError("too many new accounts today; try again tomorrow")
+
+    def start(self, name, adult, company: str, people: int = 0) -> dict:
+        """`company` is where the person signed in, `people` how many work there: only for the limit of a day."""
         name = words(name, "your name", 60)
         if adult is not True:
             raise ValueError("the personal side is for people of 18 and over")
         pid, now = _id("per"), self._now()
         with self.store.tx():
-            if self.store.one("SELECT COUNT(*) AS n FROM personal_people WHERE made_at > ?", (now - DAY,))["n"] >= NEW_A_DAY:
-                raise ValueError("too many new accounts today; try again tomorrow")
+            self._count(company, people)
             self.store.run("INSERT INTO personal_people (person_id, name, recovery_hash, made_at) VALUES (?, ?, '', ?)", (pid, _seal("name", pid, name), now))
             return {"key": self._device(pid), "recovery": self._recovery(pid)}
 
@@ -199,6 +211,20 @@ class Me:
             for table in _TABLES:
                 self.store.run(f"DELETE FROM {table} WHERE person_id = ?", (self.pid,))
 
+    def look(self) -> dict:
+        row = self.store.one("SELECT look FROM personal_looks WHERE person_id = ?", (self.pid,))
+        return {"look": still_fits(loads(row["look"]), TABS, MIDDLE) if row else {}}
+
+    def save_look(self, look) -> dict:
+        """How this side looks to its owner, the whole of it. {} goes back to the usual. Friends don't see it."""
+        look = check(look, TABS, MIDDLE)
+        with self._change():
+            if look:
+                self.store.run("INSERT INTO personal_looks (person_id, look) VALUES (?, ?) ON CONFLICT (person_id) DO UPDATE SET look = excluded.look", (self.pid, dumps(look)))
+            else:
+                self.store.run("DELETE FROM personal_looks WHERE person_id = ?", (self.pid,))
+        return {"look": look}
+
     # ------------------------------------------------------------------ the list
 
     def items(self) -> list[dict]:
@@ -213,7 +239,7 @@ class Me:
                     raise ValueError
             except ValueError:
                 raise ValueError("the day must be written like 2026-12-30") from None
-        with self._change():
+        with self.all.engine.storage.need(len(what.encode())), self._change():
             self._room("personal_list", ITEMS)
             self.store.run("INSERT INTO personal_list (item_id, person_id, words, day, done, made_at) VALUES (?, ?, ?, ?, 0, ?)",
                            (iid, self.pid, _seal("list", iid, what), day, self._now()))
@@ -303,7 +329,7 @@ class Me:
         if not isinstance(send_id, str) or not re.fullmatch(r"[A-Za-z0-9_-]{8,64}", send_id):
             raise ValueError("send_id must be 8 to 64 letters or digits")
         until = now + DAY if _yes_or_no(for_a_day, "for_a_day") else None
-        with self._change():
+        with self.all.engine.storage.need(len(what.encode())), self._change():
             sent = self.store.one("SELECT post_id FROM personal_posts WHERE person_id = ? AND send_id = ?", (self.pid, send_id))
             if sent:  # the phone didn't hear the first answer and sends it again
                 return {"id": sent["post_id"]}
@@ -320,9 +346,10 @@ class Me:
 
 
 def forget_old(store, now: float) -> None:
-    """What was posted for a day, and codes nobody used. Part of the clock (Engine.tick)."""
+    """What was posted for a day, codes nobody used, and how many accounts were started before today. Part of the clock (Engine.tick)."""
     store.run("DELETE FROM personal_posts WHERE until <= ?", (now,))
     store.run("DELETE FROM personal_codes WHERE expires_at <= ?", (now,))
+    store.run("DELETE FROM personal_starts WHERE day < ?", (int(now // DAY),))
 
 
 def seal_again(store) -> int:
@@ -359,7 +386,7 @@ def handle(engine, demo, method: str, path: str, key: str, body, code_page) -> t
             return 200, {"open": there, "made_up": made_up}
         if not there:
             raise AccessDenied("the personal side is not open yet")
-        return 201, Personal(session._all).start(body.get("name"), body.get("adult"))
+        return 201, Personal(session._all).start(body.get("name"), body.get("adult"), session.user.tenant, len(Users(session._all).list(session.user.tenant)))
     if route == ("POST", "/personal/enter"):
         place = next((p for p in places if p.knows(code=body.get("code"))), None)
         if place is None:
@@ -376,7 +403,8 @@ def handle(engine, demo, method: str, path: str, key: str, body, code_page) -> t
 
 def _mine(me: Me, route: tuple, body: dict, code_page) -> tuple[int, dict] | None:
     asks = {("GET", "/personal/me"): me.me, ("GET", "/personal/list"): lambda: {"items": me.items()}, ("GET", "/personal/posts"): lambda: {"posts": me.posts()},
-            ("GET", "/personal/friends"): me.friends, ("POST", "/personal/friends/add"): lambda: me.ask(body.get("code"))}
+            ("GET", "/personal/friends"): me.friends, ("GET", "/personal/look"): me.look, ("POST", "/personal/look"): lambda: me.save_look(body.get("look")),
+            ("POST", "/personal/friends/add"): lambda: me.ask(body.get("code"))}
     if route in asks:
         return 200, asks[route]()
     makes = {("POST", "/personal/list"): lambda: me.add_item(body.get("words"), body.get("day")),
