@@ -91,8 +91,8 @@ class ResultsCountStep(StepType):
                                "test, not settle this one."), None
         if written > starts:
             return "no rule", f"The rule was written on {written}, after the start on {starts}. A rule made with the numbers in sight settles nothing.", None
-        if now is None or now < ends:
-            return "not finished", f"The test runs until {ends}. Stopping early because it looks good picks luck.", None
+        if now is None or now <= ends:
+            return "not finished", f"The test runs until the end of {ends}. Stopping early because it looks good picks luck.", None
         few = [r for r in rows if r["views"] < views]
         if few:
             return "too little data", f"{few[0]['name']} has {few[0]['views']:,} views; the rule asks for at least {views:,} each.", None

@@ -21,6 +21,7 @@ SCRIPTS = {"Devanagari": ("0900", "097f"), "Bengali": ("0980", "09ff"), "Gurmukh
            "Odia": ("0b00", "0b7f"), "Tamil": ("0b80", "0bff"), "Telugu": ("0c00", "0c7f"), "Kannada": ("0c80", "0cff"),
            "Malayalam": ("0d00", "0d7f"), "Arabic": ("0600", "06ff")}
 _DATA = re.compile(r"data:image/(png|jpeg|webp);base64,[A-Za-z0-9+/]+={0,2}")
+SHADE = 0.82    # how much of the ground covers a picture behind the words
 CONTRAST = 4.5  # WCAG 2.2, for text of any size
 
 _PAGE = """<!doctype html>
@@ -29,7 +30,7 @@ _PAGE = """<!doctype html>
 html,body{{width:{wide}px;height:{high}px;overflow:hidden}}
 body{{background:{ground};color:{ink};font-family:"Noto Sans","Nirmala UI",system-ui,sans-serif}}
 #behind{{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}}
-#shade{{position:absolute;inset:0;background:{ground};opacity:.82}}
+#shade{{position:absolute;inset:0;background:{ground};opacity:{shade}}}
 main{{position:relative;height:100%;padding:8%;display:flex;flex-direction:column;gap:4%;overflow-wrap:break-word}}
 #logo{{align-self:flex-start;max-width:30%;max-height:12%}}
 h1{{font-size:calc(88px*var(--size,1));line-height:1.25;font-weight:700;margin-top:auto}}
@@ -66,6 +67,13 @@ def contrast(one: str, two: str) -> float:
     return (a + 0.05) / (b + 0.05)
 
 
+def hardest(ground: str, ink: str) -> float:
+    """The contrast where the picture behind shines through the shade the most: it can be white or black anywhere."""
+    def over(under: int) -> str:
+        return "#" + "".join(f"{round(int(ground[i:i + 2], 16) * SHADE + under * (1 - SHADE)):02x}" for i in (1, 3, 5))
+    return min(contrast(over(0), ink), contrast(over(255), ink))
+
+
 def scripts(text: str) -> list[str]:
     return [name for name, (a, b) in SCRIPTS.items() if re.search(rf"[\u{a}-\u{b}]", text)]
 
@@ -96,8 +104,10 @@ def card(words: dict, look: dict | None = None, lang: str = "en", read: dict | N
     said = {k: str(words.get(k) or "").strip() for k in PARTS}
     if not said["title"]:
         wrong.append("The card has no title.")
-    if contrast(look["ground"], look["ink"]) < CONTRAST:
-        wrong.append(f"The words are hard to read: {look['ink']} on {look['ground']} has a contrast of {contrast(look['ground'], look['ink']):.1f}, and {CONTRAST} is the least.")
+    clear = hardest(look["ground"], look["ink"]) if look.get("behind") else contrast(look["ground"], look["ink"])
+    if clear < CONTRAST:
+        wrong.append(f"The words are hard to read: {look['ink']} on {look['ground']}{' over a picture' if look.get('behind') else ''} "
+                     f"has a contrast of {clear:.1f}, and {CONTRAST} is the least.")
     stamp, used = mark(said), scripts(" ".join(said.values()))
     reader = None
     if used or not lang.lower().startswith("en"):
@@ -110,7 +120,7 @@ def card(words: dict, look: dict | None = None, lang: str = "en", read: dict | N
     inner = "".join(f"<{tag[k]}>{escape(v)}</{tag[k].split()[0]}>" for k, v in said.items() if v)
     behind = f'<img id="behind" alt="" src="{look["behind"]}"><div id="shade"></div>' if look.get("behind") else ""
     logo = f'<img id="logo" alt="" src="{look["logo"]}">' if look.get("logo") else ""
-    page = _PAGE.format(lang=lang, name=escape(said["title"]), wide=int(size[0]), high=int(size[1]), behind=behind, logo=logo, words=inner,
+    page = _PAGE.format(lang=lang, name=escape(said["title"]), wide=int(size[0]), high=int(size[1]), behind=behind, logo=logo, words=inner, shade=SHADE,
                         **{k: look[k] for k in LOOK})
     return {"page": page, "ready": not wrong, "problems": wrong, "reader": reader, "mark": stamp}
 

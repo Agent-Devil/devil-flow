@@ -16,6 +16,7 @@ MONTHS = {m: i for i, m in enumerate("january february march april may june july
 MONTHS |= {m[:3]: i for m, i in list(MONTHS.items())} | {"sept": 9}
 SMALL = {w: i for i, w in enumerate("zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen "
                                     "sixteen seventeen eighteen nineteen twenty".split())}
+TENS = {w: i * 10 for i, w in enumerate("twenty thirty forty fifty sixty seventy eighty ninety".split(), 2)}
 TIMES = {"k": 1e3, "thousand": 1e3, "lakh": 1e5, "lakhs": 1e5, "lac": 1e5, "lacs": 1e5, "m": 1e6, "mn": 1e6, "million": 1e6,
          "cr": 1e7, "crore": 1e7, "crores": 1e7, "bn": 1e9, "billion": 1e9}
 COINS = {"₹": "rupees", "rs": "rupees", "rs.": "rupees", "inr": "rupees", "rupee": "rupees", "rupees": "rupees",
@@ -41,8 +42,13 @@ _DATES = [re.compile(p, re.I) for p in (
     r"\b" + _MONTH % "w" + r",? (?P<y>\d{4})\b")]
 _CLOCK = re.compile(r"(?<![\d.,:])(?P<h>\d{1,2})(?:[:.](?P<n>\d{2}))? ?(?P<half>[ap])\.?m\b\.?|(?<![\d.,:])(?P<h2>\d{1,2}):(?P<n2>\d{2})(?![\d:])", re.I)
 _UNIT = r"(?P<times>" + "|".join(sorted(TIMES, key=len, reverse=True)) + r")\b"
+_ONES = "(?:" + "|".join(SMALL) + r")\b"
+_BELOW = rf"(?:(?:{'|'.join(TENS)})\b(?:[ -]{_ONES})?|{_ONES})"
+_SPELLED = rf"(?:(?:{_ONES}|a) hundred\b(?:(?: and)? {_BELOW})?|{_BELOW})"
+_PARTS = re.compile(r"\b(?:half|halves|halved|halving|doubl(?:e|es|ed|ing)|tripl(?:e|es|ed|ing)|twice|thrice|(?:a|one|two|three) (?:thirds?|quarters?|fifths?)|dozens?)\b", re.I)
+_RANGE = re.compile(r" ?(?:-|–|—|to\b) ?₹? ?")
 _NUMBER = re.compile(
-    r"(?P<coin>₹|\$|€|£|\b(?:rs\.?|inr|usd|eur)(?=[ \d]))? ?(?<![\w.,])(?P<n>\d+(?:,\d+)*(?:\.\d+)?|(?:" + "|".join(SMALL) + r")\b)"
+    r"(?P<coin>₹|\$|€|£|\b(?:rs\.?|inr|usd|eur)(?=[ \d]))? ?(?<![\w.,])(?P<n>\d+(?:,\d+)*(?:\.\d+)?|" + _SPELLED + r")"
     r"(?:(?:st|nd|rd|th)\b)?(?: ?" + _UNIT + r")?(?: ?(?P<share>%|per ?cent\b|percent\b)|(?P<fold>x\b| times\b)| (?P<coin2>rupees?|dollars?)\b)?(?![^\W_])", re.I)
 _QUOTE = re.compile(r"“([^“”]{12,})”|\"([^\"\n]{12,})\"|«([^«»]{12,})»")
 _NAME = re.compile(r"[^\W\d_][\w'’&.-]*(?: (?:of|and|&|de|van|bin) (?=[A-Z])| (?=[A-Z]))?")
@@ -50,6 +56,7 @@ _NAME = re.compile(r"[^\W\d_][\w'’&.-]*(?: (?:of|and|&|de|van|bin) (?=[A-Z])| 
 _WORD = re.compile(r"[^\W_](?:[^\W_]|[\u0900-\u0dff\u200c\u200d'’])*")
 LEAST_WORDS = 12  # a shorter paragraph is not judged for copying: common phrases would be caught
 COPIED = 0.6      # so much of a paragraph in the source's word pairs: reworded, not written
+CLOSE = 0.4       # from here on a person is asked to compare the two
 RUN = 12          # or so many of the source's words in a row
 
 
@@ -108,15 +115,33 @@ def facts(text: str) -> list[dict]:
         if hour < 25 and minute < 60:
             hour = hour % 12 + 12 * (m["half"].lower() == "p") if m["half"] else hour
             note("time", m, (hour, minute))
-    text = _cut(text, spans)
+    text, ends = _cut(text, spans), []
     for m in _NUMBER.finditer(text):
         word = m["n"].lower()
         kind = "share" if m["share"] else "fold" if m["fold"] else COINS.get((m["coin"] or m["coin2"] or "").lower(), "number")
-        value = SMALL[word] if word in SMALL else float(word.replace(",", ""))
+        spelled = not word[0].isdigit()
+        value = _said(word) if spelled else float(word.replace(",", ""))
         value = round(value * TIMES.get((m["times"] or "").lower(), 1), 6)
         got.append({"kind": kind, "words": m.group().strip(), "value": value, "at": m.start("n"),
-                    "spelled": word in SMALL and not (m["times"] or m["share"] or m["fold"])})
+                    "spelled": spelled and value < 20 and not (m["times"] or m["share"] or m["fold"])})
+        ends.append((m, got[-1]))
+    for (m, one), (n, two) in zip(ends, ends[1:]):  # in "7-18%" and "₹5-7 lakh" both numbers have what stands beside one of them
+        if _RANGE.fullmatch(text[m.end():n.start("n")]):
+            if n["times"] and not m["times"]:
+                one["value"] = round(one["value"] * TIMES[n["times"].lower()], 6)
+            if one["kind"] == "number" != two["kind"]:
+                one["kind"], one["words"] = two["kind"], text[one["at"]:n.end()].strip()
+            elif two["kind"] == "number" != one["kind"] and one["kind"] not in ("share", "fold"):
+                two["kind"] = one["kind"]
     return got
+
+
+def _said(words: str) -> float:
+    """The value of a number written in words, below 1,000."""
+    total = 0
+    for w in re.split(r"[ -]+", words):
+        total = max(total, 1) * 100 if w == "hundred" else total + (SMALL.get(w) or TENS.get(w) or 0)
+    return total
 
 
 def _same(fact: dict, other: dict) -> bool:
@@ -130,7 +155,7 @@ def _same(fact: dict, other: dict) -> bool:
 
 
 def _sentence(text: str, at: int) -> str:
-    a = max(text.rfind("\n", 0, at), *(text.rfind(e, 0, at) + 1 for e in (". ", "! ", "? ", "। "))) + 1
+    a = max((text.rfind(e, 0, at) + len(e) for e in ("\n", ". ", "! ", "? ", "। ") if e in text[:at]), default=0)
     ends = [i for i in (text.find(e, at) for e in ("\n", ". ", "! ", "? ", "। ")) if i >= 0]
     out = text[a:min(ends) + 1 if ends else len(text)].strip()
     return out if len(out) <= 200 else out[:199].rstrip() + "…"
@@ -211,7 +236,8 @@ class SourceCheckStep(StepType):
             return {"ok": False, "problems": ["The text is missing."], "missing": [], "found": [], "copied": [], "not_checked": []}
         shelf = [{"name": "the company's approved facts", "link": "", "text": own}, *sources]
         missing, found, unsure = self._facts(text, shelf)
-        copied = self._copied(text, sources)
+        copied, near = self._copied(text, sources)
+        unsure += near
         wrong = [f"{m['what']} stands in none of the saved sources: \"{m['sentence']}\"" for m in missing]
         wrong += [f"This paragraph is worded like {c['source']}{' (' + c['link'] + ')' if c['link'] else ''}: \"{c['paragraph'][:80].rstrip()}…\" "
                   "Write it in your own words, or quote it." for c in copied]
@@ -219,7 +245,7 @@ class SourceCheckStep(StepType):
 
     @staticmethod
     def _facts(text, shelf):
-        missing, found, unsure, seen = [], [], [], set()
+        missing, found, unsure, seen, maybe = [], [], [], set(), []
         for s in shelf:
             s["facts"], s["low"] = facts(s["text"]), " ".join(_words(s["text"]))
             if s["link"]:
@@ -266,27 +292,39 @@ class SourceCheckStep(StepType):
                 words, name = words[1:], name.partition(" ")[2]
             if len(name) < 4 and re.search(r"\d", name):  # B2B, H1
                 continue
+            if starts and len(words) == 1 and not has(words):
+                maybe.append(name)
             if words and not (starts and len(words) == 1 and not has(words)):  # the first word of a sentence always has a capital
                 settle("name", name, at, has(words))
+        if maybe:
+            unsure.append("Words that start a sentence and may be names: " + ", ".join(dict.fromkeys(maybe[:12])))
+        parts = list(dict.fromkeys(m.group().lower() for m in _PARTS.finditer(text)))
+        if parts:
+            unsure.append("Amounts said without a number: " + ", ".join(parts[:12]))
         if capitals:
             unsure.append("Names in lines where nearly every word has a capital: " + "; ".join(f'"{c[:80]}"' for c in capitals[:5]))
         if re.search(r"[\u0600-\u06ff\u0900-\u0dff]", text):
             unsure.append("Names in scripts without capital letters.")
         if any(f.get("spelled") for f in facts(text)):
-            unsure.append("Small numbers written as words, unless a source has them too.")
+            unsure.append("Numbers below twenty written as words, unless a source has them too.")
         return missing, found, unsure
 
     @staticmethod
     def _copied(text, sources):
-        out = []
+        out, near = [], []
         ready = [(s, _words(s["text"])) for s in sources]
         for para in _paragraphs(_QUOTE.sub(" ", text)):  # words in quotation marks are quoted, not copied
             mine = _words(para)
             if len(mine) < LEAST_WORDS:
                 continue
+            closest = (CLOSE, None)
             for s, theirs in ready:
                 share, run, a, b = likeness(mine, theirs)
                 if share >= COPIED or run:
                     out.append({"paragraph": para, "source": s["name"], "link": s["link"], "share": round(share, 2), "theirs": " ".join(theirs[a:b])})
                     break
-        return out
+                closest = max(closest, (share, s["name"]), key=lambda x: x[0])
+            else:
+                if closest[1]:
+                    near.append(f"Close to the wording of {closest[1]}, a person compares them: \"{para[:80].rstrip()}…\"")
+        return out, near

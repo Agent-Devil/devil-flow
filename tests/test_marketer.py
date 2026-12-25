@@ -72,6 +72,9 @@ def test_a_right_number_used_for_the_wrong_thing_passes_and_a_reader_gets_the_qu
     ("Between 10-12 boxes.", "10 to 11 boxes", ["12"]), ("Two things matter here.", "", []), ("1. Look\n2. Ask\n3) Write", "", []),
     ("The B2B desk uses 4G and an H1 heading.", "", []), ("१२ दुकानें और ₹५ लाख", "12 shops", ["₹5"]),
     ("It holds 1,20,000 crates.", "It holds 1,20,00 crates.", ["1,20,000"]), ("May I ask you?", "", []), ("They may 12 times try.", "12 times", []),
+    ("Losses fell by forty percent.", SOURCE, ["forty percent"]), ("Four hundred members.", SOURCE, ["Four hundred"]),
+    ("Four hundred and twelve members.", SOURCE, []), ("Forty-two shops.", "42 shops", []), ("A hundred shops, sixty people.", "100 shops, 60 people", []),
+    ("Between 7-18% was lost.", SOURCE, []), ("It costs ₹5 to 7 lakh.", "₹5,00,000 or ₹7,00,000", []), ("Between 7-19% was lost.", SOURCE, ["19%"]),
     ("On 45/99/2025 it began.", "", ["45", "99", "2025"]), ("99.9% of 1000000", "99.9 per cent of 10 lakh", [])])
 def test_numbers_dates_and_times_however_they_are_written(draft, source, lost):
     assert missing(draft, source) == lost
@@ -91,6 +94,13 @@ def test_what_could_not_be_checked_is_said():
     assert r["ok"] and "Nitin Gupta" in r["not_checked"][0] and "without capital letters" in r["not_checked"][1]
 
 
+def test_what_a_person_has_to_look_at_is_named():
+    r = check("Infosys buys here. Tata too. Losses halved.", SOURCE)
+    assert r["ok"] and r["not_checked"] == ["Words that start a sentence and may be names: Infosys, Tata", "Amounts said without a number: halved"]
+    r = check(THEIRS[1].split(". ")[1] + " " + OWN[:150], THEIRS[1].replace("wall", "board").replace("youngest worker", "new helper"))
+    assert r["ok"] and r["not_checked"][-1].startswith("Close to the wording of S1")
+
+
 def test_links_and_quoted_words():
     source = "See https://www.example.org/report?id=5&utm_source=x for more. He said it was the best harvest in years."
     assert missing("Read http://example.org/report/?id=5.", source) == []
@@ -108,6 +118,11 @@ def test_the_companys_own_facts_count_but_only_as_facts():
 def test_odd_sources_do_not_stop_the_check(sources):
     r = SourceCheckStep().run(None, {"text": "It has 412 members.", "sources": sources})
     assert [m["what"] for m in r["missing"]] == ["412"]
+
+
+def test_the_evidence_is_the_whole_sentence():
+    assert check("It has 412 members.", "The union has 412 members.")["found"][0]["quote"] == "The union has 412 members."
+    assert check("It has 412 members.", "Look! The union has 412 members. More.")["found"][0]["quote"] == "The union has 412 members."
 
 
 def test_an_empty_draft_is_not_ok():
@@ -175,7 +190,7 @@ def test_9_two_from_140_against_one_from_120_has_no_winner_and_shows_the_counts(
 
 @pytest.mark.parametrize("change, on, verdict", [
     ({}, "2026-03-31", "better"), ({"written": "2026-03-09"}, "2026-03-31", "no rule"), ({"ends": None}, "2026-03-31", "no rule"),
-    ({"least_views": 0}, "2026-03-31", "no rule"), ({}, "2026-03-20", "not finished"), ({}, None, "not finished"), ({}, "soon", "not finished"),
+    ({}, "2026-03-30", "not finished"), ({"least_views": 0}, "2026-03-31", "no rule"), ({}, "2026-03-20", "not finished"), ({}, None, "not finished"), ({}, "soon", "not finished"),
     ({"least_views": 5000}, "2026-03-31", "too little data")])
 def test_the_rule_decides_and_only_when_it_was_there_before(change, on, verdict):
     r = count(("A", 60, 1000), ("B", 20, "1,000"), rule={**RULE, **change}, on=on)
@@ -231,7 +246,10 @@ def test_the_words_of_a_card_are_words_and_nothing_else():
 
 def test_a_card_that_is_hard_to_read_is_not_ready():
     assert "hard to read" in cards.card({"title": "x"}, {"ground": "#777777", "ink": "#888888"})["problems"][0]
-    assert cards.contrast("#000000", "#ffffff") == pytest.approx(21) and not cards.card({"text": "x"})["ready"]
+    assert cards.contrast("#000000", "#ffffff") == pytest.approx(21)
+    look = {"ground": "#767676", "ink": "#ffffff"}
+    assert cards.card({"title": "x"}, look)["ready"] and "over a picture" in cards.card({"title": "x"}, {**look, "behind": "data:image/png;base64,AA"})["problems"][0]
+    assert cards.card({"title": "x"}, {"behind": "data:image/png;base64,AA"})["ready"] and not cards.card({"text": "x"})["ready"]
 
 
 @pytest.fixture(scope="module")
