@@ -209,6 +209,9 @@ def _check_action(step, act: dict, name: str, r: Report):
         if st_params.get("auth_secret") != act.get("secret"):
             want = f"must be '{act['secret']}'" if act.get("secret") else "must be left out"
             r.problems.append(f"step '{step.id}': auth_secret {want} for {name}")
+        if st_params.get("auth_as") != act.get("secret_as"):
+            want = f"must be '{act['secret_as']}'" if act.get("secret_as") else "must be left out"
+            r.problems.append(f"step '{step.id}': auth_as {want} for {name}")
         if st_params.get("headers"):
             r.problems.append(f"step '{step.id}': custom headers are not allowed in a draft")
         body, sends = st_params.get("json"), act.get("sends")

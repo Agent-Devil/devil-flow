@@ -23,7 +23,7 @@ import time
 import urllib.error
 import urllib.request
 from email.utils import parsedate_to_datetime
-from urllib.parse import urlencode, urlsplit
+from urllib.parse import parse_qsl, quote, urlencode, urljoin, urlsplit, urlunsplit
 
 BIGGEST = 20_000_000  # bytes of one answer
 LONGEST_ANSWER = 300  # seconds for one answer to come in
@@ -47,26 +47,37 @@ def _origin(url: str) -> tuple:
 class _Trail:
     """The connections of one call: the first, and one more for each redirect."""
 
-    def __init__(self):
-        self.began_outside = os.environ.get("DEVIL_FLOW_ONLY_PUBLIC") == "on"
+    def __init__(self, public: bool = False):
+        self.began_outside = public or os.environ.get("DEVIL_FLOW_ONLY_PUBLIC") == "on"
 
-    def check(self, sock) -> None:
+    def check(self, sock, proxy: bool = False) -> None:
+        """`proxy`: then the open connection leads only to the proxy, and it decides where it may go from there."""
         try:
             ip = ipaddress.ip_address(str(sock.getpeername()[0]).split("%")[0])
         except (OSError, ValueError, IndexError):
             return  # not an internet connection
         ip = getattr(ip, "ipv4_mapped", None) or ip
-        if ip.is_link_local or ip in CLOUD_KEYS or (self.began_outside and not ip.is_global):
+        if ip.is_link_local or ip in CLOUD_KEYS or (self.began_outside and not ip.is_global and not proxy):
             sock.close()
             raise NotAllowed(f"it leads to {ip}, an address inside a private network")
-        self.began_outside = self.began_outside or ip.is_global
+        self.began_outside = self.began_outside or ip.is_global and not proxy
+
+
+def _proxy(conn) -> bool:
+    """Does this connection go to the proxy of this server? Asked for each one, because no_proxy lets some go direct."""
+    if getattr(conn, "_tunnel_host", None):
+        return True  # https through a proxy
+    a = urllib.request.getproxies().get("http") or ""
+    a = urlsplit(a if "://" in a else "//" + a)
+    return isinstance(conn, http.client.HTTPConnection) and not isinstance(conn, http.client.HTTPSConnection) and \
+        (conn.host, conn.port) == (a.hostname, a.port or 80)
 
 
 def _watched(base: type, trail: _Trail) -> type:
     class Watched(base):
         def connect(self):
             super().connect()
-            trail.check(self.sock)
+            trail.check(self.sock, _proxy(self))
     return Watched
 
 
@@ -105,9 +116,9 @@ class _Redirect(urllib.request.HTTPRedirectHandler):
         return new
 
 
-def _opener() -> urllib.request.OpenerDirector:
+def _opener(public: bool = False) -> urllib.request.OpenerDirector:
     o = urllib.request.OpenerDirector()  # not build_opener(): it adds handlers for files and ftp
-    trail = _Trail()
+    trail = _Trail(public)
     for h in (urllib.request.ProxyHandler(), urllib.request.UnknownHandler(), _HttpHandler(trail), _HttpsHandler(trail), _Redirect(),
               urllib.request.HTTPDefaultErrorHandler(), urllib.request.HTTPErrorProcessor()):
         o.add_handler(h)
@@ -122,15 +133,52 @@ def shown(url: str) -> str:
 
 def with_query(url: str, query: dict | None) -> str:
     """`url` with these values added, each written so that it can only be a value. None is left out."""
-    pairs = {k: v for k, v in (query or {}).items() if v is not None}
+    pairs = {k: str(v).lower() if isinstance(v, bool) else v for k, v in (query or {}).items() if v is not None}
     if not pairs:
         return url
     head, mark, tail = url.partition("#")
     return head + ("&" if "?" in head else "?") + urlencode(pairs, doseq=True) + mark + tail
 
 
-def call(method: str, url: str, headers: dict, data: bytes | None, timeout: float) -> tuple[int, bytes]:
-    """(status, body). Raises HTTPError for 3xx, 4xx and 5xx, NotAllowed, TooBig, or OSError when it can't connect."""
+def set_query(url: str, name: str, value) -> str:
+    """`url` with this one value put in, in place of an earlier value of the same name."""
+    p = urlsplit(url)
+    pairs = [(k, v) for k, v in parse_qsl(p.query, keep_blank_values=True) if k != name]
+    return urlunsplit(p._replace(query=urlencode(pairs + [(name, value)])))
+
+
+def next_page(url: str, headers) -> str | None:
+    """The address in `Link: <...>; rel="next"` (RFC 8288), which is how many APIs say that there is more."""
+    for value in headers.get_all("Link") or []:
+        for target, about in re.findall(r"<([^>]*)>((?:[^\",]|\"[^\"]*\")*)", value):
+            said = {k.lower(): quoted or plain for k, quoted, plain in re.findall(r";\s*([\w*-]+)\s*=\s*(?:\"([^\"]*)\"|([^\s;,\"]+))", about)}
+            if "next" in said.get("rel", "").lower().split():
+                return urljoin(url, target)
+    return None
+
+
+def kept_safe(now: str, before: str) -> str:
+    """`now` with https when only that is missing: a site behind a proxy often doesn't know that it is reached over https."""
+    a, b = urlsplit(now), urlsplit(before)
+    return urlunsplit(a._replace(scheme="https", netloc=b.netloc)) if (a.scheme, b.scheme, a.netloc) == ("http", "https", b.netloc) else now
+
+
+def same_place(a: str, b: str) -> bool:
+    """Whether both addresses are on the same server, so that a key meant for one may go to the other."""
+    try:
+        return _origin(a) == _origin(b)
+    except ValueError:
+        return False
+
+
+def call(method: str, url: str, headers: dict, data: bytes | None, timeout: float, longest: float | None = None) -> tuple[int, bytes]:
+    """`fetch` for callers that need only (status, body)."""
+    status, _, body = fetch(method, url, headers, data, timeout, longest=longest)
+    return status, body
+
+
+def usable(url: str) -> None:
+    """Raises NotAllowed for what can't be an address of the web, before anybody is called."""
     try:
         p = urlsplit(url)
         p.port  # noqa: B018 - reading it checks it
@@ -140,9 +188,57 @@ def call(method: str, url: str, headers: dict, data: bytes | None, timeout: floa
         raise NotAllowed("the address must start with http:// or https:// and name a host")
     if re.search(r"[\x00-\x20\x7f]", url):
         raise NotAllowed("it is not a valid address (it has a space or a line break in it; put values in query)")
+    try:
+        ip = ipaddress.ip_address(p.hostname)
+    except ValueError:
+        try:
+            p.hostname.encode("idna")
+        except UnicodeError:
+            raise NotAllowed("it is not a valid address (the name of the site can't be written like that)") from None
+        return  # a name
+    if ip.is_link_local or ip in CLOUD_KEYS:
+        raise NotAllowed(f"{ip} is the inside of the server's own network")
+
+
+def written(url: str) -> str:
+    """`url` with letters outside English as the web writes them: /चाय.jpg becomes /%E0%A4%9A.... Raises NotAllowed for a host that can't be."""
+    usable(url)
+    if url.isascii():
+        return url
+    p = urlsplit(url)
+    host = p.hostname
+    if not host.isascii():
+        host = host.encode("idna").decode()
+    at = p.netloc.rpartition("@")[0]
+    place = (f"{quote(at, safe=':%')}@" if at else "") + (f"[{host}]" if ":" in host else host) + (f":{p.port}" if p.port else "")
+    path, query, mark = (quote(part, safe="!$&'()*+,;=:@/?%~[]|") for part in (p.path, p.query, p.fragment))
+    return urlunsplit((p.scheme, place, path, query, mark))
+
+
+def said(e: urllib.error.HTTPError, most: int) -> bytes:
+    """What the other side wrote with its refusal. Nothing, when it stopped in the middle of that too."""
+    try:
+        return e.read(most)
+    except (OSError, http.client.HTTPException):
+        return b""
+
+
+def fetch(method: str, url: str, headers: dict, data: bytes | None, timeout: float, public: bool = False, longest: float | None = None):
+    """(status, headers, body). `public`: the address must be on the internet, for a link that somebody typed in.
+    `longest`: seconds for the whole of it, instead of LONGEST_ANSWER for the answer. Raises
+    HTTPError for 3xx, 4xx and 5xx, NotAllowed, TooBig, or OSError when it can't connect."""
+    url = written(url)
+    try:
+        return _fetch(method, url, headers, data, timeout, public, longest)
+    except http.client.HTTPException as e:  # nonsense, or it stopped in the middle
+        raise ConnectionError(f"the answer could not be read ({type(e).__name__})") from None
+
+
+def _fetch(method, url, headers, data, timeout, public, longest):
+    began = time.monotonic()
     req = urllib.request.Request(url, data=data, headers=headers, method=method)
-    with _opener().open(req, timeout=timeout) as resp:
-        body, end = bytearray(), time.monotonic() + max(timeout, LONGEST_ANSWER)
+    with _opener(public).open(req, timeout=timeout) as resp:
+        body, end = bytearray(), began + longest if longest else time.monotonic() + max(timeout, LONGEST_ANSWER)
         while chunk := resp.read1(65536):
             body += chunk
             if len(body) > BIGGEST:
@@ -151,7 +247,7 @@ def call(method: str, url: str, headers: dict, data: bytes | None, timeout: floa
                 raise TimeoutError("the answer came too slowly")
         if resp.length:  # read1 does not say so itself
             raise ConnectionError("the connection broke in the middle of the answer")
-        return resp.status, bytes(body)
+        return resp.status, resp.headers, bytes(body)
 
 
 def wait_asked(headers, now: float) -> float | None:

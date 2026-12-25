@@ -6,11 +6,15 @@
   "steps": {
     "orders": {
       "type": "http.get",
-      "params": {"url": "{{ config.shop.api_base }}/orders?since={{ trigger.since }}&until={{ trigger.until }}", "auth_secret": "shop_token"}
+      "params": {"url": "{{ config.shop.api_base }}/orders", "query": {"since": "=trigger.since", "until": "=trigger.until"}, "auth_secret": "shop_token",
+                 "auth_as": "=config.shop.auth_as", "query_names": "=config.shop.query_names", "query_always": "=config.shop.query_always",
+                 "pages": {"list": "=coalesce(config.shop.list, 'orders')", "as_list": "orders", "next": "=coalesce(config.shop.next_page, 'link')", "as": "=config.shop.next_page_as"}}
     },
     "shipments": {
       "type": "http.get",
-      "params": {"url": "{{ config.courier.api_base }}/shipments?since={{ trigger.since }}&until={{ trigger.until }}", "auth_secret": "courier_token"}
+      "params": {"url": "{{ config.courier.api_base }}/shipments", "query": {"since": "=trigger.since", "until": "=trigger.until"}, "auth_secret": "courier_token",
+                 "auth_as": "=config.courier.auth_as", "query_names": "=config.courier.query_names", "query_always": "=config.courier.query_always",
+                 "pages": {"list": "=coalesce(config.courier.list, 'shipments')", "as_list": "shipments", "next": "=coalesce(config.courier.next_page, 'link')", "as": "=config.courier.next_page_as"}}
     },
     "pair": {
       "type": "match.records",

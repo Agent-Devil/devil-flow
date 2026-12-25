@@ -116,6 +116,8 @@ CLIENT_TABLES = {
     "stories": "SELECT",  # the same for every client, under SHARED, so a client's own role finds none (stories.py)
     "story_topics": "SELECT",
     "repeats": "SELECT, INSERT, UPDATE",
+    "repeat_points": "SELECT, INSERT",
+    "mornings": "SELECT, INSERT, UPDATE",
     "listener": "SELECT",  # the owner's switch for the AI and what it was used today (listening.py)
     "looks": "SELECT",  # only Looks (looks.py) changes these two: the company's is the owner's
     "logos": "SELECT",
@@ -793,6 +795,23 @@ CREATE TABLE IF NOT EXISTS repeats (
     PRIMARY KEY (tenant, repeat_id),
     UNIQUE (tenant, by_user, send_id)
 );
+CREATE TABLE IF NOT EXISTS repeat_points (
+    tenant    TEXT NOT NULL,
+    repeat_id TEXT NOT NULL,
+    points    TEXT NOT NULL,
+    photo     INTEGER NOT NULL,
+    PRIMARY KEY (tenant, repeat_id)
+);
+CREATE TABLE IF NOT EXISTS mornings (
+    tenant  TEXT NOT NULL,
+    user_id TEXT NOT NULL,
+    minute  INTEGER NOT NULL,
+    is_on   INTEGER NOT NULL,
+    week    TEXT NOT NULL,
+    next_at DOUBLE PRECISION NOT NULL,
+    last_day TEXT,
+    PRIMARY KEY (tenant, user_id)
+);
 CREATE TABLE IF NOT EXISTS listener (
     tenant TEXT NOT NULL PRIMARY KEY,
     is_on  INTEGER NOT NULL,
@@ -854,8 +873,24 @@ CREATE INDEX IF NOT EXISTS discovery_bookings_phone ON discovery_bookings (phone
 ALL_TABLES = tuple(re.findall(r"CREATE TABLE IF NOT EXISTS (\w+)", SCHEMA + PERSONAL_SCHEMA))
 
 
+# What no database takes: a zero, and half an emoji (somebody's program cut a text in the middle of one).
+_HALF = re.compile("[\ud800-\udfff]")
+_ODD = re.compile("[\x00\ud800-\udfff]")
+
+
+def whole_letters(text: str) -> str:
+    """JSON text without half an emoji in it; a mark (\ufffd) stands in its place."""
+    if text.isascii() or not _HALF.search(text):
+        return text
+    return json.dumps(json.loads(_HALF.sub("\ufffd", text)), sort_keys=True, ensure_ascii=False)
+
+
+def _fit(params) -> tuple:
+    return tuple(_ODD.sub("\ufffd", v) if type(v) is str and not (v.isascii() and "\x00" not in v) else v for v in params)
+
+
 def dumps(obj: Any) -> str:
-    return json.dumps(obj, sort_keys=True, ensure_ascii=False, default=str)
+    return whole_letters(json.dumps(obj, sort_keys=True, ensure_ascii=False, default=str))
 
 
 def loads(s: str | None) -> Any:
@@ -970,6 +1005,10 @@ class Store:
         """The same SELECT, but the row stays held until the transaction ends. SQLite has one writer at a time anyway."""
         return sql
 
+    def passing_over(self) -> str:
+        """The end of a SELECT that leaves out rows another worker holds, instead of waiting for them."""
+        return ""
+
     def lock_case_sql(self) -> str:
         return "SELECT tenant, last_n, last_hash FROM cases WHERE case_id = ?"
 
@@ -1023,6 +1062,12 @@ class ScopedStore(Store):
     def lock_case_sql(self):
         return self._base.lock_case_sql()
 
+    def lock_row_sql(self, sql):
+        return self._base.lock_row_sql(sql)
+
+    def passing_over(self):
+        return self._base.passing_over()
+
 
 class SQLiteStore(Store):
     kind = "sqlite"
@@ -1031,7 +1076,7 @@ class SQLiteStore(Store):
         self.path = path
         self._scopes = threading.local()
         self._local = threading.local()
-        self._shared = None
+        self._shared, self._lock = None, contextlib.nullcontext()
         if path == ":memory:":
             # one shared connection so every thread sees the same in-memory database
             self._shared = sqlite3.connect(path, isolation_level=None, check_same_thread=False)
@@ -1067,10 +1112,7 @@ class SQLiteStore(Store):
             finally:
                 self._depth.n -= 1
             return
-        lock = getattr(self, "_lock", None)
-        if lock:
-            lock.acquire()
-        try:
+        with self._lock:
             self.conn.execute("BEGIN IMMEDIATE")
             self._depth.n = 1
             try:
@@ -1082,23 +1124,24 @@ class SQLiteStore(Store):
                 self.conn.execute("COMMIT")
             finally:
                 self._depth.n = 0
-        finally:
-            if lock:
-                lock.release()
 
+    # in memory all threads share one connection, so nobody may read or write in the middle of another's transaction
     def run(self, sql, params=()):
-        return self.conn.execute(sql, params).rowcount
+        with self._lock:
+            return self.conn.execute(sql, _fit(params)).rowcount
 
     def all(self, sql, params=()):
-        return [dict(r) for r in self.conn.execute(sql, params).fetchall()]
+        with self._lock:
+            return [dict(r) for r in self.conn.execute(sql, _fit(params)).fetchall()]
 
     @contextlib.contextmanager
     def snapshot(self):
-        self.conn.execute("BEGIN")  # a plain one: with a file (WAL) nobody has to wait for it
-        try:
-            yield self
-        finally:
-            self.conn.execute("ROLLBACK")
+        with self._lock:
+            self.conn.execute("BEGIN")  # a plain one: with a file (WAL) nobody has to wait for it
+            try:
+                yield self
+            finally:
+                self.conn.execute("ROLLBACK")
 
     def each(self, sql):
         for r in self.conn.execute(sql):
@@ -1248,12 +1291,12 @@ class PostgresStore(Store):
     # Outside tx() each statement is its own transaction, so it always runs with the right client set.
     def run(self, sql, params=()):
         with self.tx(), self.conn.cursor() as cur:
-            cur.execute(self._q(sql), params)
+            cur.execute(self._q(sql), _fit(params))
             return cur.rowcount
 
     def all(self, sql, params=()):
         with self.tx(), self.conn.cursor() as cur:
-            cur.execute(self._q(sql), params)
+            cur.execute(self._q(sql), _fit(params))
             return list(cur.fetchall()) if cur.description else []
 
     @contextlib.contextmanager
@@ -1273,6 +1316,9 @@ class PostgresStore(Store):
 
     def lock_row_sql(self, sql):
         return sql + " FOR UPDATE"
+
+    def passing_over(self):
+        return " FOR UPDATE SKIP LOCKED"
 
     def lock_case_sql(self):
         return super().lock_case_sql() + " FOR UPDATE"

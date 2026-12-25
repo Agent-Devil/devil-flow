@@ -1,7 +1,7 @@
 """Jobs that come back: "Ravi, check the stock every Monday by 11 am".
 
     GET  /repeats               {repeats: [...]}   what this person set up or was given; the owner sees all
-    POST /repeats               {who, what, often, minute?, send_id} -> {id}
+    POST /repeats               {who, what, often, minute?, points?, photo?, send_id} -> {id}
     POST /repeats/{id}/stop     whoever set it up, or the owner
 
 On each of its days the colleague gets an ordinary job (jobs.py), at eight in the morning, or two hours before it is due
@@ -20,7 +20,7 @@ import re
 
 from .discovery.when import IST
 from .errors import AccessDenied
-from .jobs import FLOW, Jobs, about_money, checked_id, names_of, ready
+from .jobs import FLOW, Jobs, about_money, checked_id, names_of, proof_for, ready
 from .often import at, checked, next_day
 from .rooms import text
 from .sight import person
@@ -53,13 +53,14 @@ class Repeats:
     def list(self) -> list[dict]:
         rows = self.store.all("SELECT * FROM repeats WHERE tenant = ? AND (by_user = ? OR who = ? OR ? = 1) ORDER BY made_at, repeat_id",
                               (self.user.tenant, self.user.user_id, self.user.user_id, int(self.user.role == "owner")))
-        return [{"id": r["repeat_id"], "who": person(r["who"]), "by": person(r["by_user"]), "what": r["what"], "often": loads(r["often"]), "minute": r["minute"],
+        extra = {r["repeat_id"]: r for r in self.store.all("SELECT * FROM repeat_points WHERE tenant = ?", (self.user.tenant,))}
+        return [{"id": r["repeat_id"], **_proof(extra.get(r["repeat_id"])), "who": person(r["who"]), "by": person(r["by_user"]), "what": r["what"], "often": loads(r["often"]), "minute": r["minute"],
                  "next": r["next_day"] if not r["stopped"] else None, "stopped": r["stopped"], "may_stop": not r["stopped"] and self._may_stop(r)} for r in rows]
 
     def _may_stop(self, r: dict) -> bool:
         return self.user.role == "owner" or r["by_user"] == self.user.user_id
 
-    def add(self, who, what, often, send_id, minute=None) -> dict:
+    def add(self, who, what, often, send_id, minute=None, points=None, photo=None) -> dict:
         """`send_id` is the phone's own number for this. Sent again with the same one, it is kept once."""
         engine = Jobs(self.s).engine
         if not ready(self.s):
@@ -71,6 +72,7 @@ class Repeats:
             raise ValueError("choose who should do this")
         if minute is not None and (type(minute) is not int or not 0 <= minute < 1440):
             raise ValueError("choose a time of the day")
+        extra = proof_for(engine, points, photo)
         from .engine import new_id
         me, now = (self.user.tenant, self.user.user_id), engine.clock.now()
         with self.store.tx():
@@ -83,6 +85,9 @@ class Repeats:
             self.store.run("INSERT INTO repeats (tenant, by_user, repeat_id, send_id, who, what, often, minute, next_day, next_at, made_at) "
                            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                            (*me, rid, send_id, who, what, dumps(often), minute, day.isoformat(), _begins(day, minute), now))
+            if extra:
+                self.store.run("INSERT INTO repeat_points (tenant, repeat_id, points, photo) VALUES (?, ?, ?, ?)",
+                               (self.user.tenant, rid, dumps(extra.get("points") or []), int("photo" in extra)))
         return {"id": rid, "created": True}
 
     def stop(self, repeat_id: str) -> None:
@@ -92,6 +97,10 @@ class Repeats:
         if not self._may_stop(r):
             raise AccessDenied("only whoever set this up can stop it, or the owner")
         self.store.run("UPDATE repeats SET stopped = 'stopped' WHERE tenant = ? AND repeat_id = ? AND stopped IS NULL", (self.user.tenant, repeat_id))
+
+
+def _proof(row: dict | None) -> dict:
+    return {"points": loads(row["points"]) if row else [], "photo": bool(row and row["photo"])}
 
 
 def start_due(everyone) -> list[str]:
@@ -126,9 +135,10 @@ def _start(engine, r: dict) -> str | None:
                          (after.isoformat(), _begins(after, r["minute"]), *key)) or skip:
             return None  # another worker took it, somebody stopped it, or there is nothing to hand out today
         names = names_of(store, r["tenant"])
+        extra = {k: v for k, v in _proof(store.one("SELECT * FROM repeat_points WHERE tenant = ? AND repeat_id = ?", key[:2])).items() if v}
         case_id, _ = engine.start_case(FLOW, {
             "job_id": f"{r['repeat_id']}:{r['next_day']}", "who": r["who"], "what": r["what"], "due_hours": (due - now) / 3600,
-            "asked_by": names.get(r["by_user"]) or r["by_user"]}, actor=r["by_user"])
+            "asked_by": names.get(r["by_user"]) or r["by_user"], **extra}, actor=r["by_user"])
         store.run("UPDATE repeats SET last_case = ? WHERE tenant = ? AND repeat_id = ?", (case_id, *key[:2]))
         return case_id
 
@@ -141,7 +151,7 @@ def person_route(s, method: str, path: str, body: dict) -> tuple | None:
     if path == "/repeats" and method == "GET":
         return 200, {"repeats": Repeats(s).list()}
     if path == "/repeats" and method == "POST":
-        made = Repeats(s).add(body.get("who"), body.get("what"), body.get("often"), body.get("send_id"), body.get("minute"))
+        made = Repeats(s).add(body.get("who"), body.get("what"), body.get("often"), body.get("send_id"), body.get("minute"), body.get("points"), body.get("photo"))
         return (201 if made["created"] else 200), made
     m = re.fullmatch(r"/repeats/(rep_[0-9a-f]+)/stop", path)
     if m and method == "POST":

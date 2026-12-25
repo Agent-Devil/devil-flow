@@ -27,6 +27,7 @@ SUMMARY = {
     "step_retry_scheduled": lambda d: f"{d.get('error')}; retry in {d.get('delay_s')} s",
     "step_failed": lambda d: f"Failed ({d.get('kind')}): {d.get('error')}",
     "step_resolved": lambda d: f"Resolved by hand ({d.get('action')}): {d.get('note')}",
+    "system_away": lambda d: f"{d.get('system')} is away. Steps waiting for it: {d.get('waiting')}",
     "lease_expired": lambda d: f"Worker {d.get('previous_worker')} stopped answering; step taken over",
     "effect_intent": lambda d: f"About to: {d.get('effect')} (key {str(d.get('idem_key'))[:12]}…)",
     "effect_committed": lambda d: f"Did: {d.get('effect')}" + (" (confirmed after a restart)" if d.get("reconciled") else ""),
@@ -42,6 +43,9 @@ SUMMARY = {
     "question_asked": lambda d: f"Asked {d.get('to')} a question",
     "question_later": lambda d: f"Will answer {d.get('to')} on another day",
     "question_answered": lambda d: f"Answered a question from {d.get('to')}",
+    "point_ticked": lambda d: (f"Said that point {d.get('n')} does not apply: {d['reason']}" if d.get("reason")
+                               else f"{'Ticked' if d.get('done') else 'Unticked'} point {d.get('n')}"),
+    "photo_not_needed": lambda d: "Said that it can be finished without a photo",
     "original_added": lambda d: "Added " + {"words": "a message", "picture": "a photo", "sound": "a recording", "pdf": "a PDF"}.get(d.get("what"), "something"),
     "original_erased": lambda d: "Erased something they or a colleague had added",
     "words_erased": lambda d: f"Erased {d.get('count')} of the messages, files and questions about this",

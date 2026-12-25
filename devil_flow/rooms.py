@@ -239,6 +239,10 @@ class Rooms:
             room["may_write"] |= bool(r["may_write"]) and self.user.role != "viewer"
         return out
 
+    def readable(self) -> dict[str, dict]:
+        """For find.py: {id: {id, name, start}}. Nothing from before `start` may be shown."""
+        return self._mine()
+
     def _room(self, room_id: str) -> dict:
         room = self._mine().get(room_id)
         if room is None:

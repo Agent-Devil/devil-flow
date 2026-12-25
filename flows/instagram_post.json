@@ -1,15 +1,23 @@
 {
   "flow": "instagram_post",
   "name": "Marketing post: check, approve, publish to Instagram",
-  "description": "One case per draft post from the content team. Drafts that break the basic rules go back to the writer, and the corrected draft is checked again. Nothing is published until the brand manager approves (the marketing head, when the brand manager wrote the post). Publishing is two calls, as on Instagram: make a draft container, then publish it; the post is published once even if a step is retried. If it is unclear whether the publish call worked, the flow asks Instagram for the status of the draft container, and a person looks only if that does not settle it.",
+  "description": "One case per draft post from the content team. The text and the picture behind the link are checked against Instagram's limits. Drafts that break them go back to the writer, and the corrected draft is checked again. Nothing is published until the brand manager approves (the marketing head, when the brand manager wrote the post). Publishing is two calls, as on Instagram: make a draft container, then publish it once Instagram says it is ready; the post is published once even if a step is retried. If it is unclear whether the publish call worked, the flow asks Instagram for the status of the draft container, and a person looks only if that does not settle it.",
   "case_key": "=trigger.post_id",
   "steps": {
     "check": {
-      "type": "core.set",
+      "type": "post.check",
       "params": {
-        "caption_ok": "=len(trigger.caption) > 0 and len(trigger.caption) <= 2200",
-        "image_ok": "=startswith(trigger.image_url, 'https://')",
-        "ok": "=len(trigger.caption) > 0 and len(trigger.caption) <= 2200 and startswith(trigger.image_url, 'https://')"
+        "text": "=trigger.caption",
+        "picture": "=trigger.image_url",
+        "rules": {
+          "most_letters": 2200,
+          "most_hashtags": "=coalesce(config.instagram.most_hashtags, 30)",
+          "most_names": 20,
+          "kinds": ["JPEG"],
+          "most_mb": 8,
+          "narrowest": 0.8,
+          "widest": 1.91
+        }
       }
     },
     "fix": {
@@ -17,8 +25,24 @@
       "params": {
         "assignee": "=trigger.submitted_by",
         "title": "Fix draft post {{ trigger.post_id }}",
-        "instructions": "Please fix your draft post {{ trigger.post_id }}. The caption must be 1 to 2,200 characters and the image must be an https link.",
+        "instructions": "Please fix your draft post {{ trigger.post_id }}. {{ join(check.problems, ' ') }}",
         "data": "=trigger"
+      }
+    },
+    "check_again": {
+      "type": "post.check",
+      "params": {
+        "text": "=coalesce(fix.caption, trigger.caption)",
+        "picture": "=coalesce(fix.image_url, trigger.image_url)",
+        "rules": {
+          "most_letters": 2200,
+          "most_hashtags": "=coalesce(config.instagram.most_hashtags, 30)",
+          "most_names": 20,
+          "kinds": ["JPEG"],
+          "most_mb": 8,
+          "narrowest": 0.8,
+          "widest": 1.91
+        }
       }
     },
     "post": {
@@ -26,15 +50,16 @@
       "join": "any",
       "params": {
         "caption": "=coalesce(fix.caption, trigger.caption)",
-        "image_url": "=coalesce(fix.image_url, trigger.image_url)",
-        "ok": "=len(coalesce(fix.caption, trigger.caption)) > 0 and len(coalesce(fix.caption, trigger.caption)) <= 2200 and startswith(coalesce(fix.image_url, trigger.image_url), 'https://')"
+        "image_url": "=coalesce(check_again.link, check.link)",
+        "ok": "=coalesce(check_again.ok, check.ok)",
+        "picture": "=coalesce(check_again.picture, check.picture)"
       }
     },
     "tell_still_wrong": {
       "type": "notify.message",
       "params": {
         "to": "=trigger.submitted_by",
-        "text": "Post {{ trigger.post_id }} still breaks the rules after your fix, so it was not sent for approval. The caption must be 1 to 2,200 characters and the image must be an https link. Please send it again as a new post."
+        "text": "Post {{ trigger.post_id }} still breaks the rules after your fix, so it was not sent for approval. {{ join(check_again.problems, ' ') }} Please send it again as a new post."
       }
     },
     "gate": {
@@ -42,9 +67,11 @@
       "params": {
         "amount": 0,
         "message": "Publish this post to Instagram? {{ post.caption }}",
+        "picture": "=post.image_url",
         "facts": {
           "post": "=trigger.post_id",
           "image": "=post.image_url",
+          "picture": "=post.picture",
           "written_by": "=trigger.submitted_by"
         },
         "maker": "=trigger.submitted_by",
@@ -80,7 +107,7 @@
     "publish": {
       "type": "http.post",
       "retry": {
-        "max_attempts": 5,
+        "max_attempts": 8,
         "backoff_s": 60,
         "max_backoff_s": 120
       },
@@ -91,11 +118,17 @@
           "creation_id": "=container.json.id"
         },
         "check_done": {
-          "url": "{{ config.instagram.api_base }}/{{ container.json.id }}?fields=status_code",
+          "url": "{{ config.instagram.api_base }}/{{ container.json.id }}?fields=status_code,status",
+          "first": true,
           "field": "status_code",
           "done": ["PUBLISHED"],
           "not_done": ["FINISHED"],
-          "wait": ["IN_PROGRESS"]
+          "wait": ["IN_PROGRESS"],
+          "failed": {
+            "ERROR": "Instagram could not prepare this post, so nothing was published. Most often it can't use the picture: it must be a JPEG that anyone can open by its link. Cancel this case and send the post again under a new post id",
+            "EXPIRED": "Instagram keeps a prepared post for 24 hours, and that time is over, so nothing was published. Cancel this case and send the post again under a new post id"
+          },
+          "why": "status"
         }
       }
     },
@@ -127,6 +160,10 @@
     },
     {
       "from": "fix",
+      "to": "check_again"
+    },
+    {
+      "from": "check_again",
       "to": "post"
     },
     {

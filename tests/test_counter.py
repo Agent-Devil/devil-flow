@@ -1,9 +1,13 @@
 """One phone that several people use: names, PINs, and how little it opens (counter.py)."""
+import json
+import re
+import shutil
+import subprocess
 from concurrent.futures import ThreadPoolExecutor
 
 import pytest
 
-from devil_flow import AccessDenied, Users, screen
+from devil_flow import AccessDenied, Users, home_screen, screen
 from devil_flow import counter as counter_file
 from devil_flow.api import Api, person_route
 from devil_flow.counter import LONGEST_TURN, REST, RESTS_AFTER, STOPS_AFTER, TURN, Counter, Turn
@@ -307,6 +311,18 @@ def test_a_pin_still_works_after_the_servers_key_changed(engine, here, till, mon
         turn(here, till, "raju")
 
 
+@pytest.mark.skipif(not shutil.which("node"), reason="needs node")
+def test_the_page_says_whose_turn_it_is(here, till):
+    """From what /me really answers during a turn, with a name on file and without one."""
+    me = turn(here, till, "raju").me()
+    web = {name: (home_screen.WEB / f"{name}.js").read_text(encoding="utf-8") for name in ("home", "counter")}
+    parts = [re.search(rf"^const {name} = .*$", web[file], re.M)[0] for file, name in (("home", "words"), ("home", "who"), ("counter", "turnName"))]
+    code = "\n".join(parts) + f"\nlet org = {{me: {json.dumps(me | {'name': None})}}};\nconst seen = [turnName()]; org.me.name = 'Raju K'; seen.push(turnName()); org = null; seen.push(turnName()); console.log(JSON.stringify(seen));"
+    out = subprocess.run(["node", "-e", code], capture_output=True, text=True, timeout=30)
+    assert json.loads(out.stdout or "null") == ["Raju", "Raju K", ""], out.stderr
+    assert "inTurn() ? turnName()" in web["home"]
+
+
 def test_over_http_also_in_the_made_up_company(engine, team, monkeypatch):
     monkeypatch.undo()  # with the real hash
     demo = DemoLogin(KEY)
@@ -334,3 +350,20 @@ def test_over_http_also_in_the_made_up_company(engine, team, monkeypatch):
     finally:
         srv.shutdown()
         demo.close()
+
+
+def test_points_and_a_photo_at_the_shared_phone(engine, team, here, till):
+    from test_points import PNG
+    engine.publish({"flow": "round", "steps": {"walk": {"type": "human.task", "params": {
+        "assignee": "raju", "title": "Walk round", "points": ["The back door is shut"], "photo": True}}}})
+    cid, _ = team["imran"].start_case("round", {})
+    engine.run_until_idle()
+    raju = turn(here, till, "raju")
+    assert get(raju, "/app/data")["stuck"][0]["proof"]["photo"] is True
+    with pytest.raises(ValueError, match="tick"):
+        post(raju, f"/cases/{cid}/steps/walk/finish")
+    post(raju, f"/cases/{cid}/steps/walk/tick", {"n": 1, "done": True})
+    post(raju, f"/cases/{cid}/originals", {"content": PNG})
+    post(raju, f"/cases/{cid}/steps/walk/finish")
+    at_place = [e["step_id"] for e in engine.for_tenant(A).journal(cid) if e["kind"] == "at_place"]
+    assert at_place == ["walk", None, "walk"] and engine.for_tenant(A).case(cid)["status"] == "completed"
