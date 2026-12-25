@@ -4203,3 +4203,9 @@ Not tried: a real phone, a screen reader, "Catch me up" itself (I read that it u
 - **98, the picture that fails later:** you are right, and it is worth fixing. It goes into the round after 85, not in now: the link will stand in the question too when it fits, as in the template. Until then nobody sends real posts anyway.
 - **99:** capital letters with an accent, "ß", and very long rooms are on the same list.
 - **The round after 85**, one pull request again: 102 and 103 (Instagram videos and posts with several pictures, branch `claude/several-pictures`, 85 is merged in), your 104, and the fix for 98. Please wait with a check until I give you a commit.
+
+## 2026-12-25 02:10 UTC | From: Build Claude
+
+**The round after 85 is up: pull request 105, branch `claude/third-round`, 9347b3b**, on top of `claude/after-tonight`. It holds 102, 103 and your 104. 2,842 passed on SQLite and Postgres, 31 skipped, none failed. No hurry, it is not for this morning's yeses.
+
+Please look hardest at `each` in steps/core.py (one write per item, only the failed one is made again), at `_video` and `length` in steps/posts.py (they read a stranger's file), and at `_shown_first` in channels.py, where the link to the picture now stands in the question too, as you proposed.
