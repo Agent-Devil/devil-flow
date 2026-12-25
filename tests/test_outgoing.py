@@ -43,10 +43,10 @@ def sites():
     b.httpd.shutdown()
 
 
-def run(engine, method, params, key="1"):
+def run(engine, method, params, key="1", secret="very-secret-key"):
     fid = f"t_{method[5:]}"
     engine.publish({"flow": fid, "case_key": "=trigger.id", "steps": {"s": {"type": method, "params": params}}})
-    engine.secrets.put("c", "their_key", "very-secret-key")
+    engine.secrets.put("c", "their_key", secret)
     cid, _ = engine.start_case(fid, {"id": key, "email": "asha+shop@example.com&admin=1#x"}, tenant="c")
     engine.run_until_idle()
     return cid
@@ -111,7 +111,7 @@ def test_that_is_checked_on_a_real_redirect_through_a_name(sites, monkeypatch):
     a.reply = (302, {"Location": b.url.replace("127.0.0.1", "localhost") + "/admin"}, b"")
     real, seen = outgoing._Trail.check, []
 
-    def check(self, sock):
+    def check(self, sock, proxy=False):
         seen.append(1)
         if len(seen) == 1:
             self.began_outside = True
@@ -233,3 +233,91 @@ def test_an_answer_that_breaks_off_or_drips(sites, monkeypatch):
     monkeypatch.setattr(outgoing.time, "monotonic", lambda: next(ticks, 999))
     with pytest.raises(TimeoutError):
         outgoing.call("GET", a.url, {}, None, 5)
+
+
+@pytest.mark.parametrize("url", ["http://" + "a" * 70 + ".in/a.jpg", "https://a..in/x", "https://" + "फ" * 80 + ".in/"])
+def test_a_host_that_nobody_can_look_up_is_refused_with_a_sentence(url):
+    with pytest.raises(outgoing.NotAllowed, match="name of the site"):
+        outgoing.usable(url)
+
+
+@pytest.fixture
+def forwarding(monkeypatch):
+    """A proxy that answers for everybody else, on a private address like every company's."""
+    class H(BaseHTTPRequestHandler):
+        def do_GET(self):
+            self.send_response(200)
+            self.end_headers()
+            self.wfile.write(self.path.encode())
+
+        def do_CONNECT(self):
+            self.send_response(502)
+            self.end_headers()
+
+        def log_message(self, *a):
+            pass
+    httpd = HTTPServer(("127.0.0.1", 0), H)
+    threading.Thread(target=httpd.serve_forever, daemon=True).start()
+    for name in ("http_proxy", "https_proxy", "HTTP_PROXY", "HTTPS_PROXY", "no_proxy", "NO_PROXY", "all_proxy", "ALL_PROXY"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("http_proxy", f"127.0.0.1:{httpd.server_port}")
+    yield httpd
+    httpd.shutdown()
+
+
+@pytest.mark.parametrize("on", ["public", "env"])
+def test_a_proxy_does_not_open_the_private_addresses(forwarding, monkeypatch, on):
+    if on == "env":
+        monkeypatch.setenv("DEVIL_FLOW_ONLY_PUBLIC", "on")
+    # over the proxy: it decides itself where it may go
+    assert outgoing.fetch("GET", "http://shop.in/a.jpg", {}, None, 5, public=on == "public")[2] == b"http://shop.in/a.jpg"
+    # no_proxy lets this one go direct, so we look
+    inside = HTTPServer(("127.0.0.1", 0), BaseHTTPRequestHandler)
+    monkeypatch.setenv("no_proxy", "localhost,127.0.0.1")
+    with pytest.raises(outgoing.NotAllowed, match="private network"):
+        outgoing.fetch("GET", f"http://127.0.0.1:{inside.server_port}/", {}, None, 5, public=on == "public")
+    inside.server_close()
+
+
+# ------------------------------------------------------------------ a write whose answer waits at another host (Google Apps Script)
+
+@pytest.fixture
+def script(sites):
+    """What a sheet's script does: it takes the write, and the answer is to be fetched somewhere else."""
+    a, b = sites
+    there = b.url.replace("127.0.0.1", "localhost") + "/echo?once=1"
+    a.reply = (302, {"Location": there}, b"")
+    b.reply = (200, {}, b'{"ok": true}')
+    return a, b
+
+
+POST = {"json": {"id": 1}, "auth_secret": "their_key", "accepted": {"field": "ok", "values": [True], "why": "error"}}
+
+
+def test_the_answer_is_fetched_where_the_flow_says(engine, script):
+    a, b = script
+    cid = run(engine, "http.post", {**POST, "url": a.url, "answer_from": "localhost"})
+    assert engine.case(cid)["status"] == "completed" and engine.state(cid).outputs["s"]["json"] == {"ok": True}
+    assert len(a.got) == 1 and [g[:2] for g in b.got] == [("GET", "/echo?once=1")]
+    assert "very-secret-key" not in str(b.got[0][2]) and "idempotency-key" not in b.got[0][2]
+
+
+def test_a_refusal_from_there_is_seen(engine, script):
+    a, b = script
+    b.reply = (200, {}, b'{"ok": false, "error": "no such sheet"}')
+    cid = run(engine, "http.post", {**POST, "url": a.url, "answer_from": "localhost"})
+    assert engine.case(cid)["status"] == "needs_human" and "no such sheet" in last_error(engine, cid)["error"]
+
+
+def test_being_sent_to_another_host_is_not_an_answer(engine, script):
+    a, b = script  # a login page, say: nothing was written
+    cid = run(engine, "http.post", {**POST, "url": a.url, "answer_from": "script.googleusercontent.com"})
+    assert engine.case(cid)["status"] == "needs_human" and b.got == [] and "has moved to" in last_error(engine, cid)["error"]
+
+
+def test_an_answer_that_cannot_be_fetched_is_never_a_second_write(engine, script):
+    a, b = script
+    b.reply = (500, {}, b"")
+    cid = run(engine, "http.post", {**POST, "url": a.url, "answer_from": "localhost"})
+    assert len(a.got) == 1 and engine.case(cid)["status"] == "needs_human"
+    assert "its answer could not be fetched from localhost (HTTP 500)" in str([e["data"] for e in engine.journal(cid)])

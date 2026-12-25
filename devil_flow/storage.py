@@ -39,6 +39,14 @@ class NoRoom(ValueError):
     pass
 
 
+def tell_us(engine, text: str) -> None:
+    """A message to our own team. `engine` is one for all clients."""
+    to = (os.environ.get(OPS) or "").split()
+    print(text, flush=True)
+    channel, address = to[:2] if len(to) >= 2 else ("console", "devil.ai")
+    engine.enqueue_message(None, channel, address, {"kind": "alert", "text": text, **({"via": {"phone_number_id": to[2]}} if len(to) > 2 else {})}, tenant=OURS)
+
+
 def limit_of(kind: str) -> float | None:
     """In bytes. A setting that is no number must not switch the limit off."""
     try:
@@ -117,13 +125,10 @@ class Storage:
         if used["total"] < WARN * self.limit and used["files"] < WARN * FILES * self.limit:
             return False
         now = self.clock.now()
-        if self.store.one("SELECT 1 AS x FROM outbox WHERE tenant = ? AND created_at > ?", (OURS, now - DAY)):
+        if self.store.one("SELECT 1 AS x FROM outbox WHERE tenant = ? AND created_at > ? AND body LIKE ?", (OURS, now - DAY, "%The database is%")):
             return False
         text = (f"The database is {used['total'] / self.limit:.0%} full ({used['total'] / MB:.0f} of {self.limit / MB:.0f} MB). Photos and files take "
                 f"{used['files'] / (FILES * self.limit):.0%} of their part. At 100% of it no new ones are taken; at {FULL:.0%} of the whole no new chat messages either. "
                 + ("Erasing doesn't make a Postgres smaller, so plan a bigger one now." if self.store.kind == "postgres" else ""))
-        to = (os.environ.get(OPS) or "").split()
-        print(text, flush=True)
-        channel, address = to[:2] if len(to) >= 2 else ("console", "devil.ai")
-        engine.enqueue_message(None, channel, address, {"kind": "alert", "text": text, **({"via": {"phone_number_id": to[2]}} if len(to) > 2 else {})}, tenant=OURS)
+        tell_us(engine, text)
         return True

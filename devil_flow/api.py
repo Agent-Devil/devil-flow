@@ -12,6 +12,8 @@ Admin routes need "Authorization: Bearer $DEVIL_FLOW_API_TOKEN".
   GET  /cases/{id}/journal                 every event
   GET  /cases/{id}/audit                   Markdown audit report
   POST /cases/{id}/steps/{step}/resolve    {action, actor, note, output?}
+  GET  /stopped                            steps that stopped for the same reason -> [{group, flow, step, error, count, since, cases}]
+  POST /stopped/{group}/retry              {note} -> {sent, left}: all of them again, once the cause is fixed
   POST /cases/{id}/cancel                  {actor, reason}
   GET  /approvals?status=pending           approvals
   POST /approvals/{id}/decide              {approver, decision, sig, note?}
@@ -39,6 +41,8 @@ These need a person's token:
   POST /locks/question                     {approval_id} | {for: "older"|"money"} -> what the phone signs; its answer
                                            {id, client, auth, signature} goes in as `lock` with the decision
   POST /locks/money, /locks/{id}/remove    {from_amount, lock}  the owner's rule for the company
+  POST /find                                {words} -> the places where it was said, among what this person reads (find.py)
+  GET|POST /morning                        a line in the morning about how much waits: {on, minute?, week?} (morning.py)
   GET  /day-sheet  POST /day-sheet/opened  what needs the owner or a lead today (day_sheet.py)
   GET|POST /cases/{id}/originals           {words?, content?}  the message, photo, recording or PDF it came from (originals.py)
   GET  /originals/{id}                     the file; POST /originals/{id}/erase, POST /cases/{id}/erase (owner: all of them)
@@ -61,8 +65,8 @@ These need a person's token:
   GET  /devices  POST /sign-out            {device?}  this person's own devices
   POST /join-code  POST /join-code/stop    {page?}  the code for the wall
   POST /jobs/read                          {words}, {room_id, n} or {sound} -> drafts: who, what, until when (jobs.py); starts nothing
-  POST /jobs                               {who, what, due_at?, send_id} -> {case_id}; the colleague does it, the asker checks it
-  GET|POST /repeats                        jobs that come back: {who, what, often, minute?, send_id}; /repeats/{id}/stop (repeats.py)
+  POST /jobs                               {who, what, due_at?, points?, photo?, send_id} -> {case_id}; the colleague does it, the asker checks it
+  GET|POST /repeats                        jobs that come back: {who, what, often, minute?, points?, photo?, send_id}; /repeats/{id}/stop (repeats.py)
   POST /rooms/{id}/catch-up                what matters in the messages one hasn't read, each with its message (catch_up.py)
   GET  /listener                           whether jobs and the AI are there; POST /listener {on}, owner only (listening.py)
   GET  /joining                            who asks to join; POST /joining/{id}/let-in {number, role?, title?} | refuse
@@ -115,9 +119,13 @@ Public routes, each with its own check:
 from __future__ import annotations
 
 import html
+import io
 import json
 import os
 import re
+import threading
+import time
+import traceback
 import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
@@ -130,11 +138,68 @@ from .counter import door_route as counter_door, person_route as counter_route
 from .discovery import booking, call_page
 from .discovery.sarvam import default_voice
 from .errors import AccessDenied, ApprovalError, FlowInvalid, TenantBreach
+from .points import NotReady
 from .flow import advice, parse_flow
 from .security import same, verify
 from .sight import with_names
 from .signin import SignIn
 from .store import loads
+
+SILENCE = 30  # seconds a caller may send nothing
+LONGEST_HEAD = 60  # seconds for the first line and all headers
+LONGEST_BODY = 300  # seconds for a whole body to come in: 5 MB over a slow mobile line takes two minutes
+LONGEST_SEND = 300  # seconds for our answer to go out, to a slow phone too
+
+
+class _Incoming(io.RawIOBase):
+    """What a caller sends. Until `end` is cleared, all of it together has to come before that moment."""
+
+    def __init__(self, connection):
+        self.connection, self.end = connection, time.monotonic() + LONGEST_HEAD
+
+    def readable(self):
+        return True
+
+    def readinto(self, room):
+        if self.end is not None:
+            left = self.end - time.monotonic()
+            if left <= 0:
+                raise TimeoutError("the headers came too slowly")
+            self.connection.settimeout(min(SILENCE, left))
+        return self.connection.recv_into(room)
+
+
+class _BadRequest(Exception):
+    def __init__(self, code: int, why: str):
+        super().__init__(why)
+        self.code = code
+
+
+class Server(ThreadingHTTPServer):
+    request_queue_size = 128  # callers who come at the same moment; Python's own number is 5
+
+    def __init__(self, *args):
+        super().__init__(*args)
+        self._busy, self._free = 0, threading.Condition()
+
+    def process_request(self, request, client_address):
+        with self._free:
+            self._busy += 1
+        super().process_request(request, client_address)
+
+    def process_request_thread(self, request, client_address):
+        try:
+            super().process_request_thread(request, client_address)
+        finally:
+            with self._free:
+                self._busy -= 1
+                self._free.notify_all()
+
+    def finish(self, within: float) -> None:
+        """Let nobody new in, give those inside this many seconds for their answer, and end serve_forever()."""
+        self.shutdown()
+        with self._free:
+            self._free.wait_for(lambda: not self._busy, max(within, 0))
 
 
 def bridge_jobs(engine, tenant: str) -> list[dict]:
@@ -299,6 +364,11 @@ def _person_route(s: Session, method: str, path: str, q: dict, body: dict) -> tu
     if route == ("POST", "/cases"):
         cid, created = s.start_case(body["flow"], body.get("trigger") or {}, body.get("config"))
         return (201 if created else 200), {"case_id": cid, "created": created}
+    if route == ("GET", "/stopped"):
+        return 200, {"stopped": s.stopped()}
+    m = re.fullmatch(r"/stopped/([0-9a-f]{16})/retry", path)
+    if m and method == "POST":
+        return 200, s.retry_stopped(m[1], _words(body, "note"))
     if route == ("GET", "/approvals"):
         return 200, {"approvals": s.approvals(q.get("case"), q.get("status"))}
     if route == ("POST", "/hand-over"):
@@ -351,6 +421,10 @@ def _person_route(s: Session, method: str, path: str, q: dict, body: dict) -> tu
         return 200, s.set_away(body.get("until"), body.get("stand_in"), body.get("from"), body.get("user_id"), body.get("limit"))
     if route == ("POST", "/away/end"):
         return 200, {"ended": s.end_away(body.get("user_id"))}
+    if route == ("POST", "/find"):
+        return 200, s.find(body.get("words"))
+    if path == "/morning" and method in ("GET", "POST"):
+        return 200, s.morning.show() if method == "GET" else s.morning.set(body.get("on"), body.get("minute"), body.get("week"))
     if route == ("GET", "/day-sheet"):
         return 200, s.day_sheet.show()
     if route == ("POST", "/day-sheet/opened"):
@@ -406,7 +480,7 @@ def _person_route(s: Session, method: str, path: str, q: dict, body: dict) -> tu
     m = re.fullmatch(r"/approvals/(apr_[0-9a-f]+)/decide", path)
     if m and method == "POST":
         return 200, s.decide(m.group(1), body["decision"], body.get("note"), body.get("lock"), body.get("seen"))
-    m = re.fullmatch(r"/cases/(case_[0-9a-f]+)(?:/(card|journal|audit|cancel)|/steps/([a-z][a-z0-9_]*)/(resolve|finish|new-date|cannot|hand-on))?", path)
+    m = re.fullmatch(r"/cases/(case_[0-9a-f]+)(?:/(card|journal|audit|cancel)|/steps/([a-z][a-z0-9_]*)/(resolve|finish|tick|no-photo|new-date|cannot|hand-on))?", path)
     if m:
         cid, what, step, act = m.groups()
         if method == "GET" and not step:
@@ -426,6 +500,12 @@ def _person_route(s: Session, method: str, path: str, q: dict, body: dict) -> tu
             return 200, {"ok": True}
         if method == "POST" and act == "finish":
             s.finish_task(cid, step, body.get("output") or {})
+            return 200, {"ok": True}
+        if method == "POST" and act == "tick":
+            s.tick(cid, step, body.get("n"), body.get("done"), body.get("reason"))
+            return 200, {"ok": True}
+        if method == "POST" and act == "no-photo":
+            s.no_photo(cid, step)
             return 200, {"ok": True}
         if method == "POST" and act == "new-date":
             s.new_date(cid, step, body.get("day"), _words(body, "reason"))
@@ -456,9 +536,28 @@ class Api:
 
         class H(BaseHTTPRequestHandler):
             server_version = "DevilFlow/0.1"
+            timeout = SILENCE  # without it a caller who sends nothing keeps a thread for ever
+
+            def setup(self):
+                super().setup()
+                self.rfile.close()
+                self._incoming = _Incoming(self.connection)
+                self.rfile = io.BufferedReader(self._incoming)
+
+            def parse_request(self):
+                try:
+                    return super().parse_request()
+                finally:
+                    self._incoming.end = None  # the body has its own limit
+                    self.connection.settimeout(SILENCE)
+            answered = False
 
             def log_message(self, fmt, *args):  # quieter logs, no bodies
                 print("%s %s" % (self.address_string(), re.sub(r"/(interview|personal|designs/see)/\S+", r"/\1/***", fmt % args)))
+
+            def end_headers(self):
+                self.answered = True
+                super().end_headers()
 
             def _send(self, code, obj=None, ctype="application/json", raw: bytes | None = None, headers: dict | None = None):
                 data = raw if raw is not None else (json.dumps(obj, default=str, ensure_ascii=False).encode() if ctype == "application/json" else str(obj).encode())
@@ -468,16 +567,36 @@ class Api:
                 for k, v in (headers or {}).items():
                     self.send_header(k, v)
                 self.end_headers()
-                self.wfile.write(data)
+                if self.command != "HEAD":
+                    self.wfile.write(data)
 
             def _body(self, limit: int = 5_000_000) -> bytes:
+                if self.headers.get("Transfer-Encoding"):  # sent in pieces, which we would take for an empty body
+                    raise _BadRequest(411, "send the length of the body (Content-Length)")
                 n = int(self.headers.get("Content-Length") or 0)
                 if not 0 <= n <= limit:
                     raise ValueError("body too large")
-                return self.rfile.read(n) if n else b""
+                raw, end = bytearray(), time.monotonic() + LONGEST_BODY
+                self.connection.settimeout(SILENCE)
+                try:
+                    while len(raw) < n:
+                        piece = self.rfile.read1(min(n - len(raw), 65536))
+                        if not piece:  # half a form still reads like a form, so it must not go further
+                            raise _BadRequest(400, "the connection ended before the whole body was here")
+                        raw += piece
+                        if time.monotonic() > end:
+                            raise TimeoutError
+                except TimeoutError:
+                    raise _BadRequest(408, "the body came too slowly") from None
+                finally:
+                    self.connection.settimeout(LONGEST_SEND)
+                return bytes(raw)
 
-            def _json(self, raw: bytes):
-                return json.loads(raw or b"{}", parse_constant=_no_number)
+            def _json(self, raw: bytes, anything: bool = False):
+                body = json.loads(raw or b"{}", parse_constant=_no_number)
+                if not anything and not isinstance(body, dict):
+                    raise ValueError("the body must be a JSON object")
+                return body
 
             def _admin(self) -> bool:
                 if api.insecure:
@@ -492,10 +611,32 @@ class Api:
                 return tenant if want and same(got, want) else None
 
             def do_GET(self):
-                self._route("GET")
+                self._answer("GET")
+
+            def do_HEAD(self):  # what many uptime checks send
+                self._answer("GET")
 
             def do_POST(self):
-                self._route("POST")
+                self._answer("POST")
+
+            def _answer(self, method):
+                self.connection.settimeout(LONGEST_SEND)
+                try:
+                    self._route(method)
+                    return
+                except _BadRequest as e:
+                    code, why = e.code, str(e)
+                except Exception as e:  # noqa: BLE001 - a caller always gets an answer, and the log says what happened
+                    if self.answered and isinstance(e, OSError):
+                        return  # the caller went away while we were sending
+                    traceback.print_exc()
+                    if self.answered:
+                        return
+                    code, why = 500, "something went wrong on our side"
+                try:
+                    self._send(code, {"error": why})
+                except OSError:
+                    pass  # nobody is there to hear it
 
             def _route(self, method):
                 u = urllib.parse.urlparse(self.path)
@@ -622,7 +763,7 @@ class Api:
                 except TenantBreach:
                     return self._send(403, {"error": "not allowed"})
                 except (KeyError, ValueError) as e:
-                    return self._send(400, {"error": str(e)})
+                    return self._send(400, {"error": str(e), **({"missing": e.missing} if isinstance(e, NotReady) else {})})
 
             def _intake(self):
                 """One entry from a client's website. The answer says only that it arrived."""
@@ -634,7 +775,7 @@ class Api:
                 if (self.headers.get("Content-Type") or "").startswith("application/x-www-form-urlencoded"):
                     values = {k: v[0] for k, v in urllib.parse.parse_qs(raw.decode()).items()}
                 else:
-                    values = self._json(raw)
+                    values = self._json(raw, anything=True)  # the door says itself what is wrong with it
                 sent_id = values.get("submission_id") if isinstance(values, dict) else None
                 try:
                     doors.receive(door, values, self.headers.get("Idempotency-Key") or sent_id)
@@ -672,7 +813,10 @@ class Api:
 
         return H
 
+    def server(self, host: str = "127.0.0.1", port: int = 8080) -> Server:
+        srv = Server((host, port), self.handler())
+        print(f"Devil Flow API on http://{host}:{srv.server_port}", flush=True)
+        return srv
+
     def serve(self, host: str = "127.0.0.1", port: int = 8080):  # pragma: no cover
-        srv = ThreadingHTTPServer((host, port), self.handler())
-        print(f"Devil Flow API on http://{host}:{port}")
-        srv.serve_forever()
+        self.server(host, port).serve_forever()

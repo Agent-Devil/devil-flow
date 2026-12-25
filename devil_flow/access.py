@@ -37,6 +37,7 @@ from .days import Days
 from .designs import Designs
 from .duties import Duties
 from .contacts import not_a_person
+from .find import Find
 from .flow import advice, parse_flow
 from .errors import AccessDenied
 from .leaving import Leaving
@@ -46,11 +47,14 @@ from .looks import forget_person as forget_look
 from .listening import Listener
 from .lessons import forget_person as forget_lessons
 from .lock import Locks, money_lock
+from .morning import Morning
+from .morning import forget_person as forget_morning
 from .originals import Originals, keep, kept_days, would_erase
 from .questions import Questions
 from .rooms import Rooms, Servers
 from .rooms import forget_person as forget_rooms
 from .security import client_file, sign
+from . import points, together
 from .sight import ASKER, Sight, person, plain
 from .signin import STAFF, SignIn, hashed, words
 from .store import check_tenant
@@ -123,6 +127,7 @@ class Users:
             forget_lessons(self.store, tenant, user_id)
             forget_topics(self.store, tenant, user_id)
             forget_look(self.store, tenant, user_id)
+            forget_morning(self.store, tenant, user_id)
             for state, column in (("not_me", "answerer"), ("withdrawn", "asker")):  # the asker picks someone else, instead of waiting
                 self.store.run(f"UPDATE questions SET state = ?, ended_at = ? WHERE tenant = ? AND {column} = ? AND state = 'open'",
                                (state, self.engine.clock.now(), tenant, user_id))
@@ -211,7 +216,10 @@ class Session:
 
     def card(self, case_id: str) -> dict:
         self._need("look")
-        return self._sight.card(case_id)
+        card = self._sight.card(case_id)
+        if card["sees"] == "full" or card["sees"] == "own" and self._sight.parts(case_id) & set(ASKER):
+            card["proof"] = points.under_way(self._engine, case_id)  # what is ticked so far, for whoever asked
+        return card
 
     def case(self, case_id: str) -> dict:
         self._need("look")
@@ -292,11 +300,30 @@ class Session:
             client_file(self.user.tenant, trigger["path"], required=True)
         return self._engine.start_case(flow_id, trigger, config=config, actor=self.user.user_id)
 
-    def finish_task(self, case_id: str, step_id: str, output: dict) -> None:
+    def _own_task(self, case_id: str, step_id: str) -> None:
         self._need("finish_task")
         level = self._level(case_id)
         if self._engine.assignee(case_id, step_id) != self.user.user_id and not (self.can("fix") and level == "full"):
             raise AccessDenied("this task was given to someone else")
+
+    def tick(self, case_id: str, step_id: str, n: int, done: bool, reason: str | None = None) -> None:
+        """Tick a point of a task, take the tick away, or say why it doesn't apply (points.py)."""
+        self._own_task(case_id, step_id)
+        points.tick(self._engine, case_id, step_id, n, done, self.user.user_id, reason)
+
+    def no_photo(self, case_id: str, step_id: str) -> None:
+        """Let a task be finished without the photo it asks for (points.py)."""
+        self._need("finish_task")
+        level, me = self._level(case_id), self.user.user_id
+        asked, holds = bool(self._sight.parts(case_id) & set(ASKER)), self._engine.assignee(case_id, step_id) == me
+        if not (asked or (self.can("fix") and level == "full")):
+            raise AccessDenied("only whoever asked for this can let it go without a photo")
+        if holds and self.user.role != "owner":
+            raise AccessDenied("someone else has to say that no photo is needed")
+        points.no_photo(self._engine, case_id, step_id, me)
+
+    def finish_task(self, case_id: str, step_id: str, output: dict) -> None:
+        self._own_task(case_id, step_id)
         self._engine.complete_human(case_id, step_id, output, actor=self.user.user_id)
 
     def new_date(self, case_id: str, step_id: str, day: str, reason: str | None = None) -> None:
@@ -437,6 +464,22 @@ class Session:
         self.need_full(case_id)
         self._engine.resolve(case_id, step_id, action, self.user.user_id, output, note)
 
+    def stopped(self) -> list[dict]:
+        """Steps that stopped for the same reason, as groups. Only cases this person sees in full."""
+        return [{**{k: v for k, v in g.items() if k != "steps"}, "cases": [c for c, _ in g["steps"][:5]]} for g in self.stopped_steps()]
+
+    def stopped_steps(self) -> list[dict]:
+        """The same with every step of each group, for the screen (screen.py)."""
+        self._need("fix")
+        return together.groups(self._engine, self._full_ones)
+
+    def retry_stopped(self, group: str, note: str) -> dict:
+        self._need("fix")
+        return together.retry(self._engine, group, self.user.user_id, note, self._full_ones)
+
+    def _full_ones(self, case_ids) -> set[str]:
+        return {c for c, level in self._sight.levels(case_ids).items() if level == "full"}
+
     def cancel(self, case_id: str, reason: str) -> None:
         self._need("fix")
         self.need_full(case_id)
@@ -482,6 +525,12 @@ class Session:
         return self._engine.secrets.names(self.user.tenant)
 
     @property
+    def morning(self) -> Morning:
+        """The line about their own work that arrives by itself (morning.py)."""
+        self._need("finish_task")
+        return Morning(self._engine, self.user)
+
+    @property
     def day_sheet(self) -> DaySheet:
         """What needs the owner or a lead today (day_sheet.py)."""
         return DaySheet(self._all, self.user, self._sight)
@@ -498,6 +547,14 @@ class Session:
         """Setting up servers, rooms and roles, for the owner (rooms.py)."""
         self._need("people")
         return Servers(self._all, self.user)
+
+    def now(self) -> float:
+        return self._engine.clock.now()
+
+    def find(self, words) -> dict:
+        """Where something was said, among what this person reads anyway (find.py)."""
+        self._need("look")
+        return Find(self).look(words)
 
     @property
     def lessons(self) -> Lessons:

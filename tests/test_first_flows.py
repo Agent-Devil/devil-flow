@@ -29,8 +29,11 @@ class Runner:
         self.run()
         return cid
 
-    def run(self, hours=0):
+    def run(self, hours=0, minutes=0):
         self.engine.run_until_idle()
+        for _ in range(minutes):
+            self.clock.advance(60)
+            self.engine.run_until_idle()
         for _ in range(hours):
             self.clock.advance(3600)
             self.engine.run_until_idle()
@@ -164,6 +167,43 @@ def test_a_publish_instagram_cannot_settle_goes_to_a_person(r, status):
     assert r.texts("alert")
 
 
+def test_a_post_is_published_only_when_instagram_is_ready(r):
+    r.world.ig_new = "IN_PROGRESS"
+    cid = r.start("instagram_post", post())
+    r.decide(cid)
+    r.run(minutes=3)
+    assert r.steps(cid)["publish"] == "ready" and publish_calls(r) == 0
+    r.world.ig_containers[r.engine.state(cid).outputs["container"]["json"]["id"]]["status"] = "FINISHED"
+    r.run(minutes=5)
+    assert r.status(cid) == "completed" and publish_calls(r) == 1 and len(r.live()) == 1
+
+
+@pytest.mark.parametrize("status, says", [("ERROR", "must be a JPEG"), ("EXPIRED", "24 hours")])
+@pytest.mark.parametrize("after_unclear_publish", [False, True])
+def test_a_failed_post_counts_as_not_published_and_says_what_to_do(r, status, says, after_unclear_publish):
+    if after_unclear_publish:
+        cid, container = unclear_publish(r, status)
+        container["about"] = "Error: 2207052, the picture could not be fetched"
+        r.run(hours=1)
+    else:
+        r.world.ig_new = status
+        cid = r.start("instagram_post", post())
+        r.decide(cid)
+    assert r.steps(cid)["publish"] == "needs_human" and r.live() == []
+    assert publish_calls(r) == int(after_unclear_publish)
+    said = r.texts("alert")[-1]
+    assert says in said and "nothing was published" in said and "Cancel this case" in said
+    assert ("could not be fetched" in said) == after_unclear_publish  # Instagram's own words
+    assert r.engine.store.one("SELECT COUNT(*) AS n FROM effects WHERE status = 'intent' AND case_id = ?", (cid,))["n"] == 0
+
+
+def test_the_reason_of_a_refusal_reaches_the_person(r):
+    cid = r.start("instagram_post", post())
+    r.engine.secrets.put(demo.TENANT, "instagram_token", "bad")
+    r.decide(cid)
+    assert any("invalid or missing token" in t for t in r.texts("alert"))
+
+
 def test_a_revoked_instagram_token_blocks_then_works_once_replaced(r):
     r.engine.secrets.put(demo.TENANT, "instagram_token", "bad")
     cid = r.start("instagram_post", post())
@@ -208,6 +248,14 @@ def test_a_reply_with_no_order_list_is_not_taken_for_a_quiet_hour(r, monkeypatch
     assert r.status(again) == "completed" and r.world.tables["orders"]
 
 
+def test_a_busy_hour_is_read_to_the_last_page(r, monkeypatch):
+    many = [{"id": f"ORD-{i:06d}", "total": 10.0} for i in range(130)]  # the shop gives 50 at a time
+    monkeypatch.setattr(r.world, "orders", lambda since, until: many)
+    cid = r.start("data_sync", HOUR)
+    assert r.status(cid) == "completed" and len(r.world.tables["orders"]) == 130
+    assert any("Synced 130 orders" in t for t in r.texts())
+
+
 def test_a_quiet_hour_sends_nothing_and_finishes(r, monkeypatch):
     monkeypatch.setattr(r.world, "orders", lambda since, until: [])
     cid = r.start("data_sync", HOUR)
@@ -221,6 +269,16 @@ def test_overlapping_windows_do_not_double_an_order(r):
 
 
 # ---------------------------------------------------------------------- sales lead follow-up
+
+def test_a_lead_nobody_calls_is_chased_the_same_day(r):
+    r.start("lead_followup", LEAD)
+    before = len(r.texts("alert"))
+    for _ in range(4):
+        r.clock.advance(3600)
+        r.engine.tick()
+    assert sum("Still open: Call" in t for t in r.texts("human_task")) == 1
+    assert [t for t in r.texts("alert")[before:] if "No answer from" in t]
+
 
 def test_a_crm_outage_delays_the_lead_but_does_not_double_it(r):
     r.fail("/crm/", times=2)

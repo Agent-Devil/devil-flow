@@ -50,6 +50,8 @@ the reply. Passwords and keys are removed for good. [privacy.py](devil_flow/priv
 - Stored encrypted. Each has its own key, tied to its client and name, derived from `DEVIL_FLOW_MASTER_KEY`.
 - No screen, API route or command shows a stored value. If an outside system echoes one back, it is blanked
   before anything is saved.
+- A key that renews itself is stored with the app's password and refresh token in the same encrypted value. They are sent
+  only to the address in `renew_at`, over https, and blanked like any other key.
 - Whoever has both the database and the master key can read everything, so keep them in different places.
 - To change the master key: set the new one, put the old one in `DEVIL_FLOW_OLD_MASTER_KEYS`, run
   `python -m devil_flow rotate-secrets`, then remove the old one.
@@ -83,7 +85,8 @@ lead anywhere else are refused. The Docker image sets it to `/data/files`.
 
 ## 6. Web calls that flows make
 
-`http.get` and `http.post` go through [outgoing.py](devil_flow/outgoing.py).
+`http.get` and `http.post` go through [outgoing.py](devil_flow/outgoing.py), and so does `post.check`, which opens a link that a
+writer typed in and therefore calls public addresses only.
 
 - Only http and https. Until 24 December 2026 an address like `file:///...` could read the server's own files.
 - A login key is not sent along when a site redirects us to another one, and a write is never redirected.

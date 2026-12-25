@@ -285,12 +285,11 @@ class TallyVoucherStep(StepType):
             try:
                 with urllib.request.urlopen(req, timeout=60) as resp:
                     res = parse_tally_response(resp.read().decode("utf-8", "replace"))
-            except ConnectionRefusedError as e:
-                raise TransientError(f"Tally is not answering at {url}: {e}", not_applied=True)
-            except (urllib.error.URLError, TimeoutError) as e:
-                raise TransientError(f"Tally call failed: {e}")
+            except (urllib.error.URLError, TimeoutError, ConnectionError) as e:
+                refused = isinstance(getattr(e, "reason", e), ConnectionRefusedError)  # nothing was sent
+                raise TransientError(f"Tally is not answering at {url}: {e}", not_applied=refused, away=True)
             if res["errors"] or res["exceptions"]:
-                raise DataError("Tally refused the voucher: " + "; ".join(res["line_errors"][:3]), tally=res, not_applied=True)
+                raise DataError("Tally refused the voucher: " + "; ".join(res["line_errors"][:3]), tally=res, answered=True, not_applied=True)
             return {"mode": "http", "remote_id": key, **res}
 
         return ctx.effect("post_voucher", post)

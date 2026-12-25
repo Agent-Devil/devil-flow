@@ -1,6 +1,7 @@
 // The Chats page: servers, their rooms and what is said in them (rooms.py), and how the owner sets them up.
 
 let inServer = '', room = null; // room: the open one, with its messages
+const CATCH = 4; // from so many unread messages on, the room offers to catch up
 const drafts = new Map(); // what this person is writing, by room, until it is sent
 
 const unreadIn = r => r.unread > 0 ? r.unread : 0;
@@ -29,7 +30,7 @@ function chatsView(d) {
 function openRoom(r, s) {
   const list = el('div', 'said'), words = el('textarea'), send = el('button', 'btn main', icon('send')), form = el('form', 'write'), older = button('link', () => earlier(), 'Show what was said before'), note = el('p', 'mute');
   const draft = drafts.get(r.id) || {words: '', sendId: '', about: null}; drafts.set(r.id, draft);
-  room = {id: r.id, name: r.name, server: s.name, may: r.may_write, all: new Map(), last: 0, list, words, draft, older, note, mine: key};
+  room = {id: r.id, name: r.name, server: s.name, may: r.may_write, all: new Map(), last: 0, list, words, draft, older, note, mine: key, held: unreadIn(r) >= CATCH ? unreadIn(r) : 0};
   words.rows = 1; words.maxLength = 2000; words.value = draft.words; words.placeholder = 'Message'; words.setAttribute('aria-label', 'Your message');
   const grow = () => { words.style.height = 'auto'; words.style.height = Math.min(160, words.scrollHeight) + 'px'; };
   words.oninput = () => { draft.words = words.value; draft.sendId = ''; grow(); };
@@ -47,11 +48,12 @@ function openRoom(r, s) {
       await call('POST', '/rooms/' + here.id + '/messages', {words: text || 'Please look at this.', send_id: sent, ...(draft.about ? {case_id: draft.about.case_id} : {})});
       if (draft.sendId === sent) { Object.assign(draft, {words: '', sendId: '', about: null}); if (room && room.draft === draft) { room.words.value = ''; room.words.style.height = 'auto'; showChosen(); } }
       if (room !== here) return;
-      sparkFrom(send, 12, 70);
+      sparkFrom(send, 12, 70); letGo(here);
       await listen(true);
     } catch (err) { say(err.status ? sentence(err.message) : 'No connection. Press Send again, it will not arrive twice.'); } finally { send.disabled = false; }
   };
-  room.view = [button('link', () => { room = null; shown = ''; load(); draw(); scrollTo(0, 0); }, 'All rooms'), el('section', 'first', el('h2', 'large', r.name), button('link quiet', () => peopleOf(room), 'Who can read this?')), older, list, note, r.may_write ? form : el('p', 'mute', 'You can read here. Writing is for others.')];
+  const bar = room.bar = room.held > 0 && el('div', 'catch', el('span', '', room.held + ' new messages'), button('btn', () => catchUp(), 'Catch me up'));
+  room.view = [button('link', async () => { const read = leaveRoom(); shown = ''; draw(); scrollTo(0, 0); await read; load(); }, 'All rooms'), el('section', 'first', el('h2', 'large', r.name), button('link quiet', () => peopleOf(room), 'Who can read this?')), older, list, note, bar, r.may_write ? form : el('p', 'mute', 'You can read here. Writing is for others.')].filter(Boolean);
   shown = ''; draw(); showChosen(); if (draft.words) grow(); listen(true);
 }
 function choose(x) { room.draft.about = x; room.draft.sendId = ''; showChosen(); }
@@ -64,15 +66,15 @@ function pickRequest() {
 const STATES = {waiting: 'Waiting for an answer', approved: 'Approved', refused: 'Refused', finished: 'Done', working: 'On its way', stuck: 'Held up', cancelled: 'Stopped'};
 function aboutPart(a) {
   const mine = now.mine.find(x => x.case_id === a.case_id) || now.stuck.find(x => x.mine && x.case_id === a.case_id), state = STATES[a.state] || words(a.state || 'not known');
-  return el('div', 'about', doneMark(['approved', 'finished'].includes(a.state)), el('div', '', el('b', '', a.title ? niceDates(a.title) : 'A request'), el('span', '', a.title ? state : 'You can\'t see what it is.'), mine && button('link', () => { room = null; go('work'); }, 'It waits for you')));
+  return el('div', 'about', doneMark(['approved', 'finished'].includes(a.state)), el('div', '', el('b', '', a.title ? niceDates(a.title) : 'A request'), el('span', '', a.title ? state : 'You can\'t see what it is.'), mine && button('link', () => go('work'), 'It waits for you')));
 }
 function messageLine(m, before) {
   const box = [], next = !before || dayName(before.at) !== dayName(m.at);
   if (next) box.push(el('p', 'then', dayName(m.at)));
   if (m.deleted) { box.push(el('p', 'gone-words', (m.mine ? 'You' : who(m.by)) + ' deleted a message')); return box; }
   const about = m.about && aboutPart(m.about), at = el('small', '', clock(m.at) + (m.edited ? ', changed' : ''));
-  const may = m.mine || (org && org.me.role === 'owner');
-  const change = may && button('dots', () => messageSheet(m), '\u2026'); if (change) change.setAttribute('aria-label', 'Change or delete this message');
+  const may = m.mine || jobsOn() || (org && org.me.role === 'owner');
+  const change = may && button('dots', () => messageSheet(m), '\u2026'); if (change) change.setAttribute('aria-label', 'More about this message');
   if (m.mine) { const text = el('div', 'mine main', el('p', '', m.words)); box.push(el('div', 'from-me', text, about, el('div', 'under', at, change))); return box; }
   const same = !next && before && !before.mine && !before.deleted && before.by.id === m.by.id && m.at - before.at < 300;
   box.push(el('div', 'message' + (same ? ' same' : ''), same ? el('i') : face(m.by, 40), el('div', '', !same && el('b', '', who(m.by)), el('p', '', m.words), about, el('div', 'under', at, change))));
@@ -80,7 +82,7 @@ function messageLine(m, before) {
 }
 function showSaid(toEnd) {
   const all = [...room.all.values()].sort((a, b) => a.n - b.n);
-  room.list.replaceChildren(...all.flatMap((m, i) => messageLine(m, all[i - 1])));
+  room.list.replaceChildren(...all.flatMap((m, i) => { const box = messageLine(m, all[i - 1]); box.at(-1).dataset.n = m.n; return box; }));
   if (!all.length) room.list.replaceChildren(el('p', 'mute', room.may ? 'Nothing said yet. You can start.' : 'Nothing said yet.'));
   if (toEnd) scrollTo(0, document.documentElement.scrollHeight);
 }
@@ -101,7 +103,7 @@ async function listen(toEnd) {
     } while (got.more);
     if (change || first) showSaid(toEnd || low);
     here.note.textContent = '';
-    if (!document.hidden && here.last > (here.read || got.read || 0)) { here.read = here.last; await call('POST', '/rooms/' + here.id + '/read', {n: here.last}); }
+    if (!here.held && !document.hidden && here.last > (here.read || got.read || 0)) { here.read = here.last; await call('POST', '/rooms/' + here.id + '/read', {n: here.last}); }
   } catch (err) {
     if (room === here && key) {
       if (err.status === 401) load();
@@ -119,11 +121,42 @@ async function earlier() {
     here.older.hidden = !got.more; showSaid(false); scrollBy(0, document.documentElement.scrollHeight - tall);
   } catch (err) { say(err.status ? sentence(err.message) : 'No connection. Try again.'); } finally { here.older.disabled = false; }
 }
+// Catching up (catch_up.py). Many unread messages stay unread until someone has caught up, has written or leaves the
+// room, because the server starts from there.
+function letGo(here) {
+  if (!here.held) return null;
+  here.held = 0; here.bar.remove(); here.read = here.last;
+  return here.last ? call('POST', '/rooms/' + here.id + '/read', {n: here.last}).catch(() => { here.read = 0; }) : null;
+}
+function leaveRoom() { const here = room; room = null; return here && here.mine === key ? letGo(here) : null; }
+const POINTS = {you: 'To you', request: 'Waits for you', decided: 'Decided', point: 'Good to know', question: 'Still open', day: 'A day is named'};
+async function catchUp() {
+  const here = room, press = here.bar.querySelector('button');
+  press.disabled = true;
+  try {
+    const got = await call('POST', '/rooms/' + here.id + '/catch-up');
+    if (room !== here || here.mine !== key) return;
+    letGo(here);
+    sheet(here.name, el('p', 'mute', got.new + (got.new === 1 ? ' new message' : ' new messages') + (got.more ? '. Only the newest were looked at' : '') + (got.read_by === 'ai' ? '. Summed up by AI, so tap a line to see the message' : '') + '.'),
+      got.points.length ? el('ul', 'lines points', ...got.points.map(p => { const li = el('li'); li.append(button('', () => jumpTo(p.n), lightMark(p.kind === 'you' || p.kind === 'request'), el('span', '', el('small', '', POINTS[p.kind] || 'Good to know'), el('b', '', p.words || p.quote), el('small', '', (p.words ? '“' + p.quote + '” ' : '') + who(p.by) + ', ' + (dayName(p.at) === 'Today' ? '' : dayName(p.at) + ' ') + clock(p.at))))); return li; }))
+        : el('p', '', 'I found nothing in them that asks for you, was decided or names a day.'), button('btn main', closeSheet, got.points.length ? 'Close' : 'Read them'));
+  } catch (err) { press.disabled = false; say(trouble(err)); }
+}
+async function jumpTo(n) {
+  const here = room, find = () => here.list.querySelector('[data-n="' + n + '"]');
+  closeSheet();
+  if (!here) return;
+  for (let i = 0; i < 10 && !here.older.hidden && !find(); i++) { await earlier(); if (room !== here) return; }
+  const said = find();
+  if (!said) return say('That message is not here any more.');
+  said.scrollIntoView({block: 'center'}); said.classList.add('found'); setTimeout(() => said.classList.remove('found'), 2500);
+}
 function messageSheet(m) {
-  const again = async () => { const here = room; closeSheet(); if (here) { await listen(false); } };
+  const may = m.mine || (org && org.me.role === 'owner'), again = async () => { const here = room; closeSheet(); if (here) { await listen(false); } };
   sheet(m.mine ? 'Your message' : 'Message from ' + who(m.by), el('p', '', m.words),
     m.mine && button('btn main', () => askFor({title: 'Change your message', about: null, fields: [{name: 'words', label: 'Message', kind: 'long', max: 2000, required: true, value: m.words}], action: 'Save', send: v => call('POST', '/messages/' + m.id + '/edit', {words: v.words}), after: again}), 'Change it'),
-    button('btn', async () => { try { await call('POST', '/messages/' + m.id + '/delete'); await again(); } catch (err) { say(err.status ? sentence(err.message) : 'No connection. Try again.'); } }, 'Delete it for everyone'), button('btn', closeSheet, 'Go back'));
+    jobsOn() && button('btn' + (m.mine ? '' : ' main'), () => jobFrom(m), 'Make it a job'),
+    may && button('btn', async () => { try { await call('POST', '/messages/' + m.id + '/delete'); await again(); } catch (err) { say(err.status ? sentence(err.message) : 'No connection. Try again.'); } }, 'Delete it for everyone'), button('btn', closeSheet, 'Go back'));
 }
 async function peopleOf(r) {
   const asked = key;

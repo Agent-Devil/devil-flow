@@ -144,6 +144,10 @@ class Sight:
             params += [self.user.user_id, *parts]
         return sql, params
 
+    def which(self) -> tuple[str, list]:
+        """For find.py: the FROM and WHERE of the cases this person may see (as `c`)."""
+        return self._where(None, None, ())
+
     def cases(self, status=None, flow_id=None, limit: int = 100, parts: tuple = (), oldest_first: bool = False) -> list[dict]:
         """`parts`: only cases where this person has one of these parts (started, asked, decides, does).
         The case key can hold anything from the request, so below `full` it is left out."""

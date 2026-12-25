@@ -9,6 +9,7 @@ from devil_flow import TenantBreach
 from devil_flow.channels import Dispatcher
 from devil_flow.delivery import ACCOUNT_FOR, CHAT_FOR, HOLD, TRIES, Deliveries
 from devil_flow.security import sign
+from test_ready_first import a_key
 
 T = "brand"
 PEOPLE = {"kiran": {"address": "+919800000012", "channel": "whatsapp"}, "asha": {"address": "+919800000011", "channel": "whatsapp"}}
@@ -21,7 +22,7 @@ class Meta:
     """A WhatsApp that answers what the test says: "ok", an (http status, code) pair, or "hang up"."""
 
     def __init__(self):
-        self.answers, self.got = [], []
+        self.answers, self.got, self.words = [], [], "no"
         meta = self
 
         class H(BaseHTTPRequestHandler):
@@ -32,7 +33,7 @@ class Meta:
                 if a == "hang up":
                     self.close_connection = True
                     return
-                status, answer = (200, {"messages": [{"id": f"wamid.{len(meta.got)}"}]}) if a == "ok" else (a[0], {"error": {"message": "no", "code": a[1], "fbtrace_id": f"A{len(meta.got)}"}})
+                status, answer = (200, {"messages": [{"id": f"wamid.{len(meta.got)}"}]}) if a == "ok" else (a[0], {"error": {"message": meta.words, "code": a[1], "fbtrace_id": f"A{len(meta.got)}"}})
                 self.send_response(status)
                 self.end_headers()
                 self.wfile.write(json.dumps(answer).encode())
@@ -104,6 +105,17 @@ def test_a_lasting_reason_is_told_at_once_and_sent_again_by_hand(engine, clock, 
     assert [p["status"] for p in post.problems(T)] == ["failed"] and post.problems("other") == []
     assert post.resend("other") == 0 and post.resend(T) == 1 and post.resend(T) == 0
     assert send(engine)["sent"] == 1 and len(meta.got) == 2 and post.problems() == []
+
+
+@pytest.mark.parametrize("length", [60, 240, 420])
+@pytest.mark.parametrize("trouble", [(401, 190), (400, 100), (500, 131000)])
+def test_no_part_of_the_whatsapp_key_is_kept_or_told(engine, meta, case, trouble, length, capsys):
+    key = a_key(length)
+    engine.secrets.put(T, "whatsapp_token", key)
+    meta.words, meta.answers = f"Malformed access token {key}", [trouble]
+    assert send(engine)["failed"] == 1
+    kept = json.dumps([engine.store.all("SELECT * FROM outbox"), engine.outbox(), engine.journal(case), capsys.readouterr()], default=str)
+    assert "Malformed access token" in kept and not any(key[i:i + 12] in kept for i in range(length - 12))
 
 
 def test_it_gives_up_in_the_end_and_says_so_once(engine, clock, meta, case):
@@ -303,3 +315,59 @@ def test_a_long_chat_with_a_dead_number_holds_up_nobody(engine, clock, meta):
     send(engine)
     send(engine)
     assert [m for m in engine.outbox() if m["tenant"] == "other"] == [] and len(meta.got) == 1
+
+
+# ------------------------------------------------------------------ the whole of what somebody says yes to
+
+CAPTION = "First line of the caption\n\nSecond line\twith a gap    here. " + "word " * 300 + "#LAST"
+PICTURE = "https://cdn.example.com/p.jpg"
+
+
+def question(meta, text=CAPTION, template=None, picture=PICTURE):
+    from devil_flow.channels import WhatsAppCloud
+    WhatsAppCloud("tok", "1", template, base_url=meta.url).send("+919800000012", {
+        "kind": "approval_request", "approval_id": "apr_1", "text": text, "approve": {"sig": "a"}, "reject": {"sig": "b"},
+        **({"picture": picture} if picture else {})}, "ref-1")
+    return meta.got
+
+
+def test_the_approver_gets_the_picture_and_all_of_the_text(meta):
+    shown, words, ask = question(meta)
+    assert shown["type"] == "image" and shown["image"] == {"link": PICTURE}
+    assert words["text"]["body"] == CAPTION  # all of it
+    body = ask["interactive"]["body"]["text"]
+    assert len(body) <= 1024 and body.startswith("First line") and "message before this one" in body
+    assert ask["biz_opaque_callback_data"] == "ref-1" and "biz_opaque_callback_data" not in shown  # reports are about the question
+
+
+def test_a_short_question_stays_one_message(meta):
+    (ask,) = question(meta, "Post this?", picture=None)
+    assert ask["interactive"]["body"]["text"] == "Post this?"
+
+
+def test_a_picture_whatsapp_does_not_take_is_named_instead(meta):
+    meta.answers = [(400, 100)]
+    _, ask = question(meta, "Post this?")
+    assert PICTURE in ask["interactive"]["body"]["text"]
+
+
+def test_in_a_template_it_is_one_line_and_a_cut_is_said(meta):
+    (ask,) = question(meta, template="ask")
+    value = ask["template"]["components"][0]["parameters"][0]["text"]
+    assert len(value) <= 1000 and "\n" not in value and "\t" not in value and "  " not in value
+    assert value.startswith("First line of the caption / Second line with a gap here.")
+    assert "open the app to read all of it before you answer" in value and value.endswith(PICTURE)
+
+
+def test_a_private_question_shows_no_picture(engine):
+    from devil_flow.answers import quiet
+    assert "picture" not in quiet({"kind": "approval_request", "text": "x", "approval_id": "apr_1", "picture": PICTURE})
+
+
+def test_a_link_too_long_for_a_template_is_not_cut():
+    from devil_flow.channels import VALUE, WhatsAppCloud
+    wa = WhatsAppCloud("t", "1", approval_template="ask")
+    body = {"kind": "approval_request", "approval_id": "a", "text": "Diwali post. " * 200, "picture": "https://example.com/" + "x" * 990,
+            "approve": {"sig": "y"}, "reject": {"sig": "n"}}
+    text = wa.build("+919800000001", body)["template"]["components"][0]["parameters"][0]["text"]
+    assert len(text) <= VALUE and "xxx" not in text and "read all of it before you answer" in text and text.endswith("The picture is in the app.")

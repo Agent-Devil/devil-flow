@@ -4,6 +4,8 @@ const ICONS = { // Lucide, ISC licence
   'calendar': '<path d="M8 2v4" /> <path d="M16 2v4" /> <rect width="18" height="18" x="3" y="4" rx="2" /> <path d="M3 10h18" />',
   'wallet': '<path d="M19 7V4a1 1 0 0 0-1-1H5a2 2 0 0 0 0 4h15a1 1 0 0 1 1 1v4h-3a2 2 0 0 0 0 4h3a1 1 0 0 0 1-1v-2a1 1 0 0 0-1-1" /> <path d="M3 5v14a2 2 0 0 0 2 2h15a1 1 0 0 0 1-1v-4" />',
   'hand-helping': '<path d="M11 12h2a2 2 0 1 0 0-4h-3c-.6 0-1.1.2-1.4.6L3 14" /> <path d="m7 18 1.6-1.4c.3-.4.8-.6 1.4-.6h4c1.1 0 2.1-.4 2.8-1.2l4.6-4.4a2 2 0 0 0-2.75-2.91l-4.2 3.9" /> <path d="m2 13 6 6" />',
+  'minus': '<path d="M5 12h14" />',
+  'camera': '<path d="M13.997 4a2 2 0 0 1 1.76 1.05l.486.9A2 2 0 0 0 18.003 7H20a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2h1.997a2 2 0 0 0 1.759-1.048l.489-.904A2 2 0 0 1 10.004 4z" /> <circle cx="12" cy="13" r="3" />',
   'triangle-alert': '<path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3" /> <path d="M12 9v4" /> <path d="M12 17h.01" />',
 };
 const $ = id => document.getElementById(id);
@@ -52,6 +54,7 @@ function say(text) {
 async function call(method, path, body, token = key) {
   const r = await fetch(path, {method, headers: {Authorization: 'Bearer ' + token, 'Content-Type': 'application/json'}, body: body && JSON.stringify(body)});
   const out = await r.json().catch(() => ({}));
+  if (r.status === 401 && token && token === key && inTurn()) endTurn('Your time on this phone is over. Type your PIN to go on.');
   if (!r.ok) throw Object.assign(new Error(out.error || 'Something went wrong.'), {status: r.status});
   return out;
 }
@@ -225,9 +228,9 @@ function workSlip(s) {
     action: 'Send', send: v => call('POST', step + '/new-date', v), done: 'Your day is saved. Whoever asked for this hears it.'}), s.due ? 'Another day' : 'Name a day');
   const cannot = !s.cannot && button('', () => askFor({title: 'What is in the way?', about: about(), fields: [{name: 'reason', label: 'Say why', kind: 'long', max: 500, required: true}],
     action: 'Send', stamp: 'Can\'t', send: v => call('POST', step + '/cannot', v), done: 'Whoever asked for this hears it now.'}), 'I can\'t');
-  return {body: [el('h2', '', titleOf(s)), s.why && el('p', '', niceDates(s.why)), more(facts(s.facts)), el('p', '', whenLine(s)), org && org.colleagues.length > 1 && button('link', () => handOn(s, step), 'Give it to someone else'), talkPart(s), askLink(s),
-    !simple && el('p', '', 'This one needs a longer answer. Open it in the full list below.')],
-  stub: [simple && button('yes', () => askFor({title: 'Finish this?', about: el('p', '', titleOf(s)),
+  return {body: [el('h2', '', titleOf(s)), s.why && el('p', '', niceDates(s.why)), proofPart(s), proofsPart(s), more(facts(s.facts)), el('p', '', whenLine(s)), org && org.colleagues.length > 1 && button('link', () => handOn(s, step), 'Give it to someone else'), talkPart(s), askLink(s),
+    !simple && el('p', '', inTurn() ? 'This one needs a longer answer. Open it on your own phone.' : 'This one needs a longer answer. Open it in the full list below.')],
+  stub: [simple && button('yes', () => missing(s.proof, sending.has(stepOf(s))) ? say(missing(s.proof, sending.has(stepOf(s)))) : askFor({title: 'Finish this?', about: el('p', '', titleOf(s)),
     fields: s.finish.fields.map(f => ({...f, label: words(f.name)})), action: 'Done', stamp: 'Done',
     send: v => call('POST', step + '/finish', {output: v}), done: 'Done. It moves on by itself.'}), 'Done'), otherDay, cannot]};
 }
@@ -238,7 +241,7 @@ function readAloud(text) {
 function nextSlip(d) {
   const line = queue(d), first = line[0], more = line.length - 1;
   const label = first && first.kind === 'answer' ? 'Someone waits for your answer' : first && first.kind === 'question' ? who(first.x.asker) + ' asks you' : 'Next for you';
-  const text = first ? (first.kind === 'question' ? first.x.words : (first.kind === 'answer' ? slipTitle : titleOf)(first.x)) + (first.kind === 'answer' && first.x.facts.amount > 0 ? '. ' + first.x.facts.amount + ' rupees' : '') : 'Nothing needs you now';
+  const text = first ? (first.kind === 'question' ? first.x.words : (first.kind === 'answer' ? slipTitle : titleOf)(first.x)) + (first.kind === 'answer' && first.x.facts.amount > 0 ? '. ' + first.x.facts.amount + ' rupees' : '') + (first.kind === 'work' && first.x.proof ? '. ' + pointsLeft(first.x.proof).map(x => x.text).join('. ') : '') : 'Nothing needs you now';
   const read = 'speechSynthesis' in window && button('', () => readAloud(label + '. ' + text), icon('volume-2'));
   if (read) read.setAttribute('aria-label', 'Read it to me');
   const {body, stub} = first ? {answer: answerSlip, question: questionSlip, work: workSlip}[first.kind](first.x) : {body: [el('h2', '', text), el('p', '', 'When something does, it shows here.')], stub: null};
@@ -270,7 +273,9 @@ function askedLine(a) {
   const mark = no ? 'No' : yes ? 'Yes' : {working: 'On its way', waiting: 'Waiting', finished: 'Done', stuck: 'Held up', cancelled: 'Stopped'}[a.state] || words(a.state);
   const more = answered ? who(answered.by) + (answered.note ? ': ' + answered.note : '') : a.state === 'waiting' && (a.with || []).length ? 'With ' + people(a.with) + (a.since ? ' ' + since(a.since) : '')
     : a.state === 'stuck' ? 'The owner can see it.' : '';
-  return stub(mark, yes || a.state === 'finished' && !no ? ' yes' : no ? '' : ' wait', titleOf(a), more);
+  const line = stub(mark, yes || a.state === 'finished' && !no ? ' yes' : no ? '' : ' wait', titleOf(a), more);
+  if (a.flow === 'quick_job' && a.state === 'waiting') line.lastChild.append(button('link', () => howFar(a), 'How far is it?'));
+  return line;
 }
 function stub(mark, look, title, more) {
   return el('li', '', el('div', 'mark' + look, mark), el('div', '', el('b', '', title), more && el('span', '', more)));
@@ -302,7 +307,7 @@ function cameBack(news, answered) {
 
 let half = 0; // the Work page: 0 is my work, 1 is learning
 function workView(d) {
-  const top = tabs(['My work', 'Learning'], half, i => { half = i; draw(); });
+  const top = !inTurn() && tabs(['My work', 'Learning'], half, i => { half = i; draw(); });
   if (half) return [top, ...learningView(d.lessons)];
   const news = d.news || [], q = d.questions || {answered: [], mine: []}, told = new Set(latest(news).slice(0, AT_ONCE - Math.min(q.answered.length, AT_ONCE)).map(n => n.case_id)), asked = (d.asked || []).filter(a => !told.has(a.case_id));
   const out = [top, workTop(d), nextSlip(d)].filter(Boolean), older = (d.more && d.more.asked) || 0, all = el('a', '', 'Open the full list');
@@ -310,14 +315,14 @@ function workView(d) {
   if (news.length || q.answered.length) out.push(cameBack(news, q.answered));
   if (q.mine.length) out.push(waitingFor(q.mine));
   if (d.sheet) out.push(daySheet(d.sheet));
-  const pages = designsPart(d.designs);
-  if (pages) out.push(pages);
+  out.push(designsPart(d.designs));
+  out.push(handOutPart(d));
   if (d.forms.length) out.push(el('section', 'asks', el('h2', '', 'Ask for something'), ...d.forms.map(askButton)));
-  if (asked.length) out.push(el('section', '', el('h2', '', 'What you asked for'), el('ul', 'stubs', ...asked.map(askedLine)), older > 0 && el('p', 'after', older + ' older ones are in the full list.')));
-  out.push(el('p', 'all', all));
-  return out;
+  if (asked.length) out.push(el('section', '', el('h2', '', 'What you asked for'), el('ul', 'stubs', ...asked.map(askedLine)), older > 0 && !inTurn() && el('p', 'after', older + ' older ones are in the full list.')));
+  if (!inTurn()) out.push(el('p', 'all', all));
+  return out.filter(Boolean);
 }
-function go(id) { view = id; room = null; draw(); scrollTo(0, 0); if (id === 'work' || id === 'analytics') newDays(); }
+function go(id) { leaveRoom(); view = id; draw(); scrollTo(0, 0); if (id === 'work' || id === 'analytics') newDays(); }
 // The days are counted from weeks of the record, so they are asked for only when someone looks, or has done something.
 async function newDays() {
   const asked = key, days = await call('GET', '/days').catch(() => null);
@@ -325,11 +330,12 @@ async function newDays() {
 }
 function draw() {
   if (drawnDay !== new Date().getDay()) layLook();
+  if (placeKey && !key) return drawPlace();
   if (side === 'personal' && !atDoor) return drawOwn();
   const inside = Boolean(key && now && !atDoor);
   $('cross').hidden = atDoor || !(inside ? mayCross() : ownKey); $('cross').textContent = 'Personal'; $('leave').textContent = 'Sign out';
-  $('login').hidden = inside || Boolean(atDoor); $('door').hidden = !atDoor; if (atDoor && $('door').firstChild !== atDoor) $('door').replaceChildren(atDoor); $('nav').hidden = !inside; $('leave').hidden = !inside; $('view').hidden = !inside;
-  drawBrand(); $('title').textContent = inside ? VIEWS.find(v => v[0] === view)[1] : 'Your work';
+  $('login').hidden = inside || Boolean(atDoor); $('door').hidden = !atDoor; if (atDoor && $('door').firstChild !== atDoor) $('door').replaceChildren(atDoor); $('nav').hidden = !inside || inTurn(); $('leave').hidden = !inside; $('view').hidden = !inside;
+  drawBrand(); $('title').textContent = inside && inTurn() ? turnName() || 'Your work' : inside ? VIEWS.find(v => v[0] === view)[1] : 'Your work';
   if (!inside) { shown = ''; $('view').replaceChildren(); $('tabs').replaceChildren(); return; }
   const state = view === 'chats' && room ? 'room ' + room.id : view + JSON.stringify([now, org, half, inServer, daysOf, topic, drawnDay]), waits = {organisation: orgCount(org), chats: unread(now.rooms)};
   drawTabs(waits);
@@ -365,20 +371,20 @@ function drawTabs(waits) {
   $('nav').classList.toggle('tight', [...$('tabs').querySelectorAll('.word')].some(s => s.offsetWidth > s.parentElement.clientWidth));
 }
 // Nothing of one person stays for the next one on the same phone, not even hidden in the page.
-function clearOut() { scenes.clear(); now = org = looks = trying = null; ownLook = {}; room = null; half = daysOf = 0; drafts.clear(); inServer = ''; own = null; Object.assign(sharing, freshShare()); topic = 0; side = 'work'; layLook(); view = 'work'; shown = ''; dropFiles(); closeSheet(); $('sheet').replaceChildren(); if ('speechSynthesis' in window) speechSynthesis.cancel(); }
+function clearOut() { scenes.clear(); now = org = looks = trying = null; ownLook = {}; room = null; half = daysOf = 0; drafts.clear(); inServer = ''; own = null; ticks.clear(); sending.clear(); sent.clear(); Object.assign(sharing, freshShare()); topic = 0; side = 'work'; layLook(); view = 'work'; shown = ''; dropFiles(); closeSheet(); $('sheet').replaceChildren(); if ('speechSynthesis' in window) speechSynthesis.cancel(); }
 function leave(text) { if (!ownPhone()) sessionStorage.removeItem('personal'); forget(key); key = ''; findOwn(); clearOut(); draw(); say(text); }
 async function load(days = true) {
   if (!key || atDoor) return draw();
-  const asked = key;
+  const asked = key, began = Date.now();
   if (!now || drawnDay !== new Date().getDay()) days = true;
   try {
     const [d, back, o] = await Promise.all([call('GET', '/app/data'), call('GET', '/news?unseen=1').catch(() => ({news: []})), organisation().catch(() => null)]);
-    d.news = back.news;
+    d.news = back.news; keepTicks(d, began);
     d.questions = o && o.staff ? await call('GET', '/questions').catch(() => null) : null;
     await besides(d);
-    let counted;
-    let l;
-    [d.rooms, d.lessons, counted, d.stories, d.personal, l] = await Promise.all([call('GET', '/rooms').catch(() => null), call('GET', '/learning').catch(() => null), days ? call('GET', '/days').catch(() => null) : null, call('GET', '/stories').catch(() => null), call('GET', '/personal').catch(() => null), call('GET', '/look').catch(() => null)]);
+    const get = path => inTurn() ? null : call('GET', path).catch(() => null); // a shared phone opens only one's own work
+    const [rooms, lessons, counted, stories, personal, listener, repeats, l] = await Promise.all([get('/rooms'), get('/learning'), days && get('/days'), get('/stories'), get('/personal'), days && get('/listener'), days && get('/repeats'), call('GET', '/look').catch(() => null)]);
+    Object.assign(d, {rooms, lessons, stories, personal, listener: listener || (now && now.listener), repeats: repeats ? repeats.repeats : now && now.repeats});
     d.sheet = o && leads(o.me) ? await call('GET', '/day-sheet').catch(() => null) : null;
     d.designs = o && leads(o.me) ? await call('GET', '/designs').catch(() => null) : null;
     if (asked !== key) return;
@@ -386,6 +392,7 @@ async function load(days = true) {
     if (d.sheet && view === 'work') sheetRead();
   } catch (err) {
     if (asked !== key) return;
+    if (placeKey) { if (!now) endTurn('No connection. Try again.'); else say(trouble(err)); return; }
     if (err.status === 401) leave('That doesn\'t sign you in any more. Ask for a new code.');
     else say(err.status ? sentence(err.message) : 'No connection. This may be out of date.');
     if (!now) draw();
