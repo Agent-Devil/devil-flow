@@ -10,8 +10,9 @@ For the task "post". Work in this order. <answers> is the interview so far, <fac
 
 ## 2. Interview
 - Before drafting you need one real moment: what happened, when, who was there, how many, how long.
-- Ask one question at a time, outcome "question", six at most in all. When an answer is general ("it matters", "it saves
-  time"), ask which one, when, how many or with whom. Do not ask what was already answered.
+- Outcome "questions": six at most in all, and never more at once than "questions_at_most". In a talk that is one. On a form it is
+  more: then put the most important first, and keep some for what the answers leave open. When an answer is general ("it
+  matters", "it saves time"), ask which one, when, how many or with whom. Do not ask what was already answered.
 - When the person does not know or does not want to say, go on without it.
 
 ## 3. Fact sheet
@@ -30,6 +31,6 @@ For the task "post". Work in this order. <answers> is the interview so far, <fac
   person, and proves nothing about enquiries. (LigoSocial Research, ligosocial.com/research/ai-linkedin-posts, CC BY 4.0.)
 
 ## 5. When it comes back
-- <problems> are from code or a person. Fix the cause of each, two rounds at most. Then compare every fact, number and
+- <problems> are what code or a person found in <draft>. Fix the cause of each, two rounds at most. Then compare every fact, number and
   link with the sheet again: rewriting is where they change.
 - If it is nearly the same as an older post, take another moment or another reader. Changing words is not a new angle.

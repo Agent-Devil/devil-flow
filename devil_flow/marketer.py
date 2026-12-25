@@ -20,7 +20,7 @@ MOST_QUESTIONS, FEWEST_SAMPLES = 6, 10
 TOPICS = _obj(topics=_list(_obj(topic=STR, reader=STR, problem=STR, next_step=STR, adds=STR, key_message=STR,
                                 finds=_list(_obj(find={"type": "number"}, quote=STR)))), dropped=STRS)
 VOICE = _obj(traits=_list(_obj(trait=STR, means=STR, does_not_mean=STR, sample={"type": "number"}, line=STR)))
-POST = _obj(outcome={"type": "string", "enum": ["refused", "question", "facts", "draft"]}, why=STR, instead=STRS, question=STR,
+POST = _obj(outcome={"type": "string", "enum": ["refused", "questions", "facts", "draft"]}, why=STR, instead=STRS, questions=STRS,
             facts=_list(_obj(fact=STR, quote=STR)), lines=_list(_obj(text=STR, facts=_list({"type": "number"}))), left_out=STRS)
 
 
@@ -58,30 +58,34 @@ def voice(model, samples: list[str]) -> dict:
     return {"traits": kept, "samples": len(samples)}
 
 
-def post(model, company: dict, job: str, answers: list[dict] = (), facts: list[str] | None = None, problems: list[str] = ()) -> dict:
-    """The next step towards one post. `answers`: [{question, answer}]. `facts`: the sheet as a person approved it, else None.
+def post(model, company: dict, job: str, answers: list[dict] = (), facts: list[str] | None = None, problems: list[str] = (),
+         draft: str = "", at_once: int = 1) -> dict:
+    """The next step towards one post. `answers`: [{questions, answer}]. `facts`: the sheet as a person approved it, else None.
+    `at_once`: how many questions may be put together: one in a talk, more on a form, none (0) when no more may be asked.
+    `draft` and `problems`: the last draft and what was wrong with it.
 
-    outcome  refused   why, instead (honest topics)
-             question  question: put it to the person and call again with the answer
-             facts     facts [{fact, quote}]: put the sheet to the person and call again with what they approved
-             draft     text, lines [{text, facts}], used: next come text.check, source.check and the account owner
+    outcome  refused    why, instead (honest topics)
+             questions  questions: put them to the person and call again with the answer
+             facts      facts [{fact, quote}]: put the sheet to the person and call again with what they approved
+             draft      text, lines [{text, facts}], used: next come text.check, source.check and the account owner
     """
-    answers = list(answers)
-    asked = len(answers)
-    may = ["refused", "draft"] if facts else ["refused", "facts", *(["question"] if asked < MOST_QUESTIONS else [])]
-    sheet = _numbered(facts or [])
-    payload = {"task": "post", "company": company, "job": job, "answers": answers, "facts": sheet, "problems": list(problems),
-               "questions_left": max(0, MOST_QUESTIONS - asked), "outcomes_open_now": may}
+    answers, sheet = list(answers), _numbered(f for f in facts or [] if f.strip())
+    asked = sum(len(a.get("questions") or [1]) for a in answers)
+    may_ask = 0 if sheet else max(0, min(at_once, MOST_QUESTIONS - asked))
+    may = ["refused", "draft"] if sheet else ["refused", "facts", *(["questions"] if may_ask else [])]
+    payload = {"task": "post", "company": company, "job": job, "answers": answers, "facts": sheet, "draft": draft, "problems": list(problems),
+               "questions_at_most": may_ask, "outcomes_open_now": may}
     a = model.ask("post", instructions("marketer", "post-writing"), payload, POST)
     kind = a["outcome"]
     if kind not in may:
         raise DataError(f"the Marketer answered '{kind}', which is not open now")
     if kind == "refused":
         return {"outcome": kind, "why": a["why"], "instead": [t for t in a["instead"] if t.strip() and not claims(t)][:3]}
-    if kind == "question":
-        if not a["question"].strip():
+    if kind == "questions":
+        asks = [q.strip() for q in a["questions"] if q.strip()][:may_ask]
+        if not asks:
             raise DataError("the Marketer asked nothing")
-        return {"outcome": kind, "question": a["question"]}
+        return {"outcome": kind, "questions": asks}
     if kind == "facts":
         known = [str(x.get("answer") or "") for x in answers] + [str(f) for f in company.get("facts") or []]
         real = [f for f in a["facts"] if f["fact"].strip() and any(said(f["quote"], k) for k in known)]

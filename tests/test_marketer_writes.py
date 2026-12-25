@@ -22,7 +22,7 @@ class Says:
 
 
 def post(outcome, **kw):
-    return Says({"outcome": outcome, "why": "", "instead": [], "question": "", "facts": [], "lines": [], "left_out": [], **kw})
+    return Says({"outcome": outcome, "why": "", "instead": [], "questions": [], "facts": [], "lines": [], "left_out": [], **kw})
 
 
 def topic(**kw):
@@ -62,11 +62,13 @@ def test_a_refusal_offers_only_honest_topics():
 
 
 def test_the_interview_ends_after_six_questions():
-    ask, said = post("question", question="Which one?"), [{"question": "?", "answer": "yes"}]
-    assert marketer.post(ask, COMPANY, "job", said * 5)["question"] == "Which one?"
-    assert ask.payload["questions_left"] == 1
-    with pytest.raises(DataError):
-        marketer.post(ask, COMPANY, "job", said * 6)
+    ask, one, three = post("questions", questions=["Which one?", " ", "When?", "Who?"]), {"question": "?", "answer": "yes"}, {"questions": ["a", "b", "c"], "answer": "x"}
+    assert marketer.post(ask, COMPANY, "job", [one] * 5)["questions"] == ["Which one?"]  # one at a time in a talk
+    assert marketer.post(ask, COMPANY, "job", at_once=4)["questions"] == ["Which one?", "When?", "Who?"]
+    assert marketer.post(ask, COMPANY, "job", [three, one], at_once=4)["questions"] == ["Which one?", "When?"]
+    for answers, most in (([one] * 6, 1), ([three] * 2, 4), ([], 0)):
+        with pytest.raises(DataError):
+            marketer.post(ask, COMPANY, "job", answers, at_once=most)
 
 
 def test_a_fact_needs_words_that_somebody_said():
