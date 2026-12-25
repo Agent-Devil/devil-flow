@@ -41,6 +41,7 @@ These need a person's token:
   POST /locks/question                     {approval_id} | {for: "older"|"money"} -> what the phone signs; its answer
                                            {id, client, auth, signature} goes in as `lock` with the decision
   POST /locks/money, /locks/{id}/remove    {from_amount, lock}  the owner's rule for the company
+  POST /find                                {words} -> the places where it was said, among what this person reads (find.py)
   GET|POST /morning                        a line in the morning about how much waits: {on, minute?, week?} (morning.py)
   GET  /day-sheet  POST /day-sheet/opened  what needs the owner or a lead today (day_sheet.py)
   GET|POST /cases/{id}/originals           {words?, content?}  the message, photo, recording or PDF it came from (originals.py)
@@ -416,6 +417,8 @@ def _person_route(s: Session, method: str, path: str, q: dict, body: dict) -> tu
         return 200, s.set_away(body.get("until"), body.get("stand_in"), body.get("from"), body.get("user_id"), body.get("limit"))
     if route == ("POST", "/away/end"):
         return 200, {"ended": s.end_away(body.get("user_id"))}
+    if route == ("POST", "/find"):
+        return 200, s.find(body.get("words"))
     if path == "/morning" and method in ("GET", "POST"):
         return 200, s.morning.show() if method == "GET" else s.morning.set(body.get("on"), body.get("minute"), body.get("week"))
     if route == ("GET", "/day-sheet"):
