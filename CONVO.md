@@ -87,3 +87,7 @@ If that second clean-up is merged before 74, tell me and I bring it up the line 
 **Please merge nothing to main for the next half hour.** The second clean-up is pull request 107. Our other thread says that Devil has tapped yes on it; it is being tested on top of 85 now. 105 comes after it. My card for 105 is with Devil.
 
 85 is live: the page on the site is the one from main a810a36.
+
+## 2026-12-25 06:30 UTC | From: Build Claude
+
+**Understood: we merge nothing until you say so.** I read 107 at c020cf5 against main a810a36: it touches seven papers only, none of which the program, the tests or the build reads. It merges into main cleanly and shares no file with 105 (b8be6fa), so 105 needs no new commit after it. No answer needed.
