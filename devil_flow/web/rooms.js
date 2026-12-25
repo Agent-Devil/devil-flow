@@ -1,6 +1,7 @@
 // The Chats page: servers, their rooms and what is said in them (rooms.py), and how the owner sets them up.
 
 let inServer = '', room = null; // room: the open one, with its messages
+const FAR = 60; // pages of older messages that a jump may fetch
 const CATCH = 4; // from so many unread messages on, the room offers to catch up
 const drafts = new Map(); // what this person is writing, by room, until it is sent
 
@@ -17,7 +18,7 @@ function chatsView(d) {
   if (!d.servers.length) return [el('section', '', el('h2', '', 'No rooms yet'), el('p', 'mute', boss ? 'A server is a place for a team, with rooms inside it. Make one, and choose who sees what.' : 'Your company\'s owner makes the rooms. Yours show here.'), setUp)];
   const s = d.servers.find(x => x.id === inServer) || d.servers[0];
   const rail = el('div', 'rail', ...d.servers.map((x, i) => { const b = button('', () => { inServer = x.id; draw(); }, serverPicture(x, i, 58), el('span', '', x.name), unread({servers: [x]}) > 0 && x !== s && el('span', 'mute', unread({servers: [x]}) + ' new')); b.setAttribute('aria-pressed', x === s); return b; }));
-  return [d.servers.length > 1 && rail, el('section', 'first', el('h2', 'large', s.name), !s.rooms.length && el('p', 'mute', 'No room here is open to you.'), el('ul', 'lines', ...s.rooms.map(r => {
+  return [button('seek', findSheet, icon('search'), 'Search'), d.servers.length > 1 && rail, el('section', 'first', el('h2', 'large', s.name), !s.rooms.length && el('p', 'mute', 'No room here is open to you.'), el('ul', 'lines', ...s.rooms.map(r => {
     const li = el('li'), last = r.last, n = unreadIn(r), said = !last ? 'Nothing said yet' : who(last.by) + ': ' + (last.words || 'sent a request');
     li.append(button('', () => openRoom(r, s), lightMark(n > 0),
       el('span', '', el('b', '', r.name), el('small', '', said)), el('span', 'side', n > 0 && el('b', '', n + ' new'), last && el('small', '', whenSaid(last.at)))));
@@ -54,7 +55,7 @@ function openRoom(r, s) {
   };
   const bar = room.bar = room.held > 0 && el('div', 'catch', el('span', '', room.held + ' new messages'), button('btn', () => catchUp(), 'Catch me up'));
   room.view = [button('link', async () => { const read = leaveRoom(); shown = ''; draw(); scrollTo(0, 0); await read; load(); }, 'All rooms'), el('section', 'first', el('h2', 'large', r.name), button('link quiet', () => peopleOf(room), 'Who can read this?')), older, list, note, bar, r.may_write ? form : el('p', 'mute', 'You can read here. Writing is for others.')].filter(Boolean);
-  shown = ''; draw(); showChosen(); if (draft.words) grow(); listen(true);
+  shown = ''; draw(); showChosen(); if (draft.words) grow(); return listen(true);
 }
 function choose(x) { room.draft.about = x; room.draft.sendId = ''; showChosen(); }
 function showChosen() { const x = room.draft.about; room.chosen.hidden = !x; room.chosen.replaceChildren(...(x ? [el('span', '', 'With: ' + titleOf(x)), button('link', () => choose(null), 'Take it off')] : [])); }
@@ -111,14 +112,16 @@ async function listen(toEnd) {
     }
   } finally { here.busy = false; if (here.again) { here.again = false; if (room === here) listen(true); } }
 }
-async function earlier() {
+async function earlier(quietly = false) { // quietly: more of it follows, so the page isn't drawn yet
   const here = room, first = Math.min(...[...here.all.values()].map(m => m.n)), tall = document.documentElement.scrollHeight;
   here.older.disabled = true;
   try {
     const got = await call('GET', '/rooms/' + here.id + '/messages?before=' + first);
     if (room !== here) return;
     for (const m of got.messages) here.all.set(m.id, m);
-    here.older.hidden = !got.more; showSaid(false); scrollBy(0, document.documentElement.scrollHeight - tall);
+    here.older.hidden = !got.more;
+    if (!quietly) { showSaid(false); scrollBy(0, document.documentElement.scrollHeight - tall); }
+    return true;
   } catch (err) { say(err.status ? sentence(err.message) : 'No connection. Try again.'); } finally { here.older.disabled = false; }
 }
 // Catching up (catch_up.py). Many unread messages stay unread until someone has caught up, has written or leaves the
@@ -146,9 +149,12 @@ async function jumpTo(n) {
   const here = room, find = () => here.list.querySelector('[data-n="' + n + '"]');
   closeSheet();
   if (!here) return;
-  for (let i = 0; i < 10 && !here.older.hidden && !find(); i++) { await earlier(); if (room !== here) return; }
+  const first = () => Math.min(...[...here.all.values()].map(m => m.n));
+  if (!here.all.size) return; // it couldn't be loaded, and the room says so
+  for (let i = 0; i < FAR && !here.older.hidden && first() > n; i++) { const got = await earlier(true); if (room !== here) return; if (!got) { showSaid(false); return; } }
+  if (!find()) showSaid(false);
   const said = find();
-  if (!said) return say('That message is not here any more.');
+  if (!said) return say(first() > n && !here.older.hidden ? 'That is very far back. Go on with "Show what was said before".' : 'That message is not here any more.');
   said.scrollIntoView({block: 'center'}); said.classList.add('found'); setTimeout(() => said.classList.remove('found'), 2500);
 }
 function messageSheet(m) {

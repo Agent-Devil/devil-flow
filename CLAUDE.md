@@ -3,8 +3,8 @@
 For any Claude that changes this code. Two of them work here, so keep changes small and say what you touched.
 
 ## Before you change something
-- Read the part you are about to change, its tests and its page in `docs/`. The rules every agent and flow must keep are in
-  `docs/rulebook.md`.
+- Read the part you are about to change and its tests. The guides, with the rules every agent and flow must keep, are kept
+  outside this repository for now: ask for them.
 - Look at the open pull requests first. If one of them changes the same files, agree with whoever opened it.
 - For more than a small fix, write the plan in the pull request: what changes, what does not, and how you will know it works.
 

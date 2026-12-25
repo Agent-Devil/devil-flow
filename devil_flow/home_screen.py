@@ -23,7 +23,7 @@ from .screen import page_headers, send
 
 WEB = Path(__file__).parent / "web"
 STYLE = (WEB / "home.css").read_text(encoding="utf-8")
-SCRIPT = "\n".join((WEB / f"{name}.js").read_text(encoding="utf-8") for name in ("template", "network", "home", "look", "lock", "door", "people", "day", "talk", "days", "rooms", "lessons", "designs", "stories", "personal", "custom", "jobs", "proof", "morning", "counter", "start"))
+SCRIPT = "\n".join((WEB / f"{name}.js").read_text(encoding="utf-8") for name in ("template", "network", "home", "look", "lock", "door", "people", "day", "talk", "days", "rooms", "find", "lessons", "designs", "stories", "personal", "custom", "jobs", "proof", "morning", "counter", "start"))
 
 PAGE = f"""<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">

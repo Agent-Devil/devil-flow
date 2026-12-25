@@ -337,6 +337,7 @@ def test_the_approver_gets_the_picture_and_all_of_the_text(meta):
     assert words["text"]["body"] == CAPTION  # all of it
     body = ask["interactive"]["body"]["text"]
     assert len(body) <= 1024 and body.startswith("First line") and "message before this one" in body
+    assert body.endswith(f"Picture: {PICTURE}")  # should WhatsApp take the picture and fail to fetch it later
     assert ask["biz_opaque_callback_data"] == "ref-1" and "biz_opaque_callback_data" not in shown  # reports are about the question
 
 
@@ -364,6 +365,16 @@ def test_a_private_question_shows_no_picture(engine):
     assert "picture" not in quiet({"kind": "approval_request", "text": "x", "approval_id": "apr_1", "picture": PICTURE})
 
 
+def test_all_pictures_of_a_post_are_shown(meta):
+    more = [PICTURE, "https://cdn.example.com/q.jpg"]
+    *shown, ask = question(meta, "Post this?", picture=more)
+    assert [m["image"]["link"] for m in shown] == more and ask["type"] == "interactive"
+    assert ask["interactive"]["body"]["text"] == f"Post this?\n\nPicture: {PICTURE} (and 1 more)"
+    meta.got.clear()
+    (ask,) = question(meta, "Post this?", template="ask", picture=more)
+    assert ask["template"]["components"][0]["parameters"][0]["text"] == f"Post this? Picture: {PICTURE} (and 1 more, see the app)"
+
+
 def test_a_link_too_long_for_a_template_is_not_cut():
     from devil_flow.channels import VALUE, WhatsAppCloud
     wa = WhatsAppCloud("t", "1", approval_template="ask")
@@ -371,3 +382,32 @@ def test_a_link_too_long_for_a_template_is_not_cut():
             "approve": {"sig": "y"}, "reject": {"sig": "n"}}
     text = wa.build("+919800000001", body)["template"]["components"][0]["parameters"][0]["text"]
     assert len(text) <= VALUE and "xxx" not in text and "read all of it before you answer" in text and text.endswith("The picture is in the app.")
+
+
+def test_a_link_with_no_room_in_the_question_goes_before_it(meta):
+    long = "https://cdn.example.com/" + "x" * 1000
+    _, words, ask = question(meta, "Post this?", picture=long)
+    assert words["text"]["body"] == f"Post this?\n\nPicture: {long}" and ask["interactive"]["body"]["text"] == "Post this?"
+
+
+def test_a_later_picture_that_is_refused_is_named(meta):
+    meta.answers = ["ok", (400, 100)]
+    *_, ask = question(meta, "Post this?", picture=[PICTURE, "https://cdn.example.com/q.jpg"])
+    assert ask["interactive"]["body"]["text"].endswith("(and 1 more)\nPicture: https://cdn.example.com/q.jpg")
+
+
+def test_a_later_try_goes_on_where_the_last_one_stopped(meta):
+    from devil_flow.channels import SendError
+    more = [PICTURE, "https://cdn.example.com/q.jpg", "https://cdn.example.com/r.jpg"]
+    meta.answers = ["ok", (400, 100), (503, 2)]
+    with pytest.raises(SendError):
+        question(meta, "Post these?", picture=more)
+    meta.answers = ["ok", (503, 2)]
+    with pytest.raises(SendError):
+        question(meta, "Post these?", picture=more)
+    question(meta, "Post these?", picture=more)
+    assert [m["image"]["link"][-5:] if m["type"] == "image" else "ask" for m in meta.got] == ["p.jpg", "q.jpg", "r.jpg", "r.jpg", "ask", "ask"]
+    assert meta.got[-1]["interactive"]["body"]["text"].endswith("Picture: https://cdn.example.com/q.jpg")  # the refused one is still named
+    meta.got.clear()
+    question(meta, "Post these?", picture=more)  # a reminder shows them again
+    assert len(meta.got) == 4

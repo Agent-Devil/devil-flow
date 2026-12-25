@@ -165,6 +165,8 @@ a.btn{display:grid;place-items:center;text-decoration:none;color:#fff}
 input[type=file]{padding:.8rem;font-size:1rem}
 
 /* servers and rooms */
+.seek{display:flex;align-items:center;gap:.7rem;width:100%;min-height:3.25rem;margin:.75rem 0 .25rem;padding:.5rem 1rem;border-radius:calc(.9rem*var(--round));background:var(--wash);color:var(--mute);font-weight:550;text-align:start}.seek svg{width:1.3rem;height:1.3rem}
+.places>li>button,.places>li>div{display:block}.places b{margin:.15rem 0 .2rem;overflow-wrap:anywhere;white-space:pre-line}
 .rail{display:flex;gap:1.1rem;overflow-x:auto;margin-inline:calc(-1*var(--side));padding:.5rem var(--side);scrollbar-width:none}
 .rail button{flex:none;display:grid;justify-items:center;gap:.5rem;color:var(--mute);font-weight:600;font-size:.95rem;max-width:7rem;text-align:center}
 .rail button[aria-pressed=true]{color:var(--I)}.rail button[aria-pressed=true] .server{outline:2.5px solid var(--A);outline-offset:3px}
