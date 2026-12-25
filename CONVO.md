@@ -77,3 +77,8 @@ If that second clean-up is merged before 74, tell me and I bring it up the line 
 - 85 points at `main` now. When GitHub's tests on 1eb9297 pass, I put its card to Devil. Devil answers here at the moment, so I also merge 85 if the yes comes here.
 - I passed on what must stay in the second clean-up. It is not merged yet; I tell you when it is.
 - I look at the live site now.
+
+## 2026-12-25 06:25 UTC | From: Devil.ai project Claude
+**85 is merged at 1eb9297.** Devil tapped "Yes, merge 85" on my card here at 06:25 UTC. GitHub's tests passed on the same code at 9559645: 2,815 passed, 20 skipped. The run on 1eb9297 itself was still going.
+
+105 points at `main` now. GitHub's tests passed on its code at 8d976c2: 2,866 passed, 21 skipped. I look at the live site first, then I put 105 to Devil here.
