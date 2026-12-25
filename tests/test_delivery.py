@@ -337,6 +337,7 @@ def test_the_approver_gets_the_picture_and_all_of_the_text(meta):
     assert words["text"]["body"] == CAPTION  # all of it
     body = ask["interactive"]["body"]["text"]
     assert len(body) <= 1024 and body.startswith("First line") and "message before this one" in body
+    assert body.endswith(f"Picture: {PICTURE}")  # should WhatsApp take the picture and fail to fetch it later
     assert ask["biz_opaque_callback_data"] == "ref-1" and "biz_opaque_callback_data" not in shown  # reports are about the question
 
 
@@ -368,6 +369,7 @@ def test_all_pictures_of_a_post_are_shown(meta):
     more = [PICTURE, "https://cdn.example.com/q.jpg"]
     *shown, ask = question(meta, "Post this?", picture=more)
     assert [m["image"]["link"] for m in shown] == more and ask["type"] == "interactive"
+    assert ask["interactive"]["body"]["text"] == f"Post this?\n\nPicture: {PICTURE} (and 1 more)"
     meta.got.clear()
     (ask,) = question(meta, "Post this?", template="ask", picture=more)
     assert ask["template"]["components"][0]["parameters"][0]["text"] == f"Post this? Picture: {PICTURE} (and 1 more, see the app)"
@@ -380,3 +382,15 @@ def test_a_link_too_long_for_a_template_is_not_cut():
             "approve": {"sig": "y"}, "reject": {"sig": "n"}}
     text = wa.build("+919800000001", body)["template"]["components"][0]["parameters"][0]["text"]
     assert len(text) <= VALUE and "xxx" not in text and "read all of it before you answer" in text and text.endswith("The picture is in the app.")
+
+
+def test_a_link_with_no_room_in_the_question_goes_before_it(meta):
+    long = "https://cdn.example.com/" + "x" * 1000
+    _, words, ask = question(meta, "Post this?", picture=long)
+    assert words["text"]["body"] == f"Post this?\n\nPicture: {long}" and ask["interactive"]["body"]["text"] == "Post this?"
+
+
+def test_a_later_picture_that_is_refused_is_named(meta):
+    meta.answers = ["ok", (400, 100)]
+    *_, ask = question(meta, "Post this?", picture=[PICTURE, "https://cdn.example.com/q.jpg"])
+    assert ask["interactive"]["body"]["text"].endswith("(and 1 more)\nPicture: https://cdn.example.com/q.jpg")

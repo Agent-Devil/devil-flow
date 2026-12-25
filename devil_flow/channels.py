@@ -117,20 +117,26 @@ class WhatsAppCloud:
         return self._post(self.build(to, body), ref)
 
     def _shown_first(self, to: str, body: dict) -> dict:
-        """What the question is about goes out before it, when there is no room for it above the buttons."""
-        text = body.get("text") or ""
-        for picture in _pictures(body):
+        """What the question is about goes out before it, when there is no room for it above the buttons. The link stands in
+        the question too: WhatsApp can take a picture and only report later that it could not fetch it."""
+        text, shown = body.get("text") or "", _pictures(body)
+        link = f"\n\nPicture: {shown[0]}" + (f" (and {len(shown) - 1} more)" if shown[1:] else "") if shown else ""
+        for picture in shown:
             try:
                 self._post({"messaging_product": "whatsapp", "to": digits(to), "type": "image", "image": {"link": picture}})
             except SendError as e:
                 if e.why != "lasting":
                     raise
-                text += f"\n\nPicture: {picture}"  # WhatsApp doesn't take it: the question must still arrive
-        if len(text) > QUESTION:
-            for at in range(0, len(text), TEXT):
-                self._post({"messaging_product": "whatsapp", "to": digits(to), "type": "text", "text": {"body": text[at:at + TEXT]}})
-            text = shortened(text, 300, " ... (all of it is in the message before this one)")
-        return {**body, "text": text}
+                if picture != shown[0]:
+                    link += f"\nPicture: {picture}"  # WhatsApp doesn't take it: the question must still arrive
+        if len(text + link) > QUESTION:
+            short = shortened(text, 300, " ... (all of it is in the message before this one)")
+            fits = len(short + link) <= QUESTION
+            whole = text if fits else text + link
+            for at in range(0, len(whole), TEXT):
+                self._post({"messaging_product": "whatsapp", "to": digits(to), "type": "text", "text": {"body": whole[at:at + TEXT]}})
+            text, link = short, link if fits else ""
+        return {**body, "text": text + link}
 
     def _post(self, msg: dict, ref: str | None = None) -> dict:
         if ref:

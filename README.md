@@ -338,7 +338,7 @@ answers, the next person is asked once, within their own limit, and as many peop
 the case to a person.
 
 On WhatsApp the approver gets everything they decide on. The picture (setting `picture`) and a text longer than 1,024
-letters come first, as messages of their own. A message template has room for one line only, so there the picture is
+letters come first, as messages of their own; the link to the picture stands in the question too. A message template has room for one line only, so there the picture is
 a link, and a text that had to be cut says so and asks to open the app before answering.
 
 The validator refuses to publish a flow where any path reaches a money step without passing an approval
