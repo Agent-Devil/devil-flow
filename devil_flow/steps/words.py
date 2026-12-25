@@ -18,25 +18,34 @@ _CLIENTS = r"(?:clients?|customers?)"
 _FIRST = r"most trusted|top[- ]rated|number one|no\.? ?1|#1"
 _BEST = rf"(?:best|biggest|largest|fastest|cheapest|leading|finest|safest|{_FIRST})"
 _MONTH = r"(?:january|february|march|april|may|june|july|august|september|october|november|december|summer|winter)"
+_MANY = r"(?:(?<![\d,])\d[\d,]{0,12}\+?|(?:hundreds|thousands|dozens) of)"
+_WHO = rf"(?:{_CLIENTS}|companies|businesses|brands|teams|firms|shops|stores|factories|clinics|schools|hotels|restaurants|users)"
+_FEW = rf"(?:[{LETTER}-]+ ){{0,2}}"  # up to two words in between: "10,000 very happy users"
+_RESULT = r"(?:results?|returns?|savings?|success|growth|profits?|sales|leads|satisfaction|delivery)"
 
 # (what it looks like, why it is stopped). Matched without regard to capitals, except inside (?-i:...)
+_PROMISE, _PERFECT = "it promises a result", "it promises that nothing can go wrong"
+_ABOVE, _HAS = "it says better than all others, which needs proof", "it says that there are clients"
 CLAIMS = [
-    (r"guarante(?:e|es|ed|eed|eing)|assured (?:results?|returns?|savings?)", "it promises a result"),
-    (r"risk[- ]free|zero[- ]risk|never fails?|fool ?proof", "it promises that nothing can go wrong"),
-    (r"100 ?(?:%|per ?cent|percent) (?:safe|secure|accurate|accuracy|reliable|satisfaction|satisfied|success|results?|effective)",
-     "it promises that nothing can go wrong"),
-    (rf"{_BEST}(?: (?!time\b|way\b|day\b|month\b)[{LETTER}-]+){{0,4}} (?:(?:in|across|of) (?:the|this|our) "
-     rf"(?:world|country|market|industry|city|state|region|town)|(?:in|across) (?!{_MONTH}\b)(?-i:[A-Z])\w+)", "it says better than all others, which needs proof"),
-    (rf"(?:india|asia|world|country|market|industry|city|state|region)'s (?:very )?(?:top|{_BEST})", "it says better than all others, which needs proof"),
-    (rf"(?:{_FIRST}) (?:company|agency|platform|provider|tool|app|service|brand|choice)",
-     "it says better than all others, which needs proof"),
-    (rf"our (?:[{LETTER}-]+ ){{0,2}}{_CLIENTS}", "it says that there are clients"),
-    (rf"(?:trusted|loved|used|chosen) by (?:[{LETTER}+,-]+ ){{0,3}}(?:{_CLIENTS}|companies|businesses|brands|teams|firms|shops|users|people)",
-     "it says that there are clients"),
-    (rf"(?<![\d,])\d[\d,]{{0,12}}(?:\+ (?:[{LETTER}]+ )?| (?:happy|satisfied|paying) ){_CLIENTS}", "it says that there are clients"),
+    (rf"guaranteed|(?:we|i) (?:[a-z]+ly |always |can |will |do )?guarantee|guarantees? (?:you |your |a |an |the )?{_RESULT}|{_RESULT} guarantee|"
+     r"assured (?:results?|returns?|savings?)|(?:or|get|have) your money back|money[- ]back guarantee", _PROMISE),
+    (rf"(?:double|triple|\d{{1,3}} ?x) (?:your|the) (?:[{LETTER}-]+ )?(?:sales|revenue|leads|profits?|income|followers|growth|business|output)|"
+     r"you(?:'ll| will) (?:definitely|certainly|surely) [a-z]+", _PROMISE),
+    (r"zero (?:errors?|mistakes?|downtime|defects?|risk)|zero-risk|risk[- ]free|never fails?|fool ?proof", _PERFECT),
+    (r"(?:100 ?(?:%|per ?cent)|(?:one |a )?hundred per ?cent) (?:safe|secure|accurate|accuracy|reliable|satisfaction|satisfied|success|results?|effective)", _PERFECT),
+    (rf"{_BEST}(?: (?!time\b|way\b|day\b|month\b)[{LETTER}-]+){{0,4}} (?:(?:in|across|of) (?:all (?:of )?)?(?:the|this|our) "
+     rf"(?:world|country|market|industry|city|state|region|town)|(?:(?:in|across)(?: all(?: of)?)?|of all(?: of)?) (?!{_MONTH}\b)(?-i:[A-Z])\w+)", _ABOVE),
+    (rf"(?:india|asia|world|country|market|industry|city|state|region)'s (?:very )?(?:top|{_BEST})|rank(?:ed|s|ing) (?:first|top|{_FIRST})", _ABOVE),
+    (rf"(?:{_FIRST}) (?:company|agency|platform|provider|tool|app|service|brand|choice)", _ABOVE),
+    (rf"our {_FEW}{_CLIENTS}|{_CLIENTS} of ours|{_CLIENTS} (?:love|trust|choose|adore|recommend) (?:us|our)|{_MANY} {_CLIENTS} can't be wrong", _HAS),
+    (rf"(?:we|i)(?:'ve| have)? (?:now |already |currently |proudly )?(?:serve|help|support|work with)(?:d|ed)? {_FEW}{_MANY} {_FEW}{_WHO}|"
+     rf"(?:we|i)(?:'ve| have)? worked with {_FEW}{_MANY} {_FEW}{_WHO}|join {_FEW}{_MANY} {_FEW}{_WHO}", _HAS),
+    (rf"(?:trusted|loved|chosen) by (?:[{LETTER}+,-]+ ){{0,3}}(?:{_WHO}|people)|used by {_FEW}{_MANY} {_FEW}{_WHO}", _HAS),
+    (rf"(?<![\d,])\d[\d,]{{0,12}}(?:\+ (?:[{LETTER}]+ )?| (?:happy|satisfied|paying) ){_CLIENTS}", _HAS),
     (r"(?:clinically|scientifically|medically) proven", "it says that there is proof"),
 ]
-_NOT = re.compile(r"(?:\b(?:no|not|never|cannot|without)|n't)(?: (?:a|any|be|give|offer|promise))?\s$", re.I)  # "we can't guarantee"
+_NOT = re.compile(r"(?:\b(?:no|not|never|cannot|without)|n't)(?: (?:a|any|be|give|offer|promise))?\s$", re.I)  # "it is not guaranteed"
+_NOTHING = re.compile(r" (?:nothing|no)\b", re.I)  # "we guarantee nothing"
 
 STOCK = [
     (r"(?:it|this|that)(?:'s| is) not (?:just |only |about )?[^.!?\n]{2,60}?[,;.\u2014-]+ ?(?:it|this|that)(?:'s| is)", "It's not X, it's Y"),
@@ -48,6 +57,8 @@ STOCK = [
     (r"unlock(?:s|ing)? (?:the|your|new) (?:full )?(?:power|potential|growth|value)", "unlock the potential"),
     (r"take (?:your|it|this) (?:[\w-]+ )?to the next level", "to the next level"),
     (r"seamless(?:ly)?|cutting[- ]edge|revolutioni[sz](?:e|es|ing)", "seamless, cutting-edge, revolutionise"),
+    (r"best[- ]in[- ]class|world[- ]class|unbeatable|second to none|(?:nobody|no one) does it better", "world-class, unbeatable"),
+    (r"the only (?:[\w-]+ ){1,2}(?:you(?:'ll| will)? )(?:ever )?need", "the only one you will ever need"),
 ]
 _ARROWS = re.compile(r"^\s*(?:[\u2190-\u21ff\u27a1\u2794\u279c]|->|=>)", re.M)
 
@@ -87,7 +98,8 @@ def claims(text: str, banned=(), allowed=()) -> list[dict]:
     for listed, (pattern, why) in [(True, (_phrase(w), y)) for w, y in own if _phrase(w)] + [(False, c) for c in CLAIMS]:
         for m in _find(pattern, text):
             a, z = m.span()
-            if any(fa <= a and z <= fz for fa, fz in fine) or (not listed and _NOT.search(text[max(0, a - 24):a])):
+            if any(fa <= a and z <= fz for fa, fz in fine) or (
+                    not listed and (_NOT.search(text[max(0, a - 24):a]) or _NOTHING.match(text, z))):
                 continue
             if not any(a < oz and oa < z for oa, oz in seen):  # one wording is reported once
                 seen[(a, z)] = {"words": m[0], "why": why}

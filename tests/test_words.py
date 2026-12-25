@@ -36,14 +36,20 @@ def test_test_6_every_repeated_post_is_caught_and_no_different_one():
 @pytest.mark.parametrize("text", [
     "GUARANTEED", "gua\u200branteed results", "We guarantee it", "best bakery in Hyderabad", "India\u2019s leading app", "the No. 1 agency",
     "our happy\nclients", "Our customers", "trusted by 500+ companies", "200+ clients", "risk-free", "100 % accurate",
-    "not only guaranteed", "\uff27uaranteed", "the fastest delivery in the country"])
+    "not only guaranteed", "\uff27uaranteed", "the fastest delivery in the country",
+    "We serve 40 clients", "We've helped 50+ companies grow", "We work with 12 hotels", "used by 300 factories", "Join 10,000 happy users",
+    "500 clients can't be wrong", "Clients love us", "customers of ours", "It guarantees results", "Double your revenue in 30 days",
+    "You will definitely double your sales", "or your money back", "zero errors", "one hundred percent safe", "ranked first in India",
+    "the finest sweets in all of India"])
 def test_a_claim_is_found_however_it_is_typed(text):
     assert claims(text)
 
 
 @pytest.mark.parametrize("text", [
     "We can't guarantee that.", "There is no guarantee.", "the best part of Monday", "Our clientele", "best way to count stock in March",
-    "top 3 tips in Marketing", "He is my best friend in the office"])
+    "top 3 tips in Marketing", "He is my best friend in the office",
+    "The guarantee card of the pump expired.", "A bank guarantee is due on Friday.", "We guarantee nothing.", "The shop serves 40 customers a day.",
+    "The form is used by three teams.", "We asked 11 managers.", "I worked with my brother.", "The scooter is used by people in the depot."])
 def test_an_honest_sentence_goes_through(text):
     assert claims(text) == []
 
@@ -63,6 +69,7 @@ def test_stock_phrases_only_warn(engine):
     assert stock(text) == ["It's not X, it's Y", "Here's why", "arrows as bullets"]
     d = out(engine, run(engine, "text.check", {"text": text}))
     assert d["ok"] and len(d["warnings"]) == 3 and d["problems"] == []
+    assert len(stock("World-class prices. Nobody does it better. The only tool you will ever need.")) == 2
     assert stock("I moved 14 boxes on Tuesday -> done.") == []
 
 
