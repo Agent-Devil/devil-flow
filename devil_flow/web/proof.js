@@ -80,8 +80,9 @@ function proofPart(s) {
 const pointMark = x => { if (!x.not_needed) return doneMark(x.done); const t = el('i', 'box skip', icon('minus')); t.setAttribute('aria-hidden', 'true'); return t; };
 // Nobody should tick what they did not do, so a point can also be settled with a reason.
 function pointSheet(s, x) {
-  const id = stepOf(s) + '/' + x.n, last = ticks.get(id), send = async reason => {
+  const id = stepOf(s) + '/' + x.n, last = ticks.get(id), asked = key, send = async reason => {
     await call('POST', stepOf(s) + '/tick', {n: x.n, done: false, ...(reason ? {reason} : {})});
+    if (asked !== key) return;
     ticks.set(id, {at: Date.now(), now: {done: false, not_needed: reason || null, by: reason ? {id: org && org.me.user_id, name: org && org.me.name} : null, at: reason ? Date.now() / 1000 : null}});
   };
   if (last && last.at === Infinity) return;

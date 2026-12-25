@@ -39,7 +39,7 @@ def _reach(engine, who: str) -> dict | None:
         if not found or not found.get("address"):
             continue
         channel, template = found.get("channel", "console"), os.environ.get("DEVIL_FLOW_WA_MORNING")
-        if channel == "whatsapp" and not template:
+        if channel == "console" or channel == "whatsapp" and not template:  # nobody reads the console
             return None
         return {"channel": channel, "address": found["address"], **({"template": template} if channel == "whatsapp" else {})}
     return None

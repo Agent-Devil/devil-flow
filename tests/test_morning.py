@@ -121,6 +121,10 @@ def test_only_where_the_person_can_be_reached(engine, ready, monkeypatch):
             ready["ravi"].morning.set(**bad)
     with pytest.raises(AccessDenied):
         ready["vik"].morning
+    engine.publish({"flow": "log", "config": {"people": {"ravi": {"address": "ravi"}}}, "steps": {"do": {"type": "human.task", "params": {"assignee": "raju", "title": "x"}}}})
+    engine.clock.advance(1)
+    ready["imran"].start_case("log", {})
+    assert ready["ravi"].morning.show()["reach"] is False  # the server's own console, which nobody reads
     engine.publish({"flow": "wa", "config": {"people": {"ravi": {"address": "+910000000000", "channel": "whatsapp"}}},
                     "steps": {"do": {"type": "human.task", "params": {"assignee": "raju", "title": "x"}}}})
     engine.clock.advance(1)

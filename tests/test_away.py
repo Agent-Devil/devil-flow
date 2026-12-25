@@ -11,7 +11,7 @@ DAY = 86400
 
 
 def publish(engine, private=False, quorum=1, both=("ravi",), escalate=(), **gate):
-    engine.publish({"flow": "ask", "private": private, "config": {"people": {p: {"address": p} for p in ("ravi", "asha", "boss", "meena")}, "contacts": {"ops": "desk"}},
+    engine.publish({"flow": "ask", "private": private, "config": {"people": {p: {"address": p, "channel": "file"} for p in ("ravi", "asha", "boss", "meena")}, "contacts": {"ops": "desk"}},
                     "steps": {"g": {"type": "approval.gate", "params": {
                         "message": "Buy a ladder?", "amount": "=trigger.amount", "maker": "=case.started_by", "timeout_hours": 24, "escalate_to": list(escalate), "policy": {"bands": [
                             {"up_to": 3000, "approvers": ["asha"]}, {"up_to": 50000, "approvers": list(both), "quorum": quorum}, {"up_to": None, "approvers": ["boss"]}]}, **gate}}}})
