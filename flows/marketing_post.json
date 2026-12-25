@@ -1,7 +1,7 @@
 {
   "flow": "marketing_post",
   "name": "Marketing post: ask, agree the facts, draft, check, approve",
-  "description": "One case per post somebody wants. The Marketer asks the account's owner at most six questions, writes a sheet of facts and drafts only from the facts the owner agreed to. Code looks for claims that are not allowed, repeats of older posts, and facts and wording against the saved sources. The Marketer gets one try to correct the draft, then a person does. A text in an Indian script is first read by somebody who reads it. The owner approves the exact words. It posts nothing: the approved text goes to whoever asked for it.",
+  "description": "One case per post somebody wants. The Marketer asks the account's owner at most six questions, writes a sheet of facts and drafts only from the facts the owner agreed to. Code looks for claims that are not allowed, repeats of older posts, and facts and wording against the saved sources. The Marketer gets one try to correct the draft, then the owner does, who may also add a fact that no source has; the approval names it. A text in an Indian script is first read by somebody who reads it. The owner approves the exact words. It posts nothing: the approved text goes to whoever asked for it.",
   "case_key": "=trigger.post_id",
   "steps": {
     "ask": {
@@ -83,7 +83,8 @@
       "params": {
         "job": "=trigger.job",
         "company": "=config.marketing.company",
-        "facts": "=agree.facts"
+        "facts": "=agree.facts",
+        "at_once": 0
       }
     },
     "words": {
@@ -120,7 +121,8 @@
         "company": "=config.marketing.company",
         "facts": "=agree.facts",
         "draft": "=draft.text",
-        "problems": "=look.problems"
+        "problems": "=look.problems",
+        "at_once": 0
       }
     },
     "words_2": {
@@ -184,8 +186,8 @@
     "look_3": {
       "type": "core.set",
       "params": {
-        "ok": "=words_3.ok and sources_3.ok",
-        "problems": "=join(words_3.problems, '\n') + '\n' + join(sources_3.problems, '\n')"
+        "ok": "=words_3.ok",
+        "problems": "=join(words_3.problems, '\n')"
       }
     },
     "final": {
@@ -197,7 +199,9 @@
         "scripts": "=if(look_3.ok, words_3.scripts, if(look_2.ok, words_2.scripts, words.scripts))",
         "not_checked": "=if(look_3.ok, sources_3.not_checked, if(look_2.ok, sources_2.not_checked, sources.not_checked))",
         "found": "=if(look_3.ok, sources_3.found, if(look_2.ok, sources_2.found, sources.found))",
-        "unproved": "=if(look_3.ok, [], if(look_2.ok, redraft.unproved, draft.unproved))"
+        "unproved": "=if(look_3.ok, [], if(look_2.ok, redraft.unproved, draft.unproved))",
+        "no_source": "=if(look_3.ok, join(pluck(sources_3.missing, 'what'), ', '), '')",
+        "copied": "=if(look_3.ok, join(pluck(sources_3.copied, 'source'), ', '), '')"
       }
     },
     "read": {
@@ -213,11 +217,10 @@
       "join": "any",
       "params": {
         "amount": 0,
-        "message": "Is this right, and may it go out under your name?\n\n{{ final.text }}{{ if(final.warnings, '\n\nPlease look at: ' + join(final.warnings, ' '), '') }}{{ if(final.unproved, '\n\nNo fact stands behind: ' + join(final.unproved, ' | '), '') }}",
+        "message": "Is this right, and may it go out under your name?\n\n{{ final.text }}{{ if(final.no_source, '\n\nNo source for: ' + final.no_source + '. By approving you say that it is true.', '') }}{{ if(final.copied, '\n\nWorded like a source: ' + final.copied + '. By approving you say that you may use it.', '') }}{{ if(final.warnings, '\n\nPlease look at: ' + join(final.warnings, ' '), '') }}{{ if(final.unproved, '\n\nNo fact stands behind: ' + join(final.unproved, ' | '), '') }}{{ if(final.not_checked, '\n\nCode could not check: ' + join(final.not_checked, ' '), '') }}",
         "facts": {
           "post": "=trigger.post_id",
           "asked_by": "=trigger.submitted_by",
-          "not_checked": "=join(final.not_checked, ' ')",
           "where_it_comes_from": "=join(pluck(final.found, 'quote'), ' | ')"
         },
         "timeout_hours": 48,
@@ -270,6 +273,13 @@
       "params": {
         "to": "=trigger.submitted_by",
         "text": "Post {{ trigger.post_id }} was stopped before the approval. {{ if(final.text, 'The reader found a mistake in it: ' + coalesce(read.what_is_wrong, 'not said'), look_3.problems) }} Please ask for it again."
+      }
+    },
+    "tell_no_facts": {
+      "type": "notify.message",
+      "params": {
+        "to": "=trigger.submitted_by",
+        "text": "There is no post {{ trigger.post_id }}: no fact was left on the sheet, and I write only from agreed facts. Please ask again when there is something to tell."
       }
     }
   },
@@ -325,12 +335,12 @@
     {
       "from": "draft",
       "to": "tell_refused",
-      "when": "=draft.outcome == 'refused'"
+      "when": "=draft.outcome != 'draft'"
     },
     {
       "from": "redraft",
       "to": "tell_refused",
-      "when": "=redraft.outcome == 'refused'"
+      "when": "=redraft.outcome != 'draft'"
     },
     {
       "from": "sheet",
@@ -338,7 +348,8 @@
     },
     {
       "from": "agree",
-      "to": "draft"
+      "to": "draft",
+      "when": "=trim(agree.facts) != ''"
     },
     {
       "from": "draft",
@@ -455,6 +466,11 @@
     {
       "from": "ready",
       "to": "tell_ready"
+    },
+    {
+      "from": "agree",
+      "to": "tell_no_facts",
+      "when": "=trim(agree.facts) == ''"
     }
   ]
 }

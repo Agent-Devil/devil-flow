@@ -116,6 +116,32 @@ def test_what_the_owner_corrects_is_checked_and_then_approved(go):
     assert "not approved" in go.told()[0] and "Not now" in go.told()[0]
 
 
+@pytest.mark.parametrize("left", ["", " \n ", None])
+def test_an_empty_fact_sheet_ends_with_a_word_to_who_asked(go, left):
+    go.start(SHEET_WITHOUT_TALK)
+    go.do("agree", facts=left)
+    assert go.engine.case(go.cid)["status"] == "completed" and go.engine.approvals(go.cid) == []
+    assert ["no fact was left" in t for t in go.told()] == [True]
+
+
+def test_a_fact_only_the_owner_knows_is_named_in_the_question(go):
+    go.start(SHEET_WITHOUT_TALK, draft("Guaranteed."), draft("Guaranteed."))
+    go.do("agree", facts="\n".join(FACTS))
+    go.do("edit", text=GOOD + " It was fixed in 45 minutes. Half of them wrote twice.")
+    assert "No source for: 45. By approving you say that it is true." in go.shown() and "Code could not check:" in go.shown() and "half" in go.shown()
+    go.decide()
+    assert "45 minutes" in go.engine.state(go.cid).outputs["ready"]["text"]
+
+
+def test_no_way_through_the_flow_ends_in_silence():
+    """Every step that ends a case tells somebody."""
+    d = load("marketing_post")
+    ends = set(d["steps"]) - {e["from"] for e in d["edges"]}
+    assert all(d["steps"][s]["type"] == "notify.message" for s in ends)
+    for s in ("draft", "redraft"):
+        assert {e["when"] for e in d["edges"] if e["from"] == s} == {f"={s}.outcome == 'draft'", f"={s}.outcome != 'draft'"}
+
+
 @pytest.mark.parametrize("right", [True, False])
 def test_a_text_in_an_indian_script_is_read_first(go, right):
     go.start(SHEET_WITHOUT_TALK, draft(GOOD + " लिफ्ट बंद थी"))
