@@ -80,7 +80,7 @@ def call_claude(ctx, model: str, system: str, user: str, schema: dict, max_token
 
 
 def _refused(ctx, model: str, e: urllib.error.HTTPError) -> StepError:
-    msg = ctx.scrub(e.read(20_000).decode("utf-8", "replace"))[:300]
+    msg = ctx.scrub(outgoing.said(e, 20_000).decode("utf-8", "replace"))[:300]
     if e.code in (401, 403):
         return PermanentError(f"Claude refused the key (HTTP {e.code})", body=msg, answered=True)
     if e.code == 402 or (e.code in (400, 429) and re.search(r"credit balance|spend(ing)? limit|usage limit", msg, re.I)):

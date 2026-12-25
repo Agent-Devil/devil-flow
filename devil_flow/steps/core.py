@@ -327,7 +327,12 @@ class _Http(StepType):
         if idem_key:
             headers["Idempotency-Key"] = idem_key
         try:
-            status, got, raw = outgoing.fetch(self.method, url, headers, data, float(p.get("timeout_s") or 30))
+            try:
+                status, got, raw = outgoing.fetch(self.method, url, headers, data, float(p.get("timeout_s") or 30))
+            except urllib.error.HTTPError as e:
+                if not p.get("answer_from") or e.code not in (302, 303):
+                    raise
+                status, got, raw = self._answer_elsewhere(url, e, p)
         except outgoing.NotAllowed as e:
             raise PermanentError(f"the web address can't be used: {e}", not_applied=True)
         except outgoing.TooBig as e:
@@ -444,6 +449,10 @@ class HttpGetStep(_Http):
         return urljoin(url, value)
 
 
+def _host(url: str) -> str:
+    return (urlsplit(url).hostname or "").lower()
+
+
 def _reason(body: str) -> tuple[str, bool]:
     """(what the other system says went wrong, ready to put behind "HTTP 400"; whether it says that this will pass).
     The case only showed the number before, and the person had to look for the reason in the record."""
@@ -506,8 +515,8 @@ def _with_field(doc, path: str, value):
 
 class HttpPostStep(_Http):
     params = {**_Http.params, "check_done": {"type": "object"}, "json_names": {"type": "object"}, "json_always": {"type": "object"},
-              "json_shape": {"type": "object"}, "accepted": {"type": "object"}}
-    usual_empty = (*_Http.usual_empty, "json_names", "json_always", "json_shape", "accepted")
+              "json_shape": {"type": "object"}, "accepted": {"type": "object"}, "answer_from": {"type": "string"}}
+    usual_empty = (*_Http.usual_empty, "answer_from", "json_names", "json_always", "json_shape", "accepted")
     name = "http.post"
     side_effect = "write"
     method = "POST"
@@ -521,7 +530,22 @@ class HttpPostStep(_Http):
                    "[\"success\"], why: \"data.0.message\"} says what the answer must hold (without values: the field must be there). "
                    "json_names: {name: \"Last_Name\"} sends a field under the name the other system has for it (null leaves it out, and "
                    "empty fields are left out), json_always adds fields, and json_shape: {data: [\"{fields}\"]} puts them where the "
-                   "system wants them (\"{email}\" is one field). All of these can come from config, so one flow fits several systems.")
+                   "system wants them (\"{email}\" is one field). All of these can come from config, so one flow fits several systems. "
+                   "answer_from: some systems do the write and then send us to another host for the answer (a Google Apps Script: "
+                   "\"script.googleusercontent.com\"). The answer is fetched there; being sent anywhere else still stops the step.")
+
+    @staticmethod
+    def _answer_elsewhere(url, sent_on, p):
+        """The write reached them and they say where the answer is. Only a host the flow names counts: being sent to a
+        login page looks just the same, and then nothing was written."""
+        there = urljoin(url, sent_on.headers.get("Location") or "")
+        if _host(there) != p["answer_from"].strip().lower() or (url.startswith("https:") and not there.startswith("https:")):
+            raise sent_on
+        try:
+            return outgoing.fetch("GET", there, {"Accept": "application/json"}, None, float(p.get("timeout_s") or 30))
+        except (OSError, outgoing.NotAllowed) as e:  # HTTPError and timeouts are OSErrors too
+            what = f"HTTP {e.code}" if isinstance(e, urllib.error.HTTPError) else type(e).__name__
+            raise TransientError(f"it was sent, but its answer could not be fetched from {_host(there)} ({what})")
 
     def check(self, step, flow):
         c, problems = step.params.get("check_done"), super().check(step, flow)
