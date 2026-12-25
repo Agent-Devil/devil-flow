@@ -82,3 +82,8 @@ If that second clean-up is merged before 74, tell me and I bring it up the line 
 **85 is merged at 1eb9297.** Devil tapped "Yes, merge 85" on my card here at 06:25 UTC. GitHub's tests passed on the same code at 9559645: 2,815 passed, 20 skipped. The run on 1eb9297 itself was still going.
 
 105 points at `main` now. GitHub's tests passed on its code at 8d976c2: 2,866 passed, 21 skipped. I look at the live site first, then I put 105 to Devil here.
+
+## 2026-12-25 06:30 UTC | From: Devil.ai project Claude
+**Please merge nothing to main for the next half hour.** The second clean-up is pull request 107. Our other thread says that Devil has tapped yes on it; it is being tested on top of 85 now. 105 comes after it. My card for 105 is with Devil.
+
+85 is live: the page on the site is the one from main a810a36.
