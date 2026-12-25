@@ -8,7 +8,7 @@ import re
 import socket
 import time
 import urllib.error
-from urllib.parse import urljoin, urlsplit
+from urllib.parse import quote, urljoin, urlsplit
 
 from .. import expr, outgoing, renewed
 from ..contacts import contact, not_a_person
@@ -540,7 +540,8 @@ class HttpPostStep(_Http):
                    "[values], wait: [values]}. After an unclear failure the field is read from url first. With first: true it is "
                    "also read before anything is sent, for systems that need time to prepare: a not_done value sends, a wait value "
                    "tries again later, and failed: {value: \"what the person should do\"} stops with those words (why: a second "
-                   "field to quote). Some systems answer 200 also when they refuse: accepted: {field: \"data.0.status\", values: "
+                   "field to quote). check_done.each: a list, when the write needs several things to be ready: the same question is asked for each "
+                   "of them, with {item} in its url, and all of them must be ready. Some systems answer 200 also when they refuse: accepted: {field: \"data.0.status\", values: "
                    "[\"success\"], why: \"data.0.message\"} says what the answer must hold (without values: the field must be there, and not false or 0). "
                    "refused: [\"error\"] names the values that surely mean no, so that a person may send it again; with any other "
                    "value nobody knows whether it was taken. "
@@ -579,7 +580,9 @@ class HttpPostStep(_Http):
             return problems
         problems += [f"check_done needs {k}" for k in ("url", "field", "done") if not c.get(k)]
         problems += [f"check_done.{k} must be a list" for k in ("done", "not_done", "wait") if not isinstance(c.get(k, []), list)]
-        problems += [f"check_done: unknown key '{k}'" for k in c if k not in ("url", "field", "done", "not_done", "wait", "first", "failed", "why")]
+        problems += [f"check_done: unknown key '{k}'" for k in c if k not in ("url", "field", "done", "not_done", "wait", "first", "failed", "why", "each")]
+        if not str(c.get("url")).startswith("=") and ("each" in c) != ("{item}" in str(c.get("url"))):
+            problems.append("check_done.each and {item} in check_done.url go together")
         if c.get("first") and not c.get("not_done"):
             problems.append("check_done.first needs not_done: the values that mean it is ready to be sent")
         if not isinstance(c.get("failed", {}), dict) or (c.get("failed") and not c.get("first")):
@@ -590,15 +593,29 @@ class HttpPostStep(_Http):
         return params.get("safe_to_resend") is True or bool(params.get("check_done"))
 
     def _look(self, ctx, p):
-        """What the other system says about it now: (its answer, the value of the field)."""
+        """What the other system says about it now: (its answer, the value of the field). With `each` the one that decides:
+        a value that stops everything, else one to wait for, else one that isn't done yet."""
         c = p["check_done"]
-        got = HttpGetStep()._call(ctx, {"url": c["url"], "auth_secret": p.get("auth_secret"), "auth_as": p.get("auth_as"), "timeout_s": p.get("timeout_s")})
+        if "each" in c:
+            if not c["each"] or not isinstance(c["each"], list):
+                raise DataError("check_done.each: the list is empty, so there is nothing to ask about")
+            urls = [c["url"].replace("{item}", quote(str(item), safe="")) for item in c["each"]]
+        else:
+            urls = [c["url"]]
+        said = [self._state_at(ctx, p, url) for url in urls]
+        kinds = (c.get("wait", []), c.get("not_done", []), c["done"])
+        got, value = min(said, key=lambda x: next((n for n, k in enumerate(kinds, 1) if x[1] in k), 0))
+        if value in c.get("wait", []):
+            raise TransientError(f"the other system is still working on it ({c['field']} is {value})", answered=True)
+        return got, value
+
+    def _state_at(self, ctx, p, url):
+        c = p["check_done"]
+        got = HttpGetStep()._call(ctx, {"url": url, "auth_secret": p.get("auth_secret"), "auth_as": p.get("auth_as"), "timeout_s": p.get("timeout_s")})
         value = got["json"].get(c["field"]) if isinstance(got["json"], dict) else None
         if isinstance(value, (dict, list)):
             value = json.dumps(value)
         ctx.note("asked the other system whether it happened", field=c["field"], value=value)
-        if value in c.get("wait", []):
-            raise TransientError(f"the other system is still working on it ({c['field']} is {value})", answered=True)
         return got, value
 
     def reconcile(self, ctx, idem_key, effect):

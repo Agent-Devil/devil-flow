@@ -394,3 +394,20 @@ def test_a_later_picture_that_is_refused_is_named(meta):
     meta.answers = ["ok", (400, 100)]
     *_, ask = question(meta, "Post this?", picture=[PICTURE, "https://cdn.example.com/q.jpg"])
     assert ask["interactive"]["body"]["text"].endswith("(and 1 more)\nPicture: https://cdn.example.com/q.jpg")
+
+
+def test_a_later_try_goes_on_where_the_last_one_stopped(meta):
+    from devil_flow.channels import SendError
+    more = [PICTURE, "https://cdn.example.com/q.jpg", "https://cdn.example.com/r.jpg"]
+    meta.answers = ["ok", (400, 100), (503, 2)]
+    with pytest.raises(SendError):
+        question(meta, "Post these?", picture=more)
+    meta.answers = ["ok", (503, 2)]
+    with pytest.raises(SendError):
+        question(meta, "Post these?", picture=more)
+    question(meta, "Post these?", picture=more)
+    assert [m["image"]["link"][-5:] if m["type"] == "image" else "ask" for m in meta.got] == ["p.jpg", "q.jpg", "r.jpg", "r.jpg", "ask", "ask"]
+    assert meta.got[-1]["interactive"]["body"]["text"].endswith("Picture: https://cdn.example.com/q.jpg")  # the refused one is still named
+    meta.got.clear()
+    question(meta, "Post these?", picture=more)  # a reminder shows them again
+    assert len(meta.got) == 4

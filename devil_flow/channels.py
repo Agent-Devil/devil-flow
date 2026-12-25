@@ -48,6 +48,8 @@ def digits(phone: str) -> str:
     return re.sub(r"\D", "", phone or "")
 
 
+_GONE_OUT: dict[tuple, list[bool]] = {}  # question -> what went out before it, when the rest failed: not again at the next try
+
 QUESTION, VALUE, TEXT = 1024, 1000, 4096  # the most letters WhatsApp takes: above buttons, as a value in a template (with room for its own words), in a text
 CUT = " ... (cut off here, open the app to read all of it)"
 
@@ -113,28 +115,40 @@ class WhatsAppCloud:
     def send(self, to: str, body: dict, ref: str | None = None) -> dict:
         """`ref` is our own name for this try. Meta repeats it in its reports about the message."""
         if body.get("kind") == "approval_request" and "approve" in body and not self.approval_template:
-            body = self._shown_first(to, body)
+            key = (digits(to), body["approval_id"], body.get("text"))
+            while len(_GONE_OUT) > 1000:
+                _GONE_OUT.pop(next(iter(_GONE_OUT)), None)
+            answer = self._post(self.build(to, self._shown_first(to, body, _GONE_OUT.setdefault(key, []))), ref)
+            _GONE_OUT.pop(key, None)
+            return answer
         return self._post(self.build(to, body), ref)
 
-    def _shown_first(self, to: str, body: dict) -> dict:
+    def _shown_first(self, to: str, body: dict, before: list[bool]) -> dict:
         """What the question is about goes out before it, when there is no room for it above the buttons. The link stands in
-        the question too: WhatsApp can take a picture and only report later that it could not fetch it."""
+        the question too: WhatsApp can take a picture and only report later that it could not fetch it. `before` is noted
+        as they go out: a try after a failure goes on from there. It is only this process's memory; after a restart they go again."""
         text, shown = body.get("text") or "", _pictures(body)
         link = f"\n\nPicture: {shown[0]}" + (f" (and {len(shown) - 1} more)" if shown[1:] else "") if shown else ""
-        for picture in shown:
-            try:
-                self._post({"messaging_product": "whatsapp", "to": digits(to), "type": "image", "image": {"link": picture}})
-            except SendError as e:
-                if e.why != "lasting":
-                    raise
-                if picture != shown[0]:
-                    link += f"\nPicture: {picture}"  # WhatsApp doesn't take it: the question must still arrive
+        for n, picture in enumerate(shown):
+            if n == len(before):
+                try:
+                    self._post({"messaging_product": "whatsapp", "to": digits(to), "type": "image", "image": {"link": picture}})
+                    before.append(True)
+                except SendError as e:
+                    if e.why != "lasting":
+                        raise
+                    before.append(False)
+            if n and not before[n]:
+                link += f"\nPicture: {picture}"  # WhatsApp doesn't take it: the question must still arrive
         if len(text + link) > QUESTION:
             short = shortened(text, 300, " ... (all of it is in the message before this one)")
             fits = len(short + link) <= QUESTION
             whole = text if fits else text + link
-            for at in range(0, len(whole), TEXT):
+            for n, at in enumerate(range(0, len(whole), TEXT), len(shown)):
+                if n < len(before):
+                    continue
                 self._post({"messaging_product": "whatsapp", "to": digits(to), "type": "text", "text": {"body": whole[at:at + TEXT]}})
+                before.append(True)
             text, link = short, link if fits else ""
         return {**body, "text": text + link}
 

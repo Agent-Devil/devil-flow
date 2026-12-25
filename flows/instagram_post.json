@@ -41,7 +41,7 @@
       "params": {
         "text": "=coalesce(fix.caption, trigger.caption)",
         "picture": "=coalesce(fix.image_url, trigger.image_url)",
-        "pictures": "=coalesce(fix.image_urls, if(fix.image_url, null, trigger.image_urls))",
+        "pictures": "=coalesce(if(fix.image_urls, fix.image_urls, null), if(fix.image_url, null, trigger.image_urls))",
         "video": "=coalesce(fix.video_url, if(coalesce(fix.image_url, fix.image_urls), null, trigger.video_url))",
         "rules": {
           "most_letters": 2200,
@@ -153,7 +153,8 @@
         },
         "safe_to_resend": true,
         "check_done": {
-          "url": "{{ config.instagram.api_base }}/{{ parts.last.id }}?fields=status_code,status",
+          "url": "{{ config.instagram.api_base }}/{item}?fields=status_code,status",
+          "each": "=pluck(parts.answers, 'id')",
           "first": true,
           "field": "status_code",
           "done": ["PUBLISHED"],

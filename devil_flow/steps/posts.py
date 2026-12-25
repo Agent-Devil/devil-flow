@@ -95,7 +95,7 @@ def length(raw: bytes) -> tuple[float | None, int | None]:
 def _whole(headers) -> int | None:
     """The size of a file of which we loaded a part."""
     said = (headers.get("Content-Range") or "").rpartition("/")[2] or headers.get("Content-Length") or ""
-    return int(said) if said.isdecimal() else None
+    return int(said) if said.isdecimal() and len(said) < 16 else None
 
 
 class PostCheckStep(StepType):

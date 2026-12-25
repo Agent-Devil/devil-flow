@@ -291,6 +291,61 @@ def test_several_pictures_go_out_as_one_post(engine, clock, world, pictures):  #
     assert len(world.world.ig_containers) == 4 and r.engine.case(cid)["status"] == "completed"
 
 
+@pytest.mark.parametrize("late", [0, 1, 2])
+def test_it_waits_for_every_picture_not_only_the_last(engine, clock, world, pictures, late):  # noqa: F811
+    r = Runner(engine, clock, world)
+    pictures.reply = (200, {}, jpeg(1080, 1350))
+    world.world.ig_new = "IN_PROGRESS"
+    cid = r.start("instagram_post", {**post(), "image_url": None, "image_urls": LINKS})
+    r.decide(cid)
+    made = list(world.world.ig_containers.values())
+    assert len(made) == 3
+    world.world.ig_new = "FINISHED"
+    for n, c in enumerate(made):
+        c["status"] = "IN_PROGRESS" if n == late else "FINISHED"
+    clock.advance(130)
+    r.run()
+    assert r.live() == [] and engine.case(cid)["status"] == "running"
+    made[late]["status"] = "FINISHED"
+    for _ in range(4):
+        clock.advance(130)
+        r.run()
+    assert r.live()[0]["children"] == LINKS and engine.case(cid)["status"] == "completed"
+
+
+def test_one_picture_that_failed_is_said_at_once(engine, clock, world, pictures):  # noqa: F811
+    r = Runner(engine, clock, world)
+    pictures.reply = (200, {}, jpeg(1080, 1350))
+    world.world.ig_new = "IN_PROGRESS"
+    cid = r.start("instagram_post", {**post(), "image_url": None, "image_urls": LINKS})
+    r.decide(cid)
+    list(world.world.ig_containers.values())[0]["status"] = "ERROR"  # the others are still being prepared
+    clock.advance(130)
+    r.run()
+    assert r.steps(cid)["album"] in ("needs_human", "failed") and r.live() == []
+    assert "could not use one of the pictures" in last_error(engine, cid)["error"]
+
+
+def test_an_empty_list_in_a_correction_keeps_the_pictures(engine, clock, world, pictures):  # noqa: F811
+    r = Runner(engine, clock, world)
+    pictures.reply = (200, {}, jpeg(1080, 1350))
+    cid = r.start("instagram_post", {**post(), "caption": "x" * 2300, "image_url": None, "image_urls": LINKS})
+    engine.complete_human(cid, "fix", {"caption": "Short", "image_urls": []}, "content")
+    r.run()
+    assert engine.approvals(cid)[0]["request"]["picture"] == LINKS
+
+
+def test_each_and_item_go_together(engine):
+    for c in ({"each": ["a"], "url": "https://x.example/a"}, {"url": "https://x.example/{item}"}):
+        with pytest.raises(Exception, match="go together"):
+            engine.publish({"flow": "f", "steps": {"s": {"type": "http.post", "params": {"url": "https://x.example", "check_done": {"field": "s", "done": ["y"], **c}}}}})
+
+
+def test_a_size_with_thousands_of_digits():
+    from devil_flow.steps.posts import _whole
+    assert _whole({"Content-Range": "bytes 0-1/" + "9" * 5000}) is None and _whole({"Content-Length": "123"}) == 123
+
+
 def test_each_needs_a_write_that_may_be_sent_again(engine, sites):  # noqa: F811
     with pytest.raises(Exception, match="each needs safe_to_resend"):
         run(engine, "http.post", {"url": sites[0].url, "each": [1], "json": {"x": "{item}"}})
