@@ -1049,7 +1049,7 @@ class Engine:
                        facts: dict, maker: str | None = None, not_by: list[str] | None = None, escalate_to: list[dict] | None = None,
                        channel: str = "console", round_: int = 1, own_limits: dict | None = None,
                        agreed: list[str] | None = None, prefix: str = "", seats: list[str] | None = None,
-                       line: str | None = None, failed: list[str] | None = None, lock: bool = False, picture: str | None = None) -> None:
+                       line: str | None = None, failed: list[str] | None = None, lock: bool = False, picture: str | list | None = None) -> None:
         """Ask people for a yes. `quorum` is how many of them are still needed, `agreed` who said yes before, and
         `seats` for whom they said it: a stand-in's yes and that of the person they stood in for are one."""
         from .away import Away

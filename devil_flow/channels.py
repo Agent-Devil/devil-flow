@@ -48,6 +48,8 @@ def digits(phone: str) -> str:
     return re.sub(r"\D", "", phone or "")
 
 
+_GONE_OUT: dict[tuple, list[bool]] = {}  # question -> what went out before it, when the rest failed: not again at the next try
+
 QUESTION, VALUE, TEXT = 1024, 1000, 4096  # the most letters WhatsApp takes: above buttons, as a value in a template (with room for its own words), in a text
 CUT = " ... (cut off here, open the app to read all of it)"
 
@@ -55,6 +57,11 @@ CUT = " ... (cut off here, open the app to read all of it)"
 def shortened(text: str, most: int, note: str = CUT) -> str:
     """Never cut without a word: the reader would take a part for the whole."""
     return text if len(text) <= most else text[:most - len(note)].rstrip() + note
+
+
+def _pictures(body: dict) -> list[str]:
+    p = body.get("picture") or []
+    return [p] if isinstance(p, str) else [str(x) for x in p]
 
 
 def one_line(text: str) -> str:
@@ -80,9 +87,10 @@ class WhatsAppCloud:
             yes = approval_payload(body["approval_id"], "approve", body["approve"]["sig"])
             no = approval_payload(body["approval_id"], "reject", body["reject"]["sig"])
             if self.approval_template:  # one message is all we have, so the picture goes in as a link
-                picture = f" Picture: {body['picture']}" if body.get("picture") else ""
+                shown = _pictures(body)
+                picture = f" Picture: {shown[0]}" + (f" (and {len(shown) - 1} more, see the app)" if shown[1:] else "") if shown else ""
                 if len(picture) > VALUE // 2:  # a link can't be cut, and the words matter more
-                    picture = " The picture is in the app."
+                    picture = " The pictures are in the app." if shown[1:] else " The picture is in the app."
                 text = shortened(one_line(text), VALUE - len(picture), CUT.replace("read all of it", "read all of it before you answer")) + picture
                 msg.update({"type": "template", "template": {
                     "name": self.approval_template, "language": {"code": self.language},
@@ -98,8 +106,8 @@ class WhatsAppCloud:
                                            {"type": "reply", "reply": {"id": no, "title": "Reject"}}]}}})
         elif body.get("template"):
             msg.update({"type": "template", "template": {"name": body["template"], "language": {"code": self.language},
-                        "components": [{"type": "body", "parameters": [{"type": "text", "text": t} for t in
-                                                                       map(str, body.get("numbers") or [shortened(one_line(text), VALUE)])]}]}})
+                        "components": [{"type": "body", "parameters": [{"type": "text", "text": shortened(one_line(t), VALUE)}
+                                                                       for t in map(str, body.get("numbers") or [text])]}]}})
         else:
             msg.update({"type": "text", "text": {"body": shortened(text, TEXT)}})
         return msg
@@ -107,24 +115,42 @@ class WhatsAppCloud:
     def send(self, to: str, body: dict, ref: str | None = None) -> dict:
         """`ref` is our own name for this try. Meta repeats it in its reports about the message."""
         if body.get("kind") == "approval_request" and "approve" in body and not self.approval_template:
-            body = self._shown_first(to, body)
+            key = (digits(to), body["approval_id"], body.get("text"))
+            while len(_GONE_OUT) > 1000:
+                _GONE_OUT.pop(next(iter(_GONE_OUT)), None)
+            answer = self._post(self.build(to, self._shown_first(to, body, _GONE_OUT.setdefault(key, []))), ref)
+            _GONE_OUT.pop(key, None)
+            return answer
         return self._post(self.build(to, body), ref)
 
-    def _shown_first(self, to: str, body: dict) -> dict:
-        """What the question is about goes out before it, when there is no room for it above the buttons."""
-        text = body.get("text") or ""
-        if body.get("picture"):
-            try:
-                self._post({"messaging_product": "whatsapp", "to": digits(to), "type": "image", "image": {"link": body["picture"]}})
-            except SendError as e:
-                if e.why != "lasting":
-                    raise
-                text += f"\n\nPicture: {body['picture']}"  # WhatsApp doesn't take it: the question must still arrive
-        if len(text) > QUESTION:
-            for at in range(0, len(text), TEXT):
-                self._post({"messaging_product": "whatsapp", "to": digits(to), "type": "text", "text": {"body": text[at:at + TEXT]}})
-            text = shortened(text, 300, " ... (all of it is in the message before this one)")
-        return {**body, "text": text}
+    def _shown_first(self, to: str, body: dict, before: list[bool]) -> dict:
+        """What the question is about goes out before it, when there is no room for it above the buttons. The link stands in
+        the question too: WhatsApp can take a picture and only report later that it could not fetch it. `before` is noted
+        as they go out: a try after a failure goes on from there. It is only this process's memory; after a restart they go again."""
+        text, shown = body.get("text") or "", _pictures(body)
+        link = f"\n\nPicture: {shown[0]}" + (f" (and {len(shown) - 1} more)" if shown[1:] else "") if shown else ""
+        for n, picture in enumerate(shown):
+            if n == len(before):
+                try:
+                    self._post({"messaging_product": "whatsapp", "to": digits(to), "type": "image", "image": {"link": picture}})
+                    before.append(True)
+                except SendError as e:
+                    if e.why != "lasting":
+                        raise
+                    before.append(False)
+            if n and not before[n]:
+                link += f"\nPicture: {picture}"  # WhatsApp doesn't take it: the question must still arrive
+        if len(text + link) > QUESTION:
+            short = shortened(text, 300, " ... (all of it is in the message before this one)")
+            fits = len(short + link) <= QUESTION
+            whole = text if fits else text + link
+            for n, at in enumerate(range(0, len(whole), TEXT), len(shown)):
+                if n < len(before):
+                    continue
+                self._post({"messaging_product": "whatsapp", "to": digits(to), "type": "text", "text": {"body": whole[at:at + TEXT]}})
+                before.append(True)
+            text, link = short, link if fits else ""
+        return {**body, "text": text + link}
 
     def _post(self, msg: dict, ref: str | None = None) -> dict:
         if ref:
@@ -266,8 +292,7 @@ class Dispatcher:
         if b.get("kind") == "approval_request":
             for k, v in (b.get("facts") or {}).items():
                 lines.append(f"    {k}: {v}")
-            if b.get("picture"):
-                lines.append(f"    picture: {b['picture']}")
+            lines += [f"    picture: {x}" for x in _pictures(b)]
         if b.get("kind") == "approval_request" and "approve" in b:
             aid = b["approval_id"]
             lines.append(f"    approve: python -m devil_flow decide {aid} approve {b['approve']['sig']}")

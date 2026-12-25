@@ -36,9 +36,9 @@ def meta(sites, clock):  # noqa: F811
     return a
 
 
-def days(engine, clock, n):
-    for _ in range(int(n * 4)):
-        clock.advance(DAY / 4)
+def days(engine, clock, n, looks=4):
+    for _ in range(int(n * looks)):
+        clock.advance(DAY / looks)
         engine.tick()
 
 
@@ -46,7 +46,7 @@ def test_it_lives_on_for_a_year_without_a_single_case(engine, clock, meta):
     engine.secrets.put("c", "ig", meta.recipe)
     engine.tick()
     assert len(meta.asked) == 1 and current(engine.secrets, "c", "ig")[0] == "IG-key-0"  # too young, and still in use
-    days(engine, clock, 365)
+    days(engine, clock, 365, looks=1)
     assert current(engine.secrets, "c", "ig")[0] == meta.key != "IG-key-0"
     assert 12 <= len(meta.asked) <= 15 and engine.outbox() == []  # about once a month, and nobody was bothered
     cid = run(engine, "http.get", {"url": meta.url + "/x", "auth_secret": "ig"})

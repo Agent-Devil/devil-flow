@@ -52,7 +52,7 @@ def test_nothing_is_missing(acme):
 
 
 @pytest.mark.parametrize("path,says", [
-    (("instagram", "account_id"), "config.instagram.account_id is not filled in (step container: url, step publish: url)"),
+    (("instagram", "account_id"), "config.instagram.account_id is not filled in (step album: url, step container: url, step parts: url, step publish: url)"),
     (("people", "marketing_head"), "marketing_head is not in config.people"),  # only named inside an if()
     (("people", "brand_manager", "channel"), "nothing reaches brand_manager"),
     (("contacts",), "nobody hears when a case stops"),
@@ -114,7 +114,7 @@ def test_keys_that_are_not_there_or_not_real(acme):
     acme.secrets.put("acme", "whatsapp_token", "practice-whatsapp_token")
     acme.secrets.delete("acme", "instagram_token")
     found = " ".join(missing(acme, FULL))
-    assert "'instagram_token' is not stored: python -m devil_flow secret acme instagram_token (step container, step publish)" in found
+    assert "'instagram_token' is not stored: python -m devil_flow secret acme instagram_token (step album, step container, step parts, step publish)" in found
     assert "'whatsapp_token' is the one from the practice world" in found
 
 
