@@ -67,6 +67,7 @@
       "params": {
         "amount": 0,
         "message": "Publish this post to Instagram? {{ post.caption }}",
+        "picture": "=post.image_url",
         "facts": {
           "post": "=trigger.post_id",
           "image": "=post.image_url",

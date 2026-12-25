@@ -149,6 +149,7 @@ class ApprovalGateStep(StepType):
       amount        number the policy bands are chosen by (e.g. the bill total)
       message       what the approver reads
       facts         the evidence shown with the request (vendor, bill no., amount)
+      picture       link to the picture the question is about, sent along with it
       line          the one thing to know before answering ("Third ladder this month"), shown largest
       checks        [{"name": "The payee is on our list", "ok": "=trigger.payee in config.payees"}]. Whatever is not
                     exactly true has failed. Then the message has no button for a yes, and a yes needs a reason
@@ -176,6 +177,7 @@ class ApprovalGateStep(StepType):
         "amount": {"type": "number"},
         "message": {"type": "string", "required": True},
         "facts": {"type": "object"},
+        "picture": {"type": "string"},
         "line": {"type": "string"},
         "checks": {"type": "list"},
         "lock": {"type": "boolean"},
@@ -262,7 +264,7 @@ class ApprovalGateStep(StepType):
         not_by = [who for who in (p["maker"], ctx.env["case"]["started_by"]) if who] if "maker" in p else []
         ctx.open_approval(approvers=approvers, quorum=int(band.get("quorum", 1)),
                           timeout_s=float(p.get("timeout_hours") or 24) * 3600, message=p["message"],
-                          facts={**(p.get("facts") or {}), "amount": amount}, line=p.get("line"),
+                          facts={**(p.get("facts") or {}), "amount": amount}, line=p.get("line"), picture=p.get("picture") or None,
                           failed=[str(c["name"] or "a check without a name") for c in p.get("checks") or [] if c["ok"] is not True], lock=p.get("lock") is True, maker=p.get("maker"), not_by=not_by,
                           escalate_to=escalate, channel=p.get("channel") or "console", own_limits=own_limits(p["policy"]["bands"]))
         raise Suspend("waiting for approval", band=band)

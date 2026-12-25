@@ -315,3 +315,59 @@ def test_a_long_chat_with_a_dead_number_holds_up_nobody(engine, clock, meta):
     send(engine)
     send(engine)
     assert [m for m in engine.outbox() if m["tenant"] == "other"] == [] and len(meta.got) == 1
+
+
+# ------------------------------------------------------------------ the whole of what somebody says yes to
+
+CAPTION = "First line of the caption\n\nSecond line\twith a gap    here. " + "word " * 300 + "#LAST"
+PICTURE = "https://cdn.example.com/p.jpg"
+
+
+def question(meta, text=CAPTION, template=None, picture=PICTURE):
+    from devil_flow.channels import WhatsAppCloud
+    WhatsAppCloud("tok", "1", template, base_url=meta.url).send("+919800000012", {
+        "kind": "approval_request", "approval_id": "apr_1", "text": text, "approve": {"sig": "a"}, "reject": {"sig": "b"},
+        **({"picture": picture} if picture else {})}, "ref-1")
+    return meta.got
+
+
+def test_the_approver_gets_the_picture_and_all_of_the_text(meta):
+    shown, words, ask = question(meta)
+    assert shown["type"] == "image" and shown["image"] == {"link": PICTURE}
+    assert words["text"]["body"] == CAPTION  # all of it
+    body = ask["interactive"]["body"]["text"]
+    assert len(body) <= 1024 and body.startswith("First line") and "message before this one" in body
+    assert ask["biz_opaque_callback_data"] == "ref-1" and "biz_opaque_callback_data" not in shown  # reports are about the question
+
+
+def test_a_short_question_stays_one_message(meta):
+    (ask,) = question(meta, "Post this?", picture=None)
+    assert ask["interactive"]["body"]["text"] == "Post this?"
+
+
+def test_a_picture_whatsapp_does_not_take_is_named_instead(meta):
+    meta.answers = [(400, 100)]
+    _, ask = question(meta, "Post this?")
+    assert PICTURE in ask["interactive"]["body"]["text"]
+
+
+def test_in_a_template_it_is_one_line_and_a_cut_is_said(meta):
+    (ask,) = question(meta, template="ask")
+    value = ask["template"]["components"][0]["parameters"][0]["text"]
+    assert len(value) <= 1000 and "\n" not in value and "\t" not in value and "  " not in value
+    assert value.startswith("First line of the caption / Second line with a gap here.")
+    assert "open the app to read all of it before you answer" in value and value.endswith(PICTURE)
+
+
+def test_a_private_question_shows_no_picture(engine):
+    from devil_flow.answers import quiet
+    assert "picture" not in quiet({"kind": "approval_request", "text": "x", "approval_id": "apr_1", "picture": PICTURE})
+
+
+def test_a_link_too_long_for_a_template_is_not_cut():
+    from devil_flow.channels import VALUE, WhatsAppCloud
+    wa = WhatsAppCloud("t", "1", approval_template="ask")
+    body = {"kind": "approval_request", "approval_id": "a", "text": "Diwali post. " * 200, "picture": "https://example.com/" + "x" * 990,
+            "approve": {"sig": "y"}, "reject": {"sig": "n"}}
+    text = wa.build("+919800000001", body)["template"]["components"][0]["parameters"][0]["text"]
+    assert len(text) <= VALUE and "xxx" not in text and "read all of it before you answer" in text and text.endswith("The picture is in the app.")

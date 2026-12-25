@@ -506,6 +506,8 @@ def make_handler(world: World):
 def _wa_text(b: dict) -> str:
     if b.get("type") == "text":
         return b["text"]["body"]
+    if b.get("type") == "image":
+        return b["image"]["link"]
     if b.get("type") == "interactive":
         return b["interactive"]["body"]["text"]
     if b.get("type") == "template":

@@ -212,6 +212,14 @@ python -m devil_flow secret kaveri crm_token < zoho.json
 {"renew_at": "https://accounts.zoho.in/oauth/v2/token", "send": {"grant_type": "refresh_token", "client_id": "...", "client_secret": "...", "refresh_token": "..."}}
 ```
 
+An Instagram login lasts 60 days and can only be renewed while it is still good. With `key_in` the clock renews it halfway,
+also when nothing is posted, and ops hears it weeks ahead when that fails. A key made in the last 24 hours is too young for
+Meta; the clock tries again the next day.
+
+```
+{"renew_at": "https://graph.instagram.com/refresh_access_token", "key_in": "access_token", "send": {"grant_type": "ig_refresh_token", "access_token": "..."}}
+```
+
 **A real shop.** Every shop has its own names for the same things. They go into the client's settings (`config.shop`), so the
 flow stays one flow. `query_names` gives a value the name this shop has for it, `query_always` is sent with every question,
 `list` says where the orders are in the answer (`"."` when the answer itself is the list) and `total` which field is the amount:
@@ -294,6 +302,10 @@ and pauses. A decision is accepted only if its signature matches, it comes from 
 (for WhatsApp, the same phone number), and it is before the deadline. One rejection rejects. If nobody
 answers, the next person is asked once, within their own limit, and as many people as before must agree. Then it hands
 the case to a person.
+
+On WhatsApp the approver gets everything they decide on. The picture (setting `picture`) and a text longer than 1,024
+letters come first, as messages of their own. A message template has room for one line only, so there the picture is
+a link, and a text that had to be cut says so and asks to open the app before answering.
 
 The validator refuses to publish a flow where any path reaches a money step without passing an approval
 gate, and the engine checks again just before paying.

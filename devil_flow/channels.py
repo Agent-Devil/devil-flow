@@ -48,6 +48,20 @@ def digits(phone: str) -> str:
     return re.sub(r"\D", "", phone or "")
 
 
+QUESTION, VALUE, TEXT = 1024, 1000, 4096  # the most letters WhatsApp takes: above buttons, as a value in a template (with room for its own words), in a text
+CUT = " ... (cut off here, open the app to read all of it)"
+
+
+def shortened(text: str, most: int, note: str = CUT) -> str:
+    """Never cut without a word: the reader would take a part for the whole."""
+    return text if len(text) <= most else text[:most - len(note)].rstrip() + note
+
+
+def one_line(text: str) -> str:
+    """A value in a template may have no line breaks, tabs or wide gaps."""
+    return re.sub(r"\s{2,}", " ", re.sub(r"\s*[\r\n\u2028\u2029]+\s*", " / ", text.strip()).replace("\t", " "))
+
+
 class WhatsAppCloud:
     def __init__(self, token: str, phone_number_id: str, approval_template: str | None = None, language: str = "en",
                  base_url: str | None = None):
@@ -65,29 +79,54 @@ class WhatsAppCloud:
         elif body.get("kind") == "approval_request" and "approve" in body:  # without buttons it is a text: open the app
             yes = approval_payload(body["approval_id"], "approve", body["approve"]["sig"])
             no = approval_payload(body["approval_id"], "reject", body["reject"]["sig"])
-            if self.approval_template:
+            if self.approval_template:  # one message is all we have, so the picture goes in as a link
+                picture = f" Picture: {body['picture']}" if body.get("picture") else ""
+                if len(picture) > VALUE // 2:  # a link can't be cut, and the words matter more
+                    picture = " The picture is in the app."
+                text = shortened(one_line(text), VALUE - len(picture), CUT.replace("read all of it", "read all of it before you answer")) + picture
                 msg.update({"type": "template", "template": {
                     "name": self.approval_template, "language": {"code": self.language},
                     "components": [
-                        {"type": "body", "parameters": [{"type": "text", "text": text[:1000]}]},
+                        {"type": "body", "parameters": [{"type": "text", "text": text}]},
                         {"type": "button", "sub_type": "quick_reply", "index": "0", "parameters": [{"type": "payload", "payload": yes}]},
                         {"type": "button", "sub_type": "quick_reply", "index": "1", "parameters": [{"type": "payload", "payload": no}]},
                     ]}})
             else:
                 msg.update({"type": "interactive", "interactive": {
-                    "type": "button", "body": {"text": text[:1024]},
+                    "type": "button", "body": {"text": shortened(text, QUESTION)},
                     "action": {"buttons": [{"type": "reply", "reply": {"id": yes, "title": "Approve"}},
                                            {"type": "reply", "reply": {"id": no, "title": "Reject"}}]}}})
         elif body.get("template"):
             msg.update({"type": "template", "template": {"name": body["template"], "language": {"code": self.language},
-                        "components": [{"type": "body", "parameters": [{"type": "text", "text": t} for t in map(str, body.get("numbers") or [text[:1000]])]}]}})
+                        "components": [{"type": "body", "parameters": [{"type": "text", "text": t} for t in
+                                                                       map(str, body.get("numbers") or [shortened(one_line(text), VALUE)])]}]}})
         else:
-            msg.update({"type": "text", "text": {"body": text[:4096]}})
+            msg.update({"type": "text", "text": {"body": shortened(text, TEXT)}})
         return msg
 
     def send(self, to: str, body: dict, ref: str | None = None) -> dict:
         """`ref` is our own name for this try. Meta repeats it in its reports about the message."""
-        msg = self.build(to, body)
+        if body.get("kind") == "approval_request" and "approve" in body and not self.approval_template:
+            body = self._shown_first(to, body)
+        return self._post(self.build(to, body), ref)
+
+    def _shown_first(self, to: str, body: dict) -> dict:
+        """What the question is about goes out before it, when there is no room for it above the buttons."""
+        text = body.get("text") or ""
+        if body.get("picture"):
+            try:
+                self._post({"messaging_product": "whatsapp", "to": digits(to), "type": "image", "image": {"link": body["picture"]}})
+            except SendError as e:
+                if e.why != "lasting":
+                    raise
+                text += f"\n\nPicture: {body['picture']}"  # WhatsApp doesn't take it: the question must still arrive
+        if len(text) > QUESTION:
+            for at in range(0, len(text), TEXT):
+                self._post({"messaging_product": "whatsapp", "to": digits(to), "type": "text", "text": {"body": text[at:at + TEXT]}})
+            text = shortened(text, 300, " ... (all of it is in the message before this one)")
+        return {**body, "text": text}
+
+    def _post(self, msg: dict, ref: str | None = None) -> dict:
         if ref:
             msg["biz_opaque_callback_data"] = ref
         req = urllib.request.Request(f"{self.base_url}/{self.phone_number_id}/messages", data=json.dumps(msg).encode(), method="POST",
@@ -227,6 +266,8 @@ class Dispatcher:
         if b.get("kind") == "approval_request":
             for k, v in (b.get("facts") or {}).items():
                 lines.append(f"    {k}: {v}")
+            if b.get("picture"):
+                lines.append(f"    picture: {b['picture']}")
         if b.get("kind") == "approval_request" and "approve" in b:
             aid = b["approval_id"]
             lines.append(f"    approve: python -m devil_flow decide {aid} approve {b['approve']['sig']}")
