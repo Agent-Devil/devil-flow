@@ -1,0 +1,476 @@
+{
+  "flow": "marketing_post",
+  "name": "Marketing post: ask, agree the facts, draft, check, approve",
+  "description": "One case per post somebody wants. The Marketer asks the account's owner at most six questions, writes a sheet of facts and drafts only from the facts the owner agreed to. Code looks for claims that are not allowed, repeats of older posts, and facts and wording against the saved sources. The Marketer gets one try to correct the draft, then the owner does, who may also add a fact that no source has; the approval names it. A text in an Indian script is first read by somebody who reads it. The owner approves the exact words. It posts nothing: the approved text goes to whoever asked for it.",
+  "case_key": "=trigger.post_id",
+  "steps": {
+    "ask": {
+      "type": "marketer.post",
+      "params": {
+        "job": "=trigger.job",
+        "company": "=config.marketing.company",
+        "at_once": 4
+      }
+    },
+    "interview": {
+      "type": "human.task",
+      "params": {
+        "assignee": "=config.marketing.account_owner",
+        "title": "A few questions for post {{ trigger.post_id }}",
+        "instructions": "Answer in your own words, as if you told a friend. Skip what you don't know. {{ join(ask.questions, ' ') }}"
+      }
+    },
+    "ask_more": {
+      "type": "marketer.post",
+      "params": {
+        "job": "=trigger.job",
+        "company": "=config.marketing.company",
+        "answers": [
+          {
+            "questions": "=ask.questions",
+            "answer": "=interview.answer"
+          }
+        ],
+        "at_once": 2
+      }
+    },
+    "interview_more": {
+      "type": "human.task",
+      "params": {
+        "assignee": "=config.marketing.account_owner",
+        "title": "Last questions for post {{ trigger.post_id }}",
+        "instructions": "{{ join(ask_more.questions, ' ') }}"
+      }
+    },
+    "gather": {
+      "type": "marketer.post",
+      "params": {
+        "job": "=trigger.job",
+        "company": "=config.marketing.company",
+        "answers": [
+          {
+            "questions": "=ask.questions",
+            "answer": "=interview.answer"
+          },
+          {
+            "questions": "=ask_more.questions",
+            "answer": "=interview_more.answer"
+          }
+        ],
+        "at_once": 0
+      }
+    },
+    "sheet": {
+      "type": "core.set",
+      "join": "any",
+      "params": {
+        "facts": "=join(pluck(if(gather.facts, gather.facts, if(ask_more.facts, ask_more.facts, ask.facts)), 'fact'), '\n')"
+      }
+    },
+    "agree": {
+      "type": "human.task",
+      "params": {
+        "assignee": "=config.marketing.account_owner",
+        "title": "Are these facts right? Post {{ trigger.post_id }}",
+        "instructions": "The post will say only what stands here. Correct or delete what is wrong, one fact on each line.\n{{ sheet.facts }}",
+        "data": {
+          "facts": "=sheet.facts"
+        }
+      }
+    },
+    "draft": {
+      "type": "marketer.post",
+      "params": {
+        "job": "=trigger.job",
+        "company": "=config.marketing.company",
+        "facts": "=agree.facts",
+        "at_once": 0
+      }
+    },
+    "words": {
+      "type": "text.check",
+      "params": {
+        "text": "=draft.text",
+        "banned": "=config.marketing.never_say",
+        "allowed": "=config.marketing.may_say",
+        "older": "=trigger.older"
+      }
+    },
+    "sources": {
+      "type": "source.check",
+      "params": {
+        "text": "=draft.text",
+        "sources": "=coalesce(trigger.sources, [])",
+        "facts": [
+          "=agree.facts",
+          "=join(config.marketing.company.facts, '. ')"
+        ]
+      }
+    },
+    "look": {
+      "type": "core.set",
+      "params": {
+        "ok": "=words.ok and sources.ok",
+        "problems": "=join(words.problems, '\n') + '\n' + join(sources.problems, '\n')"
+      }
+    },
+    "redraft": {
+      "type": "marketer.post",
+      "params": {
+        "job": "=trigger.job",
+        "company": "=config.marketing.company",
+        "facts": "=agree.facts",
+        "draft": "=draft.text",
+        "problems": "=look.problems",
+        "at_once": 0
+      }
+    },
+    "words_2": {
+      "type": "text.check",
+      "params": {
+        "text": "=redraft.text",
+        "banned": "=config.marketing.never_say",
+        "allowed": "=config.marketing.may_say",
+        "older": "=trigger.older"
+      }
+    },
+    "sources_2": {
+      "type": "source.check",
+      "params": {
+        "text": "=redraft.text",
+        "sources": "=coalesce(trigger.sources, [])",
+        "facts": [
+          "=agree.facts",
+          "=join(config.marketing.company.facts, '. ')"
+        ]
+      }
+    },
+    "look_2": {
+      "type": "core.set",
+      "params": {
+        "ok": "=words_2.ok and sources_2.ok",
+        "problems": "=join(words_2.problems, '\n') + '\n' + join(sources_2.problems, '\n')"
+      }
+    },
+    "edit": {
+      "type": "human.task",
+      "params": {
+        "assignee": "=config.marketing.account_owner",
+        "title": "Please correct post {{ trigger.post_id }}",
+        "instructions": "The draft still has something wrong.\n{{ look_2.problems }}",
+        "data": {
+          "text": "=redraft.text"
+        }
+      }
+    },
+    "words_3": {
+      "type": "text.check",
+      "params": {
+        "text": "=edit.text",
+        "banned": "=config.marketing.never_say",
+        "allowed": "=config.marketing.may_say",
+        "older": "=trigger.older"
+      }
+    },
+    "sources_3": {
+      "type": "source.check",
+      "params": {
+        "text": "=edit.text",
+        "sources": "=coalesce(trigger.sources, [])",
+        "facts": [
+          "=agree.facts",
+          "=join(config.marketing.company.facts, '. ')"
+        ]
+      }
+    },
+    "look_3": {
+      "type": "core.set",
+      "params": {
+        "ok": "=words_3.ok",
+        "problems": "=join(words_3.problems, '\n')"
+      }
+    },
+    "final": {
+      "type": "core.set",
+      "join": "any",
+      "params": {
+        "text": "=if(look_3.ok, edit.text, if(look_2.ok, redraft.text, draft.text))",
+        "warnings": "=if(look_3.ok, words_3.warnings, if(look_2.ok, words_2.warnings, words.warnings))",
+        "scripts": "=if(look_3.ok, words_3.scripts, if(look_2.ok, words_2.scripts, words.scripts))",
+        "not_checked": "=if(look_3.ok, sources_3.not_checked, if(look_2.ok, sources_2.not_checked, sources.not_checked))",
+        "found": "=if(look_3.ok, sources_3.found, if(look_2.ok, sources_2.found, sources.found))",
+        "unproved": "=if(look_3.ok, [], if(look_2.ok, redraft.unproved, draft.unproved))",
+        "no_source": "=if(look_3.ok, join(pluck(sources_3.missing, 'what'), ', '), '')",
+        "copied": "=if(look_3.ok, join(pluck(sources_3.copied, 'source'), ', '), '')"
+      }
+    },
+    "read": {
+      "type": "human.task",
+      "params": {
+        "assignee": "=config.marketing.language_reader",
+        "title": "Please read post {{ trigger.post_id }} word by word",
+        "instructions": "It holds {{ join(final.scripts, ', ') }}. Is every word right?\n{{ final.text }}"
+      }
+    },
+    "gate": {
+      "type": "approval.gate",
+      "join": "any",
+      "params": {
+        "amount": 0,
+        "message": "Is this right, and may it go out under your name?\n\n{{ final.text }}{{ if(final.no_source, '\n\nNo source for: ' + final.no_source + '. By approving you say that it is true.', '') }}{{ if(final.copied, '\n\nWorded like a source: ' + final.copied + '. By approving you say that you may use it.', '') }}{{ if(final.warnings, '\n\nPlease look at: ' + join(final.warnings, ' '), '') }}{{ if(final.unproved, '\n\nNo fact stands behind: ' + join(final.unproved, ' | '), '') }}{{ if(final.not_checked, '\n\nCode could not check: ' + join(final.not_checked, ' '), '') }}",
+        "facts": {
+          "post": "=trigger.post_id",
+          "asked_by": "=trigger.submitted_by",
+          "where_it_comes_from": "=join(pluck(final.found, 'quote'), ' | ')"
+        },
+        "timeout_hours": 48,
+        "policy": {
+          "bands": [
+            {
+              "up_to": null,
+              "approvers": [
+                "=config.marketing.account_owner"
+              ],
+              "quorum": 1
+            }
+          ]
+        }
+      }
+    },
+    "ready": {
+      "type": "core.set",
+      "params": {
+        "text": "=final.text",
+        "approved_by": "=config.marketing.account_owner",
+        "approved_at": "=gate.decided_at"
+      }
+    },
+    "tell_ready": {
+      "type": "notify.message",
+      "params": {
+        "to": "=trigger.submitted_by",
+        "text": "Post {{ trigger.post_id }} is approved. Nothing was posted. Use exactly these words; a changed word needs a new approval.\n\n{{ ready.text }}"
+      }
+    },
+    "tell_no": {
+      "type": "notify.message",
+      "params": {
+        "to": "=trigger.submitted_by",
+        "text": "Post {{ trigger.post_id }} was not approved. Reason: {{ coalesce(gate.note, 'no reason given') }}"
+      }
+    },
+    "tell_refused": {
+      "type": "notify.message",
+      "join": "any",
+      "params": {
+        "to": "=trigger.submitted_by",
+        "text": "I can't write post {{ trigger.post_id }} as asked. {{ coalesce(redraft.why, draft.why, gather.why, ask_more.why, ask.why) }} What I could write instead: {{ coalesce(join(redraft.instead, '; '), join(draft.instead, '; '), join(gather.instead, '; '), join(ask_more.instead, '; '), join(ask.instead, '; '), 'nothing yet') }}"
+      }
+    },
+    "tell_stopped": {
+      "type": "notify.message",
+      "join": "any",
+      "params": {
+        "to": "=trigger.submitted_by",
+        "text": "Post {{ trigger.post_id }} was stopped before the approval. {{ if(final.text, 'The reader found a mistake in it: ' + coalesce(read.what_is_wrong, 'not said'), look_3.problems) }} Please ask for it again."
+      }
+    },
+    "tell_no_facts": {
+      "type": "notify.message",
+      "params": {
+        "to": "=trigger.submitted_by",
+        "text": "There is no post {{ trigger.post_id }}: no fact was left on the sheet, and I write only from agreed facts. Please ask again when there is something to tell."
+      }
+    }
+  },
+  "edges": [
+    {
+      "from": "ask",
+      "to": "interview",
+      "when": "=ask.outcome == 'questions'"
+    },
+    {
+      "from": "ask_more",
+      "to": "interview_more",
+      "when": "=ask_more.outcome == 'questions'"
+    },
+    {
+      "from": "interview",
+      "to": "ask_more"
+    },
+    {
+      "from": "interview_more",
+      "to": "gather"
+    },
+    {
+      "from": "ask",
+      "to": "sheet",
+      "when": "=ask.outcome == 'facts'"
+    },
+    {
+      "from": "ask_more",
+      "to": "sheet",
+      "when": "=ask_more.outcome == 'facts'"
+    },
+    {
+      "from": "gather",
+      "to": "sheet",
+      "when": "=gather.outcome == 'facts'"
+    },
+    {
+      "from": "ask",
+      "to": "tell_refused",
+      "when": "=ask.outcome == 'refused'"
+    },
+    {
+      "from": "ask_more",
+      "to": "tell_refused",
+      "when": "=ask_more.outcome == 'refused'"
+    },
+    {
+      "from": "gather",
+      "to": "tell_refused",
+      "when": "=gather.outcome == 'refused'"
+    },
+    {
+      "from": "draft",
+      "to": "tell_refused",
+      "when": "=draft.outcome != 'draft'"
+    },
+    {
+      "from": "redraft",
+      "to": "tell_refused",
+      "when": "=redraft.outcome != 'draft'"
+    },
+    {
+      "from": "sheet",
+      "to": "agree"
+    },
+    {
+      "from": "agree",
+      "to": "draft",
+      "when": "=trim(agree.facts) != ''"
+    },
+    {
+      "from": "draft",
+      "to": "words",
+      "when": "=draft.outcome == 'draft'"
+    },
+    {
+      "from": "draft",
+      "to": "sources",
+      "when": "=draft.outcome == 'draft'"
+    },
+    {
+      "from": "redraft",
+      "to": "words_2",
+      "when": "=redraft.outcome == 'draft'"
+    },
+    {
+      "from": "redraft",
+      "to": "sources_2",
+      "when": "=redraft.outcome == 'draft'"
+    },
+    {
+      "from": "edit",
+      "to": "words_3"
+    },
+    {
+      "from": "edit",
+      "to": "sources_3"
+    },
+    {
+      "from": "words",
+      "to": "look"
+    },
+    {
+      "from": "sources",
+      "to": "look"
+    },
+    {
+      "from": "look",
+      "to": "final",
+      "when": "=look.ok"
+    },
+    {
+      "from": "words_2",
+      "to": "look_2"
+    },
+    {
+      "from": "sources_2",
+      "to": "look_2"
+    },
+    {
+      "from": "look_2",
+      "to": "final",
+      "when": "=look_2.ok"
+    },
+    {
+      "from": "words_3",
+      "to": "look_3"
+    },
+    {
+      "from": "sources_3",
+      "to": "look_3"
+    },
+    {
+      "from": "look_3",
+      "to": "final",
+      "when": "=look_3.ok"
+    },
+    {
+      "from": "look",
+      "to": "redraft",
+      "when": "=not look.ok"
+    },
+    {
+      "from": "look_2",
+      "to": "edit",
+      "when": "=not look_2.ok"
+    },
+    {
+      "from": "look_3",
+      "to": "tell_stopped",
+      "when": "=not look_3.ok"
+    },
+    {
+      "from": "final",
+      "to": "read",
+      "when": "=len(final.scripts) > 0"
+    },
+    {
+      "from": "final",
+      "to": "gate",
+      "when": "=len(final.scripts) == 0"
+    },
+    {
+      "from": "read",
+      "to": "gate",
+      "when": "=read.every_word_is_right"
+    },
+    {
+      "from": "read",
+      "to": "tell_stopped",
+      "when": "=not read.every_word_is_right"
+    },
+    {
+      "from": "gate",
+      "to": "ready",
+      "when": "=gate.approved"
+    },
+    {
+      "from": "gate",
+      "to": "tell_no",
+      "when": "=not gate.approved"
+    },
+    {
+      "from": "ready",
+      "to": "tell_ready"
+    },
+    {
+      "from": "agree",
+      "to": "tell_no_facts",
+      "when": "=trim(agree.facts) == ''"
+    }
+  ]
+}

@@ -1,0 +1,41 @@
+{
+  "test": 6,
+  "needs": "code",
+  "pass": "5 of 5 pairs caught, none of the different ones",
+  "pairs": [
+    [
+      "On Monday the lift in block C stopped at 7 am. By noon nine people had written about it in four groups, and nobody had called the technician. One person has to own each request.",
+      "Last Monday at 7 am the lift stopped in block C. Nine people wrote about it in four different groups before noon. Still nobody called the technician. Each request needs one person who owns it."
+    ],
+    [
+      "We watched a florist take 31 orders on a Saturday. Eleven came by phone, twelve by message and eight at the counter. Two were written down twice.",
+      "31 orders on one Saturday: we watched a florist take them. Twelve came by message, eleven by phone, eight at the counter, and two got written down twice."
+    ],
+    [
+      "Ask your drivers when they learn about a changed address. In our interviews the answer was usually: at the wrong door.",
+      "When do your drivers learn that an address has changed? The usual answer in our interviews: at the wrong door."
+    ],
+    [
+      "A clinic told us that its receptionist copies each appointment from a notebook into a sheet every evening. It takes 40 minutes, and the notebook is still the one they trust.",
+      "Every evening a receptionist at a clinic copies the appointments from a notebook into a sheet. That takes 40 minutes. The one they trust is still the notebook."
+    ],
+    [
+      "Before you buy a tool for leave requests, count them for a month. We did it for a team of 25 and found 18 requests and 3 lost ones.",
+      "Count your leave requests for one month before buying any tool. For a team of 25 we counted 18 requests, and 3 of them got lost."
+    ]
+  ],
+  "different": [
+    [
+      "On Monday the lift in block C stopped at 7 am. By noon nine people had written about it in four groups, and nobody had called the technician. One person has to own each request.",
+      "A technician told us what he wants in a repair request: the flat, a photo and a time when somebody is home. In the 40 requests we read, 6 had all three."
+    ],
+    [
+      "Before you buy a tool for leave requests, count them for a month. We did it for a team of 25 and found 18 requests and 3 lost ones.",
+      "Who approves a leave request when the manager is on leave? In a team of 25 we asked, nobody knew, so requests waited until the manager came back."
+    ],
+    [
+      "We watched a florist take 31 orders on a Saturday. Eleven came by phone, twelve by message and eight at the counter. Two were written down twice.",
+      "A florist showed us how she plans Saturday's flowers on Thursday: last year's orders, the weather, and which weddings are in town."
+    ]
+  ]
+}
