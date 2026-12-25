@@ -10,7 +10,9 @@
         "assignee": "=trigger.who",
         "title": "{{ trigger.what }}",
         "instructions": "{{ coalesce(trigger.asked_by, case.started_by) }} asks: {{ trigger.what }}",
-        "due_hours": "=trigger.due_hours"
+        "due_hours": "=trigger.due_hours",
+        "points": "=trigger.points",
+        "photo": "=trigger.photo"
       }
     },
     "check": {
@@ -27,7 +29,8 @@
         "assignee": "=trigger.who",
         "same_as": "do",
         "title": "{{ trigger.what }}",
-        "instructions": "Not finished yet. Still missing: {{ coalesce(check.missing, 'please ask what') }}"
+        "instructions": "Not finished yet. Still missing: {{ coalesce(check.missing, 'please ask what') }}",
+        "photo": "=trigger.photo"
       }
     },
     "check_again": {

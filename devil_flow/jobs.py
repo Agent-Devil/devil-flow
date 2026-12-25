@@ -2,7 +2,7 @@
 
     POST /jobs/read   {words} or {room_id, n}          -> {drafts, read_by, people}   nothing is started or kept
                       {sound}                          the same, with `heard`: a voice note (listening.py), not kept either
-    POST /jobs        {who, what, due_at?, send_id}     -> {case_id, created}          the person has looked at it
+    POST /jobs        {who, what, due_at?, points?, photo?, send_id} -> {case_id, created}   the person has looked at it
 
 "Ravi, send the new photos to the shop by Friday" becomes a draft: who, what and until when. Whoever wrote it checks the
 draft and starts it. From then on it is an ordinary case of the flow quick_job, so the due date, the reminder, "I need
@@ -13,6 +13,9 @@ A draft never guesses. If it isn't clear who should do it, `who` is empty and `m
 If a time could mean two things, `due_at` is empty. For "every Monday by 11 am", `often` and `minute` are filled in instead, and the page
 sends the draft to POST /repeats (repeats.py). `unsure` lists what the person should look at. The date is worked
 out by plain rules also when the AI has read the sentence. `said` is the sentence itself, to show beside the draft.
+
+`points` and `photo` are what the colleague must tick and show before the job counts as done (points.py). A page that knows
+them sends `points: true` with the words; then a list at the end of the message comes back as the draft's `points`.
 
 A job is no way around a yes for money. `money` is true where the sentence is about paying: the page offers the request
 for money instead (spend_request), and POST /jobs refuses it. Rules can be talked around, but a job moves no money anyway.
@@ -27,7 +30,7 @@ import calendar
 import datetime as dt
 import re
 
-from . import listening
+from . import listening, points as to_tick
 from .discovery.when import IST, Wish, read
 from .often import ANY_DAY, how_often, weekdays_in
 from .rooms import staff, text
@@ -246,6 +249,21 @@ def ready(session) -> bool:
         return False
 
 
+def with_points(engine) -> bool:
+    """Does the flow published here know points and photos? An older one would lose them without a word."""
+    return {"points", "photo"} <= set(engine.flow(FLOW).steps["do"].params)
+
+
+def proof_for(engine, points, photo) -> dict:
+    """The part of a job that says what must be ticked and shown, checked. {} when there is none."""
+    points, photo = to_tick.checked(points), to_tick.yes_or_no(photo)
+    if any(about_money(p) for p in points):
+        raise ValueError("a point is about paying, and that needs a yes first. Ask for the money instead")
+    if (points or photo) and not with_points(engine):
+        raise ValueError("points and photos are not set up here yet")
+    return {**({"points": points} if points else {}), **({"photo": True} if photo else {})}
+
+
 def about_money(words: str) -> bool:
     return bool(_PAYING.search(words))
 
@@ -275,7 +293,7 @@ class Jobs:
             raise ValueError("this message was deleted")
         return found[0]
 
-    def read(self, words=None, room=None, n=None) -> dict:
+    def read(self, words=None, room=None, n=None, points=False) -> dict:
         """A sentence of this person's own, or message `n` of a room they read."""
         self._set_up()
         writer, now = self.user.user_id, self.engine.clock.now()
@@ -287,6 +305,15 @@ class Jobs:
         words = text(words)
         people = self._people()
         ways = listening.called(people)
+        listed = []
+        if points is True:
+            rest, listed = to_tick.split(words)
+            if any(d["who"] for p in listed for d in by_rules(p, ways, writer)):
+                # a list of jobs for several people: each line is one, and what stands above it is a heading unless it is a job too
+                words = "\n".join([rest] * any(d["who"] for d in by_rules(rest, ways, writer)) + listed)
+                listed = []
+            elif listed:
+                words = rest
         shown = {p["user_id"]: p["name"] or p["user_id"] for p in people}
         found = listening.jobs(self.model, words, sorted(set(shown.values())), shown.get(writer, writer))
         read_by = "rules" if found is None else "ai"
@@ -311,9 +338,14 @@ class Jobs:
                            "what": f["what"][:LONGEST], "due_at": due, "often": often, "minute": minute, "said": f["said"],
                            "money": about_money(f["said"]) or about_money(f["what"]), "outside": bool(who and inside is not None and who not in inside),
                            "unsure": (["who"] if who is None else []) + (["when"] if unclear else [])})
+        if points is True:
+            for d in drafts:
+                d["points"] = []
+            if drafts:
+                drafts[-1].update(points=listed, money=drafts[-1]["money"] or any(about_money(p) for p in listed))
         return {"drafts": drafts, "read_by": read_by, "people": [person(p["user_id"]) for p in people]}
 
-    def start(self, who, what, send_id, due_at=None) -> dict:
+    def start(self, who, what, send_id, due_at=None, points=None, photo=None) -> dict:
         """`send_id` is the phone's own number for this job. Sent again with the same one, it is started once."""
         self._set_up()
         what, now = text(what, LONGEST), self.engine.clock.now()
@@ -324,10 +356,11 @@ class Jobs:
             raise ValueError("choose who should do this")
         if due_at is not None and (isinstance(due_at, bool) or not isinstance(due_at, (int, float)) or not now < due_at < now + FARTHEST):
             raise ValueError("choose a time from now on, at most a year away")
+        extra = proof_for(self.engine, points, photo)
         names = {p["user_id"]: p["name"] or p["user_id"] for p in self._people()}
         case_id, created = self.engine.start_case(FLOW, {
             "job_id": f"{self.user.user_id}:{send_id}", "who": who, "what": what, "due_hours": None if due_at is None else (due_at - now) / 3600,
-            "asked_by": names.get(self.user.user_id, self.user.user_id)}, actor=self.user.user_id)
+            "asked_by": names.get(self.user.user_id, self.user.user_id), **extra}, actor=self.user.user_id)
         return {"case_id": case_id, "created": created}
 
 
@@ -348,9 +381,9 @@ def person_route(s, method: str, path: str, q: dict, body: dict) -> tuple | None
     if path == "/jobs/read":
         jobs = Jobs(s, s.listener.model())
         if body.get("sound") is None:
-            return 200, jobs.read(body.get("words"), body.get("room_id"), body.get("n"))
+            return 200, jobs.read(body.get("words"), body.get("room_id"), body.get("n"), body.get("points"))
         jobs._set_up()  # first, because every recording costs money
         heard = s.listener.hear(body["sound"])
         return 200, {**jobs.read(heard), "heard": heard}
-    made = Jobs(s).start(body.get("who"), body.get("what"), body.get("send_id"), body.get("due_at"))
+    made = Jobs(s).start(body.get("who"), body.get("what"), body.get("send_id"), body.get("due_at"), body.get("points"), body.get("photo"))
     return (201 if made["created"] else 200), made

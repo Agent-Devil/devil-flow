@@ -60,3 +60,27 @@ def test_sqlite_still_gets_every_index(tmp_path):
     SQLiteStore(path)
     names = {r["name"] for r in SQLiteStore(path).all("SELECT name FROM sqlite_master WHERE type = 'index'")}
     assert {"tasks_ready", "corrections_lookup", "savings_baselines_lookup", "journal_kind"} <= names
+
+
+def test_a_memory_database_shows_nobody_half_a_change():
+    """All threads share one connection there: a reader must wait until the other's change is complete or taken back."""
+    store = SQLiteStore(":memory:")
+    store.run("CREATE TABLE seen (n INTEGER)")
+    inside, looked, found = threading.Event(), threading.Event(), []
+
+    def look():
+        inside.wait(5)
+        found.append(store.all("SELECT n FROM seen"))
+        looked.set()
+    t = threading.Thread(target=look)
+    t.start()
+    try:
+        with store.tx():
+            store.run("INSERT INTO seen VALUES (1)")
+            inside.set()
+            assert not looked.wait(0.3)
+            raise RuntimeError
+    except RuntimeError:
+        pass
+    t.join(5)
+    assert found == [[]]

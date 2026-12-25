@@ -12,12 +12,16 @@
 from __future__ import annotations
 
 import base64
+import contextlib
 import hashlib
 import hmac
+import json
 import os
 import re
 from typing import Any
+from urllib.parse import quote
 
+from . import renewed
 from .errors import AccessDenied, PermanentError, TenantBreach
 from .store import check_tenant
 
@@ -84,19 +88,59 @@ def unseal(info: str, sealed: str) -> bytes | None:
     return None
 
 
+PIECE = 20  # letters of a key that already say too much
+
+
+def _spellings(value: str) -> set[str]:
+    """A key as it may come back: as it is, inside JSON (some write / as \\/), and inside a web address."""
+    return {value, json.dumps(value)[1:-1], value.replace("/", "\\/"), quote(value, safe="")}
+
+
+def _blank_pieces(text: str, known: list[str]) -> str:
+    """A key can also come back cut short, by the other system or by us: then its beginning or its end is there.
+    What stands right against it goes too, because it can be more of the key in another spelling."""
+    def length(rest: str, whole: list[str]) -> int:
+        """How much of `rest` belongs to a key that begins the same way."""
+        most = 0
+        for v in whole:
+            n = 0
+            while n < len(rest) and (rest[n] == v[n:n + 1] or not (rest[n].isspace() or rest[n] in "\"'<>")):
+                n += 1
+            most = max(most, n)
+        return most
+
+    for begin in {v[:PIECE] for v in known}:
+        at = 0
+        while (at := text.find(begin, at)) >= 0:
+            n = length(text[at:], [v for v in known if v.startswith(begin)])
+            text, at = text[:at] + MASK + text[at + n:], at + len(MASK)
+    for end in {v[-PIECE:] for v in known}:
+        while (at := text.rfind(end)) >= 0:
+            stop = at + PIECE
+            n = length(text[:stop][::-1], [v[::-1] for v in known if v.endswith(end)])
+            text = text[:stop - n] + MASK + text[stop:]
+    return text
+
+
 def scrub(obj: Any, values: set[str]) -> Any:
-    """Copy of obj with these exact secret values blanked out, wherever they appear."""
+    """Copy of obj with these secret values blanked out, wherever they appear, also when only a piece of one is there.
+    Do this before cutting a text short: of a key cut within its first letters nothing can be recognised."""
     if not values:
         return obj
-    if isinstance(obj, str):
-        for v in values:
-            obj = obj.replace(v, MASK)
-        return obj
-    if isinstance(obj, dict):
-        return {scrub(k, values): scrub(v, values) for k, v in obj.items()}
-    if isinstance(obj, (list, tuple)):
-        return [scrub(v, values) for v in obj]
-    return obj
+    known = sorted({s for v in values for s in _spellings(v)}, key=len, reverse=True)
+    long = [v for v in known if len(v) > PIECE]
+
+    def clean(x: Any) -> Any:
+        if isinstance(x, str):
+            for v in known:
+                x = x.replace(v, MASK)
+            return _blank_pieces(x, long) if len(x) >= PIECE else x
+        if isinstance(x, dict):
+            return {clean(k): clean(v) for k, v in x.items()}
+        if isinstance(x, (list, tuple)):
+            return [clean(v) for v in x]
+        return x
+    return clean(obj)
 
 
 def client_file(tenant: str, path: str, required: bool = False) -> str:
@@ -147,6 +191,8 @@ class SecretStore:
         self._own(check_tenant(tenant))
         if not name or not value:
             raise ValueError("a secret needs a name and a value")
+        if wrong := renewed.problem(value):
+            raise ValueError(wrong)
         sealed = self._seal(tenant, name, value)
         with self.store.tx():
             self.store.run("DELETE FROM secrets WHERE tenant = ? AND name = ?", (tenant, name))
@@ -164,7 +210,18 @@ class SecretStore:
 
     def values(self, tenant: str) -> list[str]:
         """Every secret of one client, only so that masking can remove them from text."""
-        return [self.get(tenant, n) for n in self.names(tenant)]
+        return [part for n in self.names(tenant) for part in renewed.parts(self.get(tenant, n))]
+
+    @contextlib.contextmanager
+    def held(self, tenant: str, name: str):
+        """(the stored value, a function that replaces it) while no other worker can touch it. For renewed.py."""
+        self._own(tenant)
+        with self.store.tx():
+            row = self.store.one(self.store.lock_row_sql("SELECT ciphertext FROM secrets WHERE tenant = ? AND name = ?"), (tenant, name))
+
+            def write(value: str) -> None:
+                self.store.run("UPDATE secrets SET ciphertext = ? WHERE tenant = ? AND name = ?", (self._seal(tenant, name, value), tenant, name))
+            yield None if row is None else self._open(tenant, name, row["ciphertext"]), write
 
     def rotate(self) -> int:
         """Encrypt every client's secrets, the originals of their requests, and people's personal side, again with the current master key. All or nothing."""
@@ -173,7 +230,7 @@ class SecretStore:
         if self.store.tenant is not None:
             raise TenantBreach("changing the master key works across all clients")
         with self.store.tx():
-            rows = self.store.all("SELECT * FROM secrets")
+            rows = self.store.all(self.store.lock_row_sql("SELECT * FROM secrets"))  # held, or a refresh token that comes in now would be lost
             for r in rows:
                 value = self._open(r["tenant"], r["name"], r["ciphertext"])
                 self.store.run("UPDATE secrets SET ciphertext = ? WHERE tenant = ? AND name = ?",

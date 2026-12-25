@@ -11,6 +11,7 @@ pure steps (a bug in a pure step will not fix itself by running again). Money st
 
 class StepError(Exception):
     kind = "transient"
+    unsure = False  # a change was asked for, it may have happened, and only a person can find out
 
     def __init__(self, message: str, **details):
         super().__init__(message)

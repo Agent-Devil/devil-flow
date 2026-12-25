@@ -5,7 +5,7 @@ import pytest
 
 from devil_flow import Engine, SQLiteStore, cli, demo
 from devil_flow.practice import PracticeServer
-from devil_flow.schedule import MAX_AT_ONCE, Timers, stamp
+from devil_flow.schedule import EARLY, MAX_AT_ONCE, Timers, stamp
 
 HOUR = 3600
 DOC = {"flow": "hourly", "case_key": "=trigger.window", "edges": [],
@@ -34,7 +34,7 @@ def test_a_window_starts_once_after_it_is_over_and_the_wait(engine, clock, timer
     engine.run_until_idle()
     assert windows(engine) == [stamp(first)]
     (case,) = engine.cases()
-    assert engine.state(case["case_id"]).outputs["note"] == {"until": stamp(first + HOUR), "who": "asha"}
+    assert engine.state(case["case_id"]).outputs["note"] == {"until": stamp(first + HOUR, True), "who": "asha"}
     assert engine.journal(case["case_id"])[0]["actor"] == "timer:hourly"
 
 
@@ -144,7 +144,7 @@ def test_the_data_sync_runs_itself_through_an_outage(engine, clock):
             clock.advance(600)
             engine.tick()
             engine.run_until_idle()
-        want = {o["id"] for h in range(7) for o in world.world.orders(stamp(since + h * HOUR), stamp(since + (h + 1) * HOUR))}
+        want = {o["id"] for h in range(7) for o in world.world.orders(stamp(since + h * HOUR - EARLY, True), stamp(since + (h + 1) * HOUR, True))}
         assert {o["id"] for o in world.world.tables["orders"]} == want
         assert {c["status"] for c in engine.cases()} == {"completed"}
     finally:

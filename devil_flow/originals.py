@@ -20,6 +20,7 @@ import base64
 import binascii
 
 from .errors import AccessDenied, PermanentError
+from .points import wants_photo
 from .questions import CLOSES, decided
 from .security import seal, unseal
 from .sight import OPEN, person
@@ -83,7 +84,7 @@ class Originals:
                 raise ValueError("send a photo (JPEG, PNG, WebP), a sound recording or a PDF")
         elif not words:
             raise ValueError("write something first")
-        if not self.sight.may_read_request(case_id):
+        if not self.sight.may_read_request(case_id) and not (kind == "picture" and self.sight.level(case_id) and wants_photo(self.engine, case_id, self.user.user_id)):
             raise KeyError(f"no case {case_id}")
         row = {"tenant": self.user.tenant, "original_id": new_id("org")}
         size = len(words.encode()) + len(data or b"")
@@ -260,7 +261,9 @@ def seal_again(store) -> int:
     """After a change of the master key. One at a time, because they can be large."""
     n = 0
     for key in store.all("SELECT tenant, original_id FROM originals WHERE erased_at IS NULL"):
-        row = store.one("SELECT words, content FROM originals WHERE original_id = ?", (key["original_id"],))
+        row = store.one(store.lock_row_sql("SELECT words, content FROM originals WHERE original_id = ? AND erased_at IS NULL"), (key["original_id"],))
+        if row is None:
+            continue  # erased since the list was made: it must not come back
         new = {part: None if row[part] is None else seal(_info(key, part), _bytes(key, part, row[part])) for part in ("words", "content")}
         store.run("UPDATE originals SET words = ?, content = ? WHERE original_id = ?", (new["words"], new["content"], key["original_id"]))
         n += 1

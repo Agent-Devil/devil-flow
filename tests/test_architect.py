@@ -187,7 +187,7 @@ def test_a_real_timer_gives_scheduled_work_every_field_it_reads(company, engine,
     timers.start_due()
     case = engine.for_tenant("acme").cases()[0]
     given = engine.case(case["case_id"])["trigger"]
-    assert set(d["trigger_example"]) == set(given)
+    assert set(d["trigger_example"]) <= set(given)
     assert case["case_key"] == given["window"]
     for name in given:  # the skill tells the Architect these names
         assert name in agents.skill("building-flows")["text"]

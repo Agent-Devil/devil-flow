@@ -12,6 +12,13 @@ and if they say nothing, the clock (Engine.tick) does the asking:
     the time is up          the person who has it is reminded once
     a day later, no word    the asker hears that it is late; with no asker, our ops contact does. Then it stops
 
+A step may set "tell_after_hours" when a day is too long to wait for that second message: 2 for a call to a new customer.
+
+With the client's working hours in the settings, "work_hours": {"from": "09:30", "to": "18:30", "days": ["mon", "tue"]}
+(India's time; Monday to Saturday when no days are given; 22:00 to 06:00 is a night shift, and its day is the one it
+begins on), due_hours and tell_after_hours count only those hours. A call
+wanted within 2 hours of an enquiry at 11 pm is then due at 11:30 the next morning, and nobody hears from us at 1 am.
+
 A task without a time counts as due after two days, but nobody is shown a date that no one gave. Someone who is asked
 for a yes is reminded once, halfway through the time they have.
 
@@ -29,6 +36,8 @@ UNSAID = 48 * 3600      # a task that came without a time
 GRACE = 24 * 3600       # from the reminder to telling the asker
 SHORTEST = 4 * 3600     # who has less time than this to say yes is not reminded halfway
 FARTHEST = 366 * 86400
+FARTHEST_DAYS = 3660  # that a time in working hours may be ahead
+DAYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"]
 
 REMIND, TELL = "remind", "tell"
 
@@ -42,12 +51,56 @@ def end_of_day(day: str) -> float:
     return dt.datetime(d.year, d.month, d.day, 23, 59, 59, tzinfo=IST).timestamp()
 
 
-def due_of(params: dict, now: float) -> float | None:
+def work_hours(config: dict) -> tuple[int, int, set[int], set[dt.date]] | None:
+    """The client's working hours as (from, to: seconds into the day; days of the week, Monday is 0; holidays). ValueError when unclear."""
+    w = config.get("work_hours")
+    if w is None:
+        return None
+    if not isinstance(w, dict) or set(w) - {"from", "to", "days", "holidays"}:
+        raise ValueError('work_hours must be like {"from": "09:30", "to": "18:30", "days": ["mon", "tue"], "holidays": ["2027-01-26"]}')
+    try:
+        begin, end = ((t.hour * 60 + t.minute) * 60 for t in (dt.time.fromisoformat(w["from"]), dt.time.fromisoformat(w["to"])))
+        days = {DAYS.index(d) for d in w.get("days", DAYS[:6])}
+    except (KeyError, TypeError, ValueError):
+        raise ValueError("work_hours: from and to are times like 09:30, and days are mon, tue, wed, thu, fri, sat or sun") from None
+    away = w.get("holidays") or []
+    try:
+        if not isinstance(away, list):
+            raise ValueError
+        holidays = {dt.date.fromisoformat(d) for d in away}
+    except (TypeError, ValueError):
+        raise ValueError("work_hours: holidays is a list of dates like 2027-01-26") from None
+    if begin == end or not days:
+        raise ValueError("work_hours: `from` and `to` must differ, and at least one day is needed")
+    return begin, end if end > begin else end + 86400, days, holidays  # 22:00 to 06:00 ends on the next morning
+
+
+def after_hours(now: float, hours: float, work: tuple[int, int, set[int], set[dt.date]] | None) -> float:
+    """The moment `hours` from now, counting only working hours when they are known."""
+    left = hours * 3600
+    if not work or left <= 0:
+        return now + left
+    begin, end, days, holidays = work
+    if left > FARTHEST:
+        raise ValueError("the time is more than a year")
+    local = dt.datetime.fromtimestamp(now, IST)
+    midnight = dt.datetime(local.year, local.month, local.day, tzinfo=IST).timestamp()  # India's days all have 24 hours
+    for k in range(-1, FARTHEST_DAYS):  # from yesterday, because its night shift may still be on
+        start, stop = midnight + k * 86400 + begin, midnight + k * 86400 + end
+        if (local.weekday() + k) % 7 in days and stop > now and local.date() + dt.timedelta(days=k) not in holidays:
+            start = max(start, now)
+            if start + left <= stop:
+                return start + left
+            left -= stop - start
+    raise ValueError("with these working hours it takes more than ten years")
+
+
+def due_of(params: dict, now: float, work: tuple[int, int, set[int], set[dt.date]] | None = None) -> float | None:
     """When a task is needed, from the settings of its step."""
     if params.get("due"):
         return end_of_day(params["due"])
     if params.get("due_hours") is not None:
-        return now + float(params["due_hours"]) * 3600
+        return after_hours(now, float(params["due_hours"]), work)
     return None
 
 
@@ -185,17 +238,27 @@ class Duties:
                 self.engine._remind_approver(ask["approval_id"])
                 self._next(at, None, now)
             elif r["next"] == REMIND:
-                title = self._open(case_id, step_id)[0].get("title")
+                task = self._open(case_id, step_id)[0]
+                title = task.get("title")
                 self.engine._append(case_id, "reminded", step_id, {"who": holder})
                 self._message(case_id, holder, {"kind": "human_task", "case_id": case_id, "step": step_id, "reminder": True,
                                                 "text": f"Still open: {title}. Is it done, do you need another day, or can't you do it?"})
-                self._next(at, TELL, now + GRACE)
+                self._next(at, TELL, self._tell_at(case_id, task, now))
             else:
                 title = self._open(case_id, step_id)[0].get("title")
                 event = self.engine._append(case_id, "late", step_id, {"who": holder, "title": title})
                 self.engine._tell(case_id, "late", by=holder, event=event)
                 self._tell_ops_if_nobody_asked(case_id, f"No answer from {holder} about '{title}'")
                 self._next(at, None, now)
+
+    def _tell_at(self, case_id: str, task: dict, now: float) -> float:
+        if task.get("tell_after_hours") is None:
+            return now + GRACE
+        hours = float(task["tell_after_hours"])
+        try:
+            return after_hours(now, hours, work_hours(self.engine.case(case_id)["config"]))
+        except ValueError:
+            return after_hours(now, hours, None)  # a slip in the settings doesn't stop the clock
 
     def _next(self, at: tuple, what: str | None, when: float) -> None:
         self.store.run("UPDATE duties SET next = ?, chase_at = ? WHERE case_id = ? AND step_id = ? AND holder = ?", (what, when, *at))
