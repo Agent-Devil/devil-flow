@@ -1,5 +1,5 @@
 ---
-description: How to use movement, timing and sound in pages, screens and films.
+description: How to use movement and timing in pages and screens.
 for: designer
 ---
 Movement must tell something: where a thing came from, what changed, what to look at, or what the subject is like. If it
@@ -14,12 +14,12 @@ tells nothing, leave it still.
 - Move and fade only (transform, opacity). Changing width, height or position stutters on cheap phones.
 - A person can interrupt it at any point. Drags follow the finger and keep its speed when let go.
 - One thing leads. If everything moves, nobody knows where to look.
-- When the device asks for less movement, show the finished state, not an empty one.
+- Something that repeats, blinks or slides near text pulls the eye away from it. Stop it, or let people stop it.
+- When the device asks for less movement, take out what travels, zooms or turns, and show the finished state, not an empty one.
+  A change of colour or a short fade can stay.
+- Nothing is hidden at the start that only a script can bring back.
 
 ## Weight
 Heavy things start slowly and stop late. Paper flutters, metal does not. Give each object one way of moving and keep it.
 
-## Sound
-- Put the quiet before the loudest moment, not after it. Half a second of silence makes a small sound land.
-- Movement and sound hit on the same frame. Work out both from the same list of times.
-- Nothing plays by itself in a page.
+Nothing plays sound by itself.

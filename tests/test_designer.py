@@ -1,6 +1,7 @@
 """The Designer with a stand-in for the model. These tests prove the checks and the rounds around the model. They say nothing
 about how good Claude's designs are: that takes the critic, a key and a person's eye."""
 import json
+import re
 
 import pytest
 
@@ -9,12 +10,13 @@ from devil_flow.architect import BrainError, PracticeBrain
 from devil_flow.designer import KINDS, Studio, check_design, look
 from devil_flow.designer.__main__ import main
 from devil_flow.designer.checks import contrast, problems
+from devil_flow.privacy import Masker
 
 GOOD = """<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Two threads</title>
 <meta name="viewport" content="width=device-width,initial-scale=1"><style>
 :root{--ink:#1d0b1c;--paper:#fff}
 body{font:500 18px/1.5 Catamaran,sans-serif;color:var(--ink);background:var(--paper)}
-button{background:var(--ink);color:var(--paper);transition:transform .16s ease-out}
+button{padding:12px 20px;background:var(--ink);color:var(--paper);transition:transform .16s ease-out}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
 </style></head><body><h1>Two threads, one colour</h1><p>Silk from 4,200 rupees.</p>
 <label for="n">Name</label><input id="n"><button>Send a swatch</button></body></html>"""
@@ -66,6 +68,16 @@ def test_one_sign_of_a_template_may_have_a_reason_but_two_may_not():
     ("Send a swatch</button>", "</button>", "silent-button"),
     ("Silk from", "Lorem ipsum from", "filler"),
     ("Silk from", "10,000+ happy brides. Silk from", "claim"),
+    ("<h1>Two threads, one colour</h1>", "", "no-heading"),
+    ("<h1>", '<a href="/cart"><svg></svg></a><h1>', "silent-link"),
+    ("<h1>", '<p>रेशम</p><h1>', "language-part"),
+    ("<h1>", '<video src="a.mp4" autoplay></video><h1>', "noise"),
+    ("button{", "input{font-size:14px}button{", "field-zoom"),
+    ("<h1>", '<input id="p" onpaste="return false" aria-label="Code"><h1>', "no-paste"),
+    # tricks on the visitor
+    ("Silk from", "Hurry, only 2 left! Silk from", "hurry"),
+    ("Send a swatch", "No thanks, I don't like saving money", "shaming"),
+    ("<h1>", '<label><input type="checkbox" checked> Send me offers on WhatsApp</label><h1>', "ticked"),
 ])
 def test_what_would_fail_somebody_is_found(old, new, code):
     assert old in GOOD
@@ -83,9 +95,26 @@ def test_styles_and_code_in_their_own_files_are_read_too():
     assert codes(split, **{"a.js": "if(matchMedia('(prefers-reduced-motion:reduce)').matches) stop()"}) == set()
 
 
-def test_a_film_has_to_draw_the_same_frame_twice():
-    assert codes(GOOD, kind="film", **{"film.js": "x = Math.random()"}) == {"not-repeatable"}
-    assert codes(GOOD, kind="film", **{"film.js": "x = seeded(frame)"}) == set()
+@pytest.mark.parametrize("extra", [
+    '<a href="/cart"><img src="cart.svg" alt="Your basket"></a>',
+    '<a href="/cart"><svg aria-label="Your basket"></svg></a>',
+    '<p lang="hi">रेशम</p>',
+    '<video src="a.mp4" autoplay muted></video>',
+    '<label><input type="checkbox" checked> Show finished bills</label>',
+])
+def test_what_is_done_well_is_left_alone(extra):
+    assert codes(GOOD.replace("<h1>", extra + "<h1>")) == set()
+
+
+def test_true_scarcity_from_the_client_may_be_shown():
+    page = GOOD.replace("Silk from", "Only 2 left. Silk from")
+    assert codes(page) == {"hurry"} and codes(page, facts="there are only 2 left of this one") == set()
+
+
+def test_a_page_may_not_take_the_scroll_over_but_a_map_on_a_screen_may_zoom():
+    js = {"a.js": "addEventListener('wheel', e => { e.preventDefault(); next() }, {passive: false})"}
+    assert codes(GOOD, **js) == {"scroll-taken"}
+    assert codes(GOOD, kind="screen", **js) == set()
 
 
 def test_contrast_matches_the_published_formula():
@@ -160,6 +189,42 @@ def test_what_the_browser_saw_goes_to_the_maker_and_the_pictures_to_the_critic()
     assert d["not_checked"] == [] and d["usage"]["cached_tokens"] == 3
 
 
+def test_a_change_is_told_in_every_round_with_the_design_it_is_about():
+    brain = PracticeBrain([reply(GENERIC), reply()])
+    last = {"plan": {"chosen": "the loom"}, "files": {"index.html": GOOD}}
+    d = Studio(brain, critic=PracticeBrain([verdict(9)])).make("A page", "page", answers=[{"question": "Who for?", "answer": "Brides"}],
+                                                              changes=["Make the price bigger", "Use the blue"], last=last)
+    assert d["outcome"] == "design"
+    for message in brain.messages:
+        assert "Brides" in message and message.index("Make the price bigger") < message.index("Use the blue")
+    assert "Two threads" in brain.messages[0] and "the loom" in brain.messages[0]
+    assert "Elevate" in brain.messages[1]  # then it is about its own last attempt
+
+
+def test_no_model_sees_a_phone_number_and_the_page_still_has_it():
+    class Maker:
+        messages = []
+
+        def complete(self, system, message, schema):
+            self.messages.append("".join(p for p in message if isinstance(p, str)))
+            phone = re.search(r"\[\[PHONE_1_\w+\]\]", self.messages[-1])[0]
+            return reply(GOOD.replace("Silk from", f"Call {phone}. Silk from")), {"model": "x", "input_tokens": 1, "output_tokens": 1}
+
+    shown = []
+
+    def looks(files, kind):
+        shown.append(files["index.html"])
+        return {"pictures": [], "problems": []}
+
+    maker, critic = Maker(), PracticeBrain([verdict(9)] * 2)
+    d = Studio(maker, look=looks, critic=critic).make("A page. Call us on 98480 22338", "page")
+    assert "Call 98480 22338." in d["files"]["index.html"]
+    again = Studio(maker, look=looks, critic=critic).make("A page. Call us on 98480 22338", "page", changes=["Bigger"], last=d)
+    assert "Call 98480 22338." in again["files"]["index.html"] and "pin: true" == Masker().known("pin: true")
+    assert not any("98480" in text for text in [*maker.messages, *critic.messages, *shown])
+    assert "Call 00000 00000." in shown[0]  # the picture shows how long it is
+
+
 def test_only_the_guide_for_this_kind_is_sent_and_it_comes_first():
     class Brain:
         def complete(self, system, message, schema):
@@ -194,6 +259,10 @@ def test_a_real_browser_finds_what_reading_the_code_cannot():
     said = " ".join(look.look({"index.html": bad}, "page")["problems"])
     assert "390x844 the page is" in said and "gone.png" in said and "outside itself: https://example.com" in said
     assert "nope is not defined" in said
+    small = GOOD.replace("<h1>", '<button aria-label="Close" style="width:14px;height:14px;padding:0"></button>'
+                                 '<p>Read <a href="/care">how to wash it</a> first.</p><h1>')
+    said = look.look({"index.html": small}, "page")["problems"]
+    assert len(said) == 1 and "'Close'" in said[0] and "14 x 14" in said[0]  # a link inside a sentence may be small
 
 
 # ------------------------------------------------------------------------------------------ the command line

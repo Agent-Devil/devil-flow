@@ -14,10 +14,16 @@ import posixpath
 from importlib.util import find_spec
 from urllib.parse import unquote, urlsplit
 
-SIZES = {"page": [(1280, 800), (390, 844)], "screen": [(1440, 860), (390, 844)], "film": [(1080, 1920)], "still": [(1080, 1350)]}
+SIZES = {"page": [(1280, 800), (390, 844)], "screen": [(1440, 860), (390, 844)]}
+# buttons and links smaller than WCAG 2.2 allows. A link inside a sentence, and a field drawn by the browser, may be smaller
+_SMALL = """() => [...document.querySelectorAll('a[href], button, [role=button], summary')].filter(e => {
+  const r = e.getBoundingClientRect(), inText = getComputedStyle(e).display === 'inline' && e.closest('p, li, td, label, dd');
+  return r.width > 1 && r.height > 1 && !inText && (r.width < 24 || r.height < 24)
+}).slice(0, 5).map(e => { const r = e.getBoundingClientRect();
+  return [(e.getAttribute('aria-label') || e.textContent).trim().slice(0, 40), Math.round(r.width), Math.round(r.height)] })"""
 _HOME = "http://design.invalid/"  # .invalid never leads anywhere
 # how far down the page each picture is taken
-_STOPS = {"page": (0, 0.34, 0.67, 1), "screen": (0,), "film": (0,), "still": (0,)}
+_STOPS = {"page": (0, 0.34, 0.67, 1), "screen": (0,)}
 
 
 def available() -> bool:
@@ -64,6 +70,9 @@ def look(files: dict[str, str | bytes], kind: str = "page", start: str | None = 
                 wide = page.evaluate("document.documentElement.scrollWidth - innerWidth")
                 if wide > 1:
                     note(f"at {size} the page is {wide} px too wide and scrolls sideways")
+                if width < 500:
+                    for name, w, h in page.evaluate(_SMALL):
+                        note(f"at {size} {name!r} is {w} x {h} px, too small for a finger (24 at least, 44 is better)")
                 for part in _STOPS[kind]:
                     page.evaluate("f => scrollTo({top: f * (document.documentElement.scrollHeight - innerHeight), "
                                   "behavior: 'instant'})", part)

@@ -144,7 +144,7 @@ maps how the company works and ranks its problems by cost. It is tested with a s
 | [devil_flow/agents/](devil_flow/agents/README.md) | Each AI agent as three files: who it is, its rules, and its skill (in [devil_flow/skills/](devil_flow/skills)) |
 | [devil_flow/tech.py](devil_flow/tech.py) | What a company runs on: tools, where the data is kept, what is connected, what it costs. Asked at the start |
 | [devil_flow/architect/](devil_flow/architect) | The Architect: a job in plain words becomes a checked draft flow, questions, or a list of what is missing. A person approves before it goes live ([docs/architect.md](docs/architect.md)) |
-| [devil_flow/designer/](devil_flow/designer) | The Designer: a brief becomes a page, a screen, a film or a post, checked by code and by a critic. `designer check` works without a key ([docs/designer.md](docs/designer.md)) |
+| [devil_flow/designer/](devil_flow/designer) | The Designer: a brief becomes a web page or an app screen, checked by code and by a critic. `designer check` works without a key ([docs/designer.md](docs/designer.md)) |
 
 ## How the engine works
 

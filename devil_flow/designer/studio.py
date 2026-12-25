@@ -6,10 +6,11 @@ import posixpath
 
 from ..agents import guides, instructions
 from ..architect.prompt import _STR, _STRS, _list, _obj
+from ..privacy import Masker
 from .checks import check_design, problems
 
 # kind of job -> the guide it needs
-KINDS = {"page": "designing-pages", "screen": "designing-screens", "film": "designing-films", "still": "designing-posts-and-print"}
+KINDS = {"page": "designing-pages", "screen": "designing-screens"}
 GOOD = 8  # every part of the critic's score has to reach this
 PARTS = ("idea", "craft", "use", "words")
 
@@ -40,8 +41,14 @@ class Studio:
         max_attempts: how often the design may be made, the first time included. Each one costs a call to the model."""
         self.brain, self.critic, self.look, self.max_attempts = brain, critic or brain, look, max_attempts
 
-    def make(self, brief: str, kind: str, facts: str = "", files: dict[str, bytes] | None = None) -> dict:
+    def make(self, brief: str, kind: str, facts: str = "", files: dict[str, bytes] | None = None,
+             answers: list[dict] | None = None, changes: list[str] | None = None, last: dict | None = None,
+             masker: Masker | None = None) -> dict:
         """facts: what the person gave besides the brief: prices, names, texts. files: pictures and fonts the design may use.
+        answers: [{question, answer}] to what it asked before. changes: what the person asked to have changed, oldest first.
+        last: the {"plan", "files"} those changes are about.
+        masker: hides this client's names and secrets from the model. Phone numbers and the like are hidden without it too,
+        and put back in the finished files.
 
         Returns {"outcome": questions | design | failed, "files", "plan", "ideas", "questions", "problems", "verdict",
         "invented", "not_checked", "attempts", "usage"}. "failed" means code still finds something wrong; ``problems``
@@ -50,28 +57,38 @@ class Studio:
             raise ValueError(f"kind must be one of {', '.join(KINDS)}")
         if not brief.strip():
             raise ValueError("describe what you need first")
-        given = files or {}
+        given, answers, changes = files or {}, answers or [], changes or []
+        hide = masker or Masker()
+        told = "\n".join([brief, facts, *(str(a["answer"]) for a in answers), *changes])
+        brief = hide.text(brief)
         head = "\n\n".join([f'<guide kind="{kind}">\n{guides("designer")[KINDS[kind]]["text"]}\n</guide>',
-                            f"<brief>\n{brief}\n</brief>", f"<facts>\n{facts}\n</facts>",
+                            f"<brief>\n{brief}\n</brief>", f"<facts>\n{hide.text(facts)}\n</facts>",
+                            *([f"<answers>\n{json.dumps(hide.mask(answers), ensure_ascii=False)}\n</answers>"] if answers else []),
                             f"<files_you_may_use>\n{json.dumps(sorted(given))}\n</files_you_may_use>"])
+        # sent in every round, so that fixing one thing does not undo what the person asked for
+        wish = ("<changes_the_person_asked_for>\n" + json.dumps(hide.mask(changes), ensure_ascii=False, indent=1)
+                + "\n</changes_the_person_asked_for>") if changes else ""
         usage: dict = {"model": None, "input_tokens": 0, "output_tokens": 0, "cached_tokens": 0}
-        reply, wrong, verdict, tail = {}, [], None, ""
+        reply, wrong, verdict, tail = {}, [], None, "<attempt>1</attempt>"
+        if last:
+            files_now = [{"path": n, "text": hide.known(t)} for n, t in last["files"].items()]
+            tail = _last({"plan": hide.mask(last["plan"]), "files": files_now}) + "\n\nHand over every file again, whole."
         best: tuple | None = None
         attempt = 0
         while attempt < self.max_attempts:
             attempt += 1
-            reply = self._ask(self.brain, instructions("designer"), [head, tail or "<attempt>1</attempt>"], SCHEMA, usage)
+            reply = self._ask(self.brain, instructions("designer"), [head, "\n\n".join(x for x in (wish, tail) if x)], SCHEMA, usage)
             if reply["outcome"] == "questions" and any(q.strip() for q in reply["questions"]):
-                return self._out("questions", reply, [], None, attempt, usage)
-            made, wrong = _files(reply)
+                return self._out("questions", hide.unmask(reply), [], None, attempt, usage)
+            made, wrong = _files(reply)  # with the stand-ins still in it: this is what the models see
             seen = None
             if made:
-                wrong += problems(check_design(made, kind, f"{brief}\n{facts}\n" + "\n".join(reply["invented"])))
+                wrong += problems(check_design(hide.unmask(made), kind, told + "\n" + "\n".join(reply["invented"])))
                 if self.look and any(n.endswith(".html") for n in made):
-                    seen = self.look({**given, **made}, kind)
+                    seen = self.look({**given, **{n: hide.shapes(t) for n, t in made.items()}}, kind)
                     wrong += seen["problems"]
             if wrong:
-                tail = _again(reply, wrong, None)
+                tail = _again(reply, hide.mask(wrong), None)
                 continue
             verdict = self._judge(kind, brief, made, seen, usage)
             score = _lowest(verdict)
@@ -81,8 +98,8 @@ class Studio:
                 break
             tail = _again(reply, [], verdict)
         if best:
-            return self._out("design", best[1], [], best[2], attempt, usage)
-        return self._out("failed", reply, wrong, None, attempt, usage)
+            return self._out("design", hide.unmask(best[1]), [], hide.unmask(best[2]), attempt, usage)
+        return self._out("failed", hide.unmask(reply), hide.unmask(wrong), None, attempt, usage)
 
     def _judge(self, kind: str, brief: str, made: dict[str, str], seen: dict | None, usage: dict) -> dict:
         """The critic gets the brief and the result, never the maker's reasons."""
@@ -132,8 +149,12 @@ def _lowest(verdict: dict) -> int:
     return min(scores) if scores else 0
 
 
-def _again(reply: dict, wrong: list[str], verdict: dict | None) -> str:
+def _last(reply: dict) -> str:
     last = json.dumps({"plan": reply["plan"], "files": reply["files"]}, ensure_ascii=False)
+    return f"<your_last_design>\n{last}\n</your_last_design>"
+
+
+def _again(reply: dict, wrong: list[str], verdict: dict | None) -> str:
     told = (f"<problems>\n{json.dumps(wrong, ensure_ascii=False, indent=1)}\n</problems>" if wrong else
             f"<critic>\n{json.dumps(verdict, ensure_ascii=False, indent=1)}\n</critic>")
-    return f"<your_last_design>\n{last}\n</your_last_design>\n\n{told}\n\nHand over every file again, whole."
+    return f"{_last(reply)}\n\n{told}\n\nHand over every file again, whole."

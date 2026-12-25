@@ -40,6 +40,11 @@ class _Page(HTMLParser):
         self.js: list[str] = []
         self.title = ""
         self.buttons: list[str] = []
+        self.links: list[str] = []
+        self.ticked: list[str] = []  # what stands beside a box that is ticked from the start
+        self._label = ""
+        self._boxes = 0  # ticked boxes in the label that is open
+        self._ids: list[str] = []  # ticked boxes whose label stands elsewhere
         self._inside: list[str] = []
         self.feed(text)
         self.close()
@@ -53,14 +58,34 @@ class _Page(HTMLParser):
         if tag not in _VOID:
             self._inside.append(tag)
         if tag == "button":
-            self.buttons.append(a.get("aria-label", ""))
+            self.buttons.append(a.get("aria-label", "") or a.get("title", ""))
+        elif tag == "a" and "href" in a:
+            self.links.append(a.get("aria-label", "") or a.get("title", ""))
+        elif tag == "label":
+            self._label, self._boxes = "", 0
+        self._name(a.get("aria-label", "") or a.get("alt", ""))  # a picture inside a button or a link can name it
+        if tag == "input" and a.get("type") == "checkbox" and "checked" in a:
+            if "label" in self._inside:
+                self._boxes += 1
+            elif a.get("id"):
+                self._ids.append(a["id"])
 
     def handle_startendtag(self, tag, attrs):
         self.handle_starttag(tag, attrs)
         if tag not in _VOID:
             self._inside.pop()
 
+    def _name(self, words: str) -> None:
+        if "button" in self._inside:
+            self.buttons[-1] += words
+        if "a" in self._inside and self.links:
+            self.links[-1] += words
+
     def handle_endtag(self, tag):
+        if tag == "label":
+            owner = next((a.get("for") for t, a in reversed(self.tags) if t == "label"), None)
+            if self._boxes or owner in self._ids:
+                self.ticked.append(self._label.strip())
         if tag in self._inside:
             while self._inside.pop() != tag:
                 pass
@@ -75,8 +100,8 @@ class _Page(HTMLParser):
             self.title += data
         elif data.strip():
             self.words.append(data.strip())
-            if "button" in self._inside:
-                self.buttons[-1] += data
+            self._name(data)
+            self._label += data
 
 
 def _rules(css: str) -> list[tuple[str, dict[str, str]]]:
@@ -139,13 +164,21 @@ _CLICHE = re.compile(r"\b(?:elevate|unleash|seamless(?:ly)?|supercharge|revoluti
 _EMOJI = re.compile("[\U0001F300-\U0001FAFF\u2600-\u26FF\u2705\u2728\u274C]")
 # a big number used as proof: 10,000+ customers, 4.9/5, 99.9%, 3x faster
 _CLAIM = re.compile(r"\d[\d,.]*\s*(?:\+|[kKmM]\+|lakh\+|crore\+)|\b\d(?:\.\d)?\s*/\s*5\b|\b\d[\d.]*\s*%|\b\d+(?:\.\d+)?x\b")
+# tricks on the visitor (skills/designing-honestly)
+_HURRY = re.compile(r"\bhurry\b|only \d+ (?:\w+ )?left|\d+ (?:people|others) (?:are )?(?:viewing|watching|looking)"
+                    r"|(?:offer|sale|deal) ends (?:in|soon|today|tonight)", re.I)
+_SHAMING = re.compile(r"^no\b.*\bI(?:'m| am|'d| would| do| don't| hate| like| love| prefer)\b", re.I)
+_AGREES = re.compile(r"offer|newsletter|update me|marketing|promotion|insurance|donat|\bagree\b|consent|share my|send me", re.I)
+# a script that English-speaking software reads out as noise unless it is told the language
+_INDIC = re.compile("[\u0900-\u0D7F]")
+_INDIC_CODES = re.compile(r"(?:hi|mr|ne|sa|kok|bho|mai|doi|bn|as|mni|pa|gu|or|ta|te|kn|ml|si)\b", re.I)
 _COMMON_FONTS = {"inter", "roboto", "poppins", "outfit", "montserrat", "open sans", "lato", "dm sans", "work sans", "space grotesk"}
 _PLAIN_FONTS = {"system-ui", "sans-serif", "serif", "monospace", "-apple-system", "blinkmacsystemfont", "segoe ui", "arial",
                 "helvetica", "helvetica neue", "georgia", "ui-sans-serif", "ui-monospace", "inherit"}
 
 
 def check_design(files: dict[str, str], kind: str = "page", facts: str = "") -> list[Finding]:
-    """files: {path: text} for the .html, .css and .js of one design. kind: page, screen, film or still (see studio.KINDS).
+    """files: {path: text} for the .html, .css and .js of one design. kind: page or screen (see studio.KINDS).
     facts: everything the person said. A number used as proof that is not in it is reported as invented."""
     out: list[Finding] = []
 
@@ -172,18 +205,15 @@ def check_design(files: dict[str, str], kind: str = "page", facts: str = "") -> 
     chosen = {f for f in fonts if f not in _PLAIN_FONTS}
     if chosen and chosen <= _COMMON_FONTS:
         add("tell", "common-font", f"the only type is {', '.join(sorted(chosen))}, which every template uses", first)
-    if kind == "film":
-        if m := re.search(r"Math\.random|Date\.now|performance\.now|new Date\(\)", all_js):
-            add("must", "not-repeatable", f"{m[0]} makes frames that differ each time they are drawn; use the frame number and a "
-                                          "seeded number instead", first)
-    else:
-        moves = re.search(r"requestAnimationFrame|\.animate\(", all_js) or re.search(r"@keyframes|transition\s*:", all_css)
-        if moves and "prefers-reduced-motion" not in all_css + all_js:
-            add("must", "no-calm-version", "things move, but there is no version for people who ask for less movement "
-                                           "(prefers-reduced-motion)", first)
-        if len(re.findall(r"IntersectionObserver", all_js)) and re.search(r"opacity\s*:\s*0\b", all_css) \
-                and re.search(r"translateY\(|translate\s*:\s*0\s", all_css):
-            add("tell", "fade-up", "parts fade and slide up as the page scrolls", first)
+    moves = re.search(r"requestAnimationFrame|\.animate\(", all_js) or re.search(r"@keyframes|transition\s*:", all_css)
+    if moves and "prefers-reduced-motion" not in all_css + all_js:
+        add("must", "no-calm-version", "things move, but there is no version for people who ask for less movement "
+                                       "(prefers-reduced-motion)", first)
+    if len(re.findall(r"IntersectionObserver", all_js)) and re.search(r"opacity\s*:\s*0\b", all_css) \
+            and re.search(r"translateY\(|translate\s*:\s*0\s", all_css):
+        add("tell", "fade-up", "parts fade and slide up as the page scrolls", first)
+    if kind == "page" and re.search(r"""["'](?:wheel|mousewheel|touchmove)["']|\bonwheel\b""", all_js) and "preventDefault" in all_js:
+        add("must", "scroll-taken", "the page takes the scroll over; let it scroll in the normal way and follow it", first)
     if re.search(r"outline\s*:\s*(?:none|0)\b", all_css) and ":focus-visible" not in all_css:
         add("must", "no-focus", "the outline that shows where the keyboard is was removed and not replaced (:focus-visible)", first)
     return out
@@ -196,12 +226,15 @@ def _check_page(n: str, p: _Page, kind: str, facts: str, add) -> None:
         add("must", "no-language", "the page does not say which language it is in (html lang), so screen readers guess", n)
     if not p.title.strip():
         add("must", "no-title", "the page has no title", n)
-    if kind in ("page", "screen"):
-        view = [a.get("content", "") for t, a in p.tags if t == "meta" and a.get("name") == "viewport"]
-        if not view:
-            add("must", "no-phone-layout", "there is no viewport line, so phones show a tiny desktop page", n)
-        elif re.search(r"user-scalable\s*=\s*no|maximum-scale\s*=\s*1\b", view[0]):
-            add("must", "no-zoom", "people cannot zoom in", n)
+    if "h1" not in attrs:
+        add("must", "no-heading", "there is no main heading (h1) that says what this is", n)
+    view = [a.get("content", "") for t, a in p.tags if t == "meta" and a.get("name") == "viewport"]
+    if not view:
+        add("must", "no-phone-layout", "there is no viewport line, so phones show a tiny desktop page", n)
+    elif re.search(r"user-scalable\s*=\s*no|maximum-scale\s*=\s*1\b", view[0]):
+        add("must", "no-zoom", "people cannot zoom in", n)
+    if _INDIC.search(text) and not any(_INDIC_CODES.match(a.get("lang", "")) for _, a in p.tags):
+        add("must", "language-part", "there are words in an Indian script, but nothing says which language they are in (lang)", n)
     labels = {a.get("for") for t, a in p.tags if t == "label"}
     wrapped = any(t == "label" and "for" not in a for t, a in p.tags)
     for t, a in p.tags:
@@ -214,8 +247,22 @@ def _check_page(n: str, p: _Page, kind: str, facts: str, add) -> None:
         if t in ("input", "select", "textarea") and a.get("type") not in ("hidden", "submit", "button") and not wrapped \
                 and not (a.get("aria-label") or a.get("aria-labelledby") or a.get("id") in labels and a.get("id")):
             add("must", "no-label", f"a <{t}> has no label", n)
+        if t in ("video", "audio") and "autoplay" in a and "muted" not in a:
+            add("must", "noise", "sound starts by itself", n)
+        if "false" in a.get("onpaste", "") or "preventDefault" in a.get("onpaste", ""):
+            add("must", "no-paste", "people cannot paste into a field", n)
     if any(not b.strip() for b in p.buttons):
         add("must", "silent-button", "a button has no words and no aria-label", n)
+    if any(not a.strip() for a in p.links):
+        add("must", "silent-link", "a link has no words, and its picture has none either", n)
+    if m := _HURRY.search(text):
+        if m[0].lower() not in facts.lower():
+            add("must", "hurry", f"{m[0]!r} hurries people, and nobody said it is true", n)
+    for words in p.buttons + p.links:
+        if _SHAMING.search(words.strip()):
+            add("must", "shaming", f"{words.strip()[:60]!r} makes people feel bad for saying no", n)
+    if m := next((t for t in p.ticked if _AGREES.search(t)), None):
+        add("must", "ticked", f"the box {m[:60]!r} is ticked before anyone chose it", n)
     if m := _FILLER.search(text):
         add("must", "filler", f"filler text was left in: {m[0]!r}", n)
     said = re.sub(r"[\s,]", "", facts.lower())
@@ -250,6 +297,9 @@ def _check_css(n: str, css: str, names: dict[str, str], fonts: set[str], add) ->
                                         f"{'3' if size >= 24 else '4.5'} is needed)", n)
         if (size := _px(d.get("font-size", ""))) and size < 12:
             add("must", "tiny", f"{sel[:60]!r}: text of {size:.0f} px is too small to read", n)
+        if size and 12 <= size < 16 and re.search(r"(?:^|[\s,>])(?:input|select|textarea)(?![\w-])[^\s]*\s*(?:,|$)", sel) \
+                and not re.search(r"checkbox|radio|range|submit|button", sel):
+            add("must", "field-zoom", f"{sel[:60]!r}: an iPhone zooms in on a field with letters smaller than 16 px", n)
         whole = " ".join(d.values())
         if "gradient(" in whole:
             hues = [_hue(c) for c in (_colour(h, names) for h in re.findall(r"#[0-9a-fA-F]{3,6}\b|var\(--[\w-]+\)", whole)) if c]
