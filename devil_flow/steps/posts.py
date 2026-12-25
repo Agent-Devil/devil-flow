@@ -1,10 +1,10 @@
-"""Look at a post before anybody is asked to approve it: its text, and the picture behind the link.
+"""Look at a post before anybody is asked to approve it: its text, and the picture or video behind the link.
 
 Sites such as Instagram refuse a picture of the wrong kind or shape, but only once it is sent, which is after the
 approval. The writer then hears it last. Here the limits stand in the flow (`rules`), so every site has its own.
 
 The size is read from the first bytes of the file; no picture library is needed. A picture that a phone turned only by
-a mark in the file (EXIF) counts as it is stored.
+a mark in the file (EXIF) counts as it is stored. Of a video only the parts that say what it is are loaded.
 """
 from __future__ import annotations
 
@@ -18,7 +18,8 @@ from .. import outgoing
 from ..errors import TransientError
 from .base import StepType
 
-NUMBERS = ("most_letters", "most_hashtags", "most_names", "most_mb", "narrowest", "widest")
+NUMBERS = ("most_letters", "most_hashtags", "most_names", "most_mb", "narrowest", "widest", "video_most_mb", "shortest_s", "longest_s")
+LISTS = ("kinds", "video_kinds")
 MADE_UP = re.compile(r"(^|\.)(example(\.(com|net|org))?|test|invalid)$")  # names kept free for examples (RFC 2606)
 SHAPE_ROOM = 0.01  # 1200 x 628 is sold everywhere as 1.91:1
 
@@ -51,43 +52,90 @@ def look_at(raw: bytes) -> tuple[str | None, int, int]:
     return None, 0, 0
 
 
+PART = 1_000_000  # bytes of a video that are loaded at a time
+
+
+def _boxes(raw: bytes, i: int = 0):
+    """(name, start of its content, end) of the boxes an MP4 or MOV file is made of. The last end can lie outside `raw`."""
+    while i + 8 <= len(raw):
+        size, start = int.from_bytes(raw[i:i + 4], "big"), i + 8
+        if size == 1:
+            size, start = int.from_bytes(raw[i + 8:i + 16], "big"), i + 16
+        end = i + size if size else 1 << 62  # 0: up to the end of the file
+        if end < start:
+            return
+        yield raw[i + 4:i + 8], start, end
+        i = end
+
+
+def video_kind(raw: bytes) -> str | None:
+    if raw[4:8] == b"ftyp":
+        return None if look_at(raw)[0] else "MOV" if raw[8:12] == b"qt  " else "MP4"
+    if raw[4:8] in (b"moov", b"mdat", b"wide"):  # older MOV files have no mark at the front
+        return "MOV"
+    return "WebM" if raw[:4] == b"\x1aE\xdf\xa3" else "AVI" if raw[:4] == b"RIFF" and raw[8:12] == b"AVI " else None
+
+
+def length(raw: bytes) -> tuple[float | None, int | None]:
+    """(seconds, where to read on). The length stands in the index (moov), which many phones write behind the pictures."""
+    end = 0
+    for name, start, end in _boxes(raw):
+        if name == b"moov":
+            for inner, at, _ in _boxes(raw, start):
+                if inner == b"mvhd" and at + 32 <= len(raw):
+                    wide = raw[at] == 1
+                    unit = int.from_bytes(raw[at + 20:at + 24] if wide else raw[at + 12:at + 16], "big")
+                    many = int.from_bytes(raw[at + 24:at + 32] if wide else raw[at + 16:at + 20], "big")
+                    return (many / unit if unit and many else None), None
+                break  # it always comes first
+            return None, None
+    return None, end if len(raw) <= end < 1 << 62 else None
+
+
+def _whole(headers) -> int | None:
+    """The size of a file of which we loaded a part."""
+    said = (headers.get("Content-Range") or "").rpartition("/")[2] or headers.get("Content-Length") or ""
+    return int(said) if said.isdecimal() else None
+
+
 class PostCheckStep(StepType):
     name = "post.check"
     side_effect = "read"
     connector = "http"
-    params = {"text": {"type": "string"}, "picture": {"type": "string"}, "rules": {"type": "object", "required": True}}
+    params = {"text": {"type": "string"}, "picture": {"type": "string"}, "video": {"type": "string"}, "rules": {"type": "object", "required": True}}
     description = ("Check a post before it goes to an approver. text and picture (a link) are each needed when given here. rules: "
                    "most_letters, most_hashtags, most_names (@ names), kinds ([\"JPEG\"]), most_mb, narrowest and widest (width divided "
-                   "by height). Outputs ok, problems (a list of sentences for the writer), picture (what it is, for the approver) and link (the "
-                   "picture's address as the web writes it: use this one when posting).")
+                   "by height). With a link in video that one is looked at instead of the picture; its rules are video_kinds ([\"MP4\", "
+                   "\"MOV\"]), video_most_mb, shortest_s and longest_s. Outputs ok, problems (a list of sentences for the writer), picture (what it is, for the approver), video (true "
+                   "or false) and link (the picture's or video's address as the web writes it: use this one when posting).")
 
     def line(self, p):
-        return "http://" + (urlsplit(str(p.get("picture") or "")).hostname or "")
+        return "http://" + (urlsplit(str(p.get("video") or p.get("picture") or "")).hostname or "")
 
     def check(self, step, flow):
         rules = step.params.get("rules")
         if not isinstance(rules, dict):
             return []
-        problems = [f"rules: unknown rule '{k}'" for k in rules if k not in (*NUMBERS, "kinds")]
+        problems = [f"rules: unknown rule '{k}'" for k in rules if k not in (*NUMBERS, *LISTS)]
         problems += [f"rules: {k} must be a number" for k in NUMBERS
                      if k in rules and not str(rules[k]).startswith("=") and (isinstance(rules[k], bool) or not isinstance(rules[k], (int, float)))]
-        if not isinstance(rules.get("kinds", []), list):
-            problems.append('rules: kinds must be a list, like ["JPEG"]')
+        problems += [f'rules: {k} must be a list, like ["{like}"]' for k, like in zip(LISTS, ("JPEG", "MP4")) if not isinstance(rules.get(k, []), list)]
         return problems
 
     def run(self, ctx, p):
         rules, wrong, about, link = p["rules"], [], None, None
         if "text" in p:
             wrong += self._text(str(p["text"] or ""), rules)
-        if "picture" in p:
-            link = str(p["picture"] or "").strip().replace(" ", "%20")
+        what = "video" if p.get("video") else "picture"
+        if what in p:
+            link = str(p[what] or "").strip().replace(" ", "%20")
             try:
                 link = outgoing.written(link) if link.startswith("https://") else link
-                more, about = self._picture(link, rules)
+                more, about = self._file(link, rules, what)
             except outgoing.NotAllowed as e:
-                more = [f"The link to the picture can't be used: {e}."]
+                more = [f"The link to the {what} can't be used: {e}."]
             wrong += more
-        return {"ok": not wrong, "problems": wrong, "picture": about, "link": link}
+        return {"ok": not wrong, "problems": wrong, "picture": about, "video": what == "video", "link": link}
 
     @staticmethod
     def _text(text, rules):
@@ -101,29 +149,60 @@ class PostCheckStep(StepType):
                 wrong.append(f"The text has {have:,} {what}; at most {most:,} are allowed.")
         return wrong
 
-    def _picture(self, url, rules):
+    def _file(self, url, rules, what):
         """(what is wrong with it, what it is)"""
         if not url.startswith("https://"):
-            return ["The picture must be a link that starts with https://."], None
+            return [f"The {what} must be a link that starts with https://."], None
         try:
             if MADE_UP.search(urlsplit(url).hostname.lower()):
                 return [], "not looked at: a made-up address"
+            if what == "video":
+                return self._video(url, rules)
             _, headers, raw = outgoing.fetch("GET", url, {"Accept": "image/*"}, None, 30, public=True)
         except outgoing.TooBig:
             return [f"The picture is larger than {outgoing.BIGGEST // 1_000_000} MB."], None
         except urllib.error.HTTPError as e:
             if e.code in (404, 410):
-                return [f"There is no picture at this link (HTTP {e.code})."], None
+                return [f"There is no {what} at this link (HTTP {e.code})."], None
             if e.code in (408, 425, 429) or e.code >= 500:
-                raise TransientError(f"HTTP {e.code} from the site with the picture")
+                raise TransientError(f"HTTP {e.code} from the site with the {what}")
             return [], f"could not be looked at: its site answered HTTP {e.code}"  # to us; it may well let others in
         except (urllib.error.URLError, TimeoutError, ConnectionError) as e:
             why = getattr(e, "reason", e)
             if getattr(why, "errno", None) == socket.EAI_NONAME:
-                return ["The link to the picture names a site that does not exist."], None
+                return [f"The link to the {what} names a site that does not exist."], None
             if isinstance(why, ssl.SSLCertVerificationError):
-                return ["The picture's site has an expired or wrong certificate, so others will not open the link either."], None
+                return [f"The {what}'s site has an expired or wrong certificate, so others will not open the link either."], None
             raise TransientError(f"could not reach {outgoing.shown(url)}: {e}")
+        return self._picture(headers, raw, rules)
+
+    @staticmethod
+    def _video(url, rules):
+        def part(at):
+            return outgoing.fetch("GET", url, {"Accept": "video/*", "Range": f"bytes={at}-{at + PART - 1}"}, None, 30, public=True, first=PART)
+        _, headers, raw = part(0)
+        kind = video_kind(raw)
+        if kind is None:
+            page = "text/html" in (headers.get("Content-Type") or "")
+            return ["The link opens a web page, not the video itself." if page else "The link does not lead to a video."], None
+        size, (seconds, further) = _whole(headers), length(raw)
+        if further and size and further < size:
+            status, _, rest = part(further)
+            seconds = length(rest)[0] if status == 206 else None  # 200: the site only gives the file from its start
+        wrong, kinds, most = [], rules.get("video_kinds"), rules.get("video_most_mb")
+        if kinds and kind not in kinds:
+            wrong.append(f"The video is a {kind} file; it must be {' or '.join(kinds)}.")
+        if most is not None and size and size > most * 1_000_000:
+            wrong.append(f"The video has {size / 1_000_000:,.0f} MB; at most {most:g} are allowed.")
+        if seconds and rules.get("shortest_s") is not None and seconds < rules["shortest_s"]:
+            wrong.append(f"The video is {seconds:.1f} seconds long; it must be at least {rules['shortest_s']:g}.")
+        if seconds and rules.get("longest_s") is not None and seconds > rules["longest_s"]:
+            wrong.append(f"The video is {seconds / 60:.1f} minutes long; at most {rules['longest_s'] / 60:g} are allowed.")
+        about = [f"{kind} video", *([f"{seconds:.0f} seconds"] if seconds else ["length not known"]), *([f"{size / 1_000_000:.1f} MB"] if size else [])]
+        return wrong, ", ".join(about)
+
+    @staticmethod
+    def _picture(headers, raw, rules):
         kind, wide, high = look_at(raw)
         if kind is None:
             page = "text/html" in (headers.get("Content-Type") or "")

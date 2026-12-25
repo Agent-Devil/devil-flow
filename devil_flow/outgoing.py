@@ -223,24 +223,28 @@ def said(e: urllib.error.HTTPError, most: int) -> bytes:
         return b""
 
 
-def fetch(method: str, url: str, headers: dict, data: bytes | None, timeout: float, public: bool = False, longest: float | None = None):
+def fetch(method: str, url: str, headers: dict, data: bytes | None, timeout: float, public: bool = False, longest: float | None = None,
+          first: int | None = None):
     """(status, headers, body). `public`: the address must be on the internet, for a link that somebody typed in.
-    `longest`: seconds for the whole of it, instead of LONGEST_ANSWER for the answer. Raises
+    `longest`: seconds for the whole of it, instead of LONGEST_ANSWER for the answer. `first`: only so many bytes of a
+    large file, the rest is not loaded. Raises
     HTTPError for 3xx, 4xx and 5xx, NotAllowed, TooBig, or OSError when it can't connect."""
     url = written(url)
     try:
-        return _fetch(method, url, headers, data, timeout, public, longest)
+        return _fetch(method, url, headers, data, timeout, public, longest, first)
     except http.client.HTTPException as e:  # nonsense, or it stopped in the middle
         raise ConnectionError(f"the answer could not be read ({type(e).__name__})") from None
 
 
-def _fetch(method, url, headers, data, timeout, public, longest):
+def _fetch(method, url, headers, data, timeout, public, longest, first):
     began = time.monotonic()
     req = urllib.request.Request(url, data=data, headers=headers, method=method)
     with _opener(public).open(req, timeout=timeout) as resp:
         body, end = bytearray(), began + longest if longest else time.monotonic() + max(timeout, LONGEST_ANSWER)
         while chunk := resp.read1(65536):
             body += chunk
+            if first and len(body) >= first:
+                return resp.status, resp.headers, bytes(body[:first])
             if len(body) > BIGGEST:
                 raise TooBig(f"the answer is larger than {BIGGEST // 1_000_000} MB")
             if time.monotonic() > end:  # `timeout` is only for each wait, and a drop now and then would go on for ever

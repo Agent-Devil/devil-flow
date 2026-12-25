@@ -30,11 +30,11 @@ def pictures(sites, monkeypatch):  # noqa: F811
     """https://pics.shop.in is a server of this test."""
     site, real = sites[0], outgoing.fetch
 
-    def fetch(method, url, headers, data, timeout, public=False):
+    def fetch(method, url, headers, data, timeout, public=False, **kw):
         if url.startswith("https://pics.shop.in"):
             assert public  # a link that somebody typed in may not lead into the server's own network
-            return real(method, site.url + url[len("https://pics.shop.in"):], headers, data, timeout)
-        return real(method, url, headers, data, timeout, public)
+            return real(method, site.url + url[len("https://pics.shop.in"):], headers, data, timeout, **kw)
+        return real(method, url, headers, data, timeout, public, **kw)
     monkeypatch.setattr(outgoing, "fetch", fetch)
     return site
 
@@ -81,7 +81,7 @@ def test_a_link_that_leads_elsewhere(engine, pictures, reply, problem):
 def test_a_site_that_only_refuses_us_does_not_stop_the_post(engine, pictures):
     pictures.reply = (403, {}, b"")
     got = check(engine, picture="https://pics.shop.in/a.jpg")
-    assert got == {"ok": True, "problems": [], "picture": "could not be looked at: its site answered HTTP 403", "link": "https://pics.shop.in/a.jpg"}
+    assert got == {"ok": True, "problems": [], "video": False, "picture": "could not be looked at: its site answered HTTP 403", "link": "https://pics.shop.in/a.jpg"}
 
 
 def test_a_site_that_is_away_is_asked_again(engine, pictures):
@@ -176,3 +176,82 @@ def test_the_writer_hears_about_the_picture_before_the_approver_is_asked(engine,
     assert r.engine.approvals(cid)[0]["request"]["facts"]["picture"] == "JPEG, 1080 x 1350"
     r.decide(cid)
     assert r.live()[0]["media_url"] == "https://pics.shop.in/good.jpg"
+
+
+# ------------------------------------------------------------------ videos
+
+VIDEO = {"video_kinds": ["MP4", "MOV"], "video_most_mb": 3, "shortest_s": 3, "longest_s": 900}
+
+
+def box(name, content):
+    return struct.pack(">I", 8 + len(content)) + name + content
+
+
+def video(seconds, brand=b"isom", frames=2000, index_first=True, version=0):
+    head = b"\x00" * 4 + bytes(8) + struct.pack(">II", 1000, int(seconds * 1000)) if version == 0 else b"\x01" + bytes(19) + struct.pack(">IQ", 1000, int(seconds * 1000))
+    index, pictures = box(b"moov", box(b"mvhd", head + bytes(80))), box(b"mdat", bytes(frames))
+    return box(b"ftyp", brand + bytes(8)) + (index + pictures if index_first else pictures + index)
+
+
+def serve(site, raw, ranges=True):
+    """A file host: it gives the part that was asked for, or always the whole file."""
+    def reply(path):
+        asked = site.got[-1][2].get("range")
+        if not (ranges and asked):
+            return 200, {"Content-Length": str(len(raw))}, raw
+        a, b = (int(x) for x in asked[6:].split("-"))
+        return 206, {"Content-Range": f"bytes {a}-{min(b, len(raw) - 1)}/{len(raw)}"}, raw[a:b + 1]
+    site.reply = reply
+
+
+@pytest.mark.parametrize("raw, ranges, about, problem", [
+    (video(12), True, "MP4 video, 12 seconds, 0.0 MB", None),
+    (video(12, b"qt  ", version=1), False, "MOV video, 12 seconds, 0.0 MB", None),
+    (video(12, frames=2_000_000, index_first=False), True, "MP4 video, 12 seconds, 2.0 MB", None),  # as phones write it
+    (video(12, frames=2_000_000, index_first=False), False, "MP4 video, length not known, 2.0 MB", None),
+    (video(2), True, None, "The video is 2.0 seconds long; it must be at least 3."),
+    (video(1200), True, None, "The video is 20.0 minutes long; at most 15 are allowed."),
+    (video(12, frames=5_000_000), True, None, "The video has 5 MB; at most 3 are allowed."),
+    (b"\x1aE\xdf\xa3" + bytes(50), True, None, "The video is a WebM file; it must be MP4 or MOV."),
+    (jpeg(900, 900), True, None, "The link does not lead to a video."),
+    (video(12)[:30], True, "MP4 video, length not known, 0.0 MB", None)])
+def test_a_video_the_site_would_refuse_is_named(engine, pictures, raw, ranges, about, problem):
+    serve(pictures, raw, ranges)
+    got = check(engine, video="https://pics.shop.in/a.mp4", rules=VIDEO)
+    assert got["problems"] == ([problem] if problem else []) and got["video"] is True
+    assert about is None or got["picture"] == about
+
+
+def test_a_real_video_file(tmp_path):
+    import shutil
+    import subprocess
+
+    from devil_flow.steps.posts import length, video_kind
+    if not shutil.which("ffmpeg"):
+        pytest.skip("no ffmpeg here")
+    for name, more, kind in (("a.mp4", ["-movflags", "+faststart"], "MP4"), ("b.mov", [], "MOV")):
+        subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "testsrc=d=4:s=180x320", *more, str(tmp_path / name)], check=True)
+        raw = (tmp_path / name).read_bytes()
+        assert video_kind(raw) == kind and length(raw) == (4.0, None)
+
+
+def test_a_video_goes_out_as_a_reel(engine, clock, world, pictures):  # noqa: F811
+    r = Runner(engine, clock, world)
+    serve(pictures, video(12))
+    cid = r.start("instagram_post", {**post(), "image_url": None, "video_url": "https://pics.shop.in/reel.mp4"})
+    ask = r.engine.approvals(cid)[0]["request"]
+    assert ask["facts"]["picture"].startswith("MP4 video, 12 seconds") and "https://pics.shop.in/reel.mp4" in ask["message"]
+    r.decide(cid)
+    assert (r.live()[0]["media_type"], r.live()[0]["media_url"]) == ("VIDEO", "https://pics.shop.in/reel.mp4")
+
+
+def test_a_writer_may_send_a_picture_instead_of_a_bad_video(engine, clock, world, pictures):  # noqa: F811
+    r = Runner(engine, clock, world)
+    serve(pictures, video(1))
+    cid = r.start("instagram_post", {**post(), "image_url": None, "video_url": "https://pics.shop.in/reel.mp4"})
+    assert r.steps(cid)["fix"] == "waiting"
+    pictures.reply = (200, {}, jpeg(1080, 1350))
+    r.engine.complete_human(cid, "fix", {"image_url": "https://pics.shop.in/good.jpg"}, actor="asha")
+    r.run()
+    r.decide(cid)
+    assert (r.live()[0]["media_type"], r.live()[0]["media_url"]) == ("IMAGE", "https://pics.shop.in/good.jpg")

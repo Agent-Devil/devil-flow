@@ -359,7 +359,7 @@ def test_the_demo_leaves_approvals_and_tasks_waiting_for_the_screen(world):
         assert sorted(a["approver"] for a in d.engine.approvals(status="pending")) == [
             "brand_manager", "brand_manager", "marketing_head"]
         for a in d.engine.approvals(status="pending"):  # what the approver needs is in the request itself
-            assert a["request"]["message"].startswith("Publish this post") and a["request"]["facts"]["image"]
+            assert a["request"]["message"].startswith("Publish this post") and a["request"]["facts"]["link"]
         assert set(d.keys()) == set(demo.PEOPLE)
         json.dumps(d.engine.cases())
     finally:

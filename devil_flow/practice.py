@@ -389,10 +389,16 @@ def make_handler(world: World):
                     cap, img = b.get("caption") or "", b.get("image_url") or ""
                     if len(cap) > 2200:
                         return 400, {"error": {"message": "caption is longer than 2,200 characters"}}
+                    if b.get("media_type") == "REELS":
+                        img = b.get("video_url") or ""
+                        if "image_url" in b:
+                            return 400, {"error": {"message": "a reel takes video_url, not image_url"}}
+                    elif "video_url" in b:
+                        return 400, {"error": {"message": "video_url needs media_type REELS"}}
                     if not img.startswith("https://"):
-                        return 400, {"error": {"message": "image_url must be a public https link"}}
+                        return 400, {"error": {"message": "image_url or video_url must be a public https link"}}
                     cid = w.next_id("igc")
-                    w.ig_containers[cid] = {"id": cid, "account": account, "caption": cap, "image_url": img,
+                    w.ig_containers[cid] = {"id": cid, "account": account, "caption": cap, "image_url": img, "kind": "VIDEO" if b.get("video_url") else "IMAGE",
                                             "status": w.ig_new, "published_as": None}
                     return 200, {"id": cid}
                 if what == "media_publish" and method == "POST":
@@ -407,7 +413,7 @@ def make_handler(world: World):
                                                "error_user_msg": "The media is not ready for publishing, please wait for a moment"}}
                     mid = w.next_id("igm")
                     c["published_as"] = mid
-                    w.ig_media.setdefault(account, []).append({"id": mid, "caption": c["caption"],
+                    w.ig_media.setdefault(account, []).append({"id": mid, "caption": c["caption"], "media_type": c["kind"],
                                                                "media_url": c["image_url"], "timestamp": time.time()})
                     return 200, {"id": mid}
                 if what == "media" and method == "GET":

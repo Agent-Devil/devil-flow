@@ -1,7 +1,7 @@
 {
   "flow": "instagram_post",
   "name": "Marketing post: check, approve, publish to Instagram",
-  "description": "One case per draft post from the content team. The text and the picture behind the link are checked against Instagram's limits. Drafts that break them go back to the writer, and the corrected draft is checked again. Nothing is published until the brand manager approves (the marketing head, when the brand manager wrote the post). Publishing is two calls, as on Instagram: make a draft container, then publish it once Instagram says it is ready; the post is published once even if a step is retried. If it is unclear whether the publish call worked, the flow asks Instagram for the status of the draft container, and a person looks only if that does not settle it.",
+  "description": "One case per draft post from the content team. The text and the picture or video behind the link are checked against Instagram's limits. Drafts that break them go back to the writer, and the corrected draft is checked again. Nothing is published until the brand manager approves (the marketing head, when the brand manager wrote the post). Publishing is two calls, as on Instagram: make a draft container, then publish it once Instagram says it is ready; the post is published once even if a step is retried. If it is unclear whether the publish call worked, the flow asks Instagram for the status of the draft container, and a person looks only if that does not settle it.",
   "case_key": "=trigger.post_id",
   "steps": {
     "check": {
@@ -9,6 +9,7 @@
       "params": {
         "text": "=trigger.caption",
         "picture": "=trigger.image_url",
+        "video": "=trigger.video_url",
         "rules": {
           "most_letters": 2200,
           "most_hashtags": "=coalesce(config.instagram.most_hashtags, 30)",
@@ -16,7 +17,11 @@
           "kinds": ["JPEG"],
           "most_mb": 8,
           "narrowest": 0.8,
-          "widest": 1.91
+          "widest": 1.91,
+          "video_kinds": ["MP4", "MOV"],
+          "video_most_mb": 300,
+          "shortest_s": 3,
+          "longest_s": 900
         }
       }
     },
@@ -34,6 +39,7 @@
       "params": {
         "text": "=coalesce(fix.caption, trigger.caption)",
         "picture": "=coalesce(fix.image_url, trigger.image_url)",
+        "video": "=coalesce(fix.video_url, if(fix.image_url, null, trigger.video_url))",
         "rules": {
           "most_letters": 2200,
           "most_hashtags": "=coalesce(config.instagram.most_hashtags, 30)",
@@ -41,7 +47,11 @@
           "kinds": ["JPEG"],
           "most_mb": 8,
           "narrowest": 0.8,
-          "widest": 1.91
+          "widest": 1.91,
+          "video_kinds": ["MP4", "MOV"],
+          "video_most_mb": 300,
+          "shortest_s": 3,
+          "longest_s": 900
         }
       }
     },
@@ -50,7 +60,8 @@
       "join": "any",
       "params": {
         "caption": "=coalesce(fix.caption, trigger.caption)",
-        "image_url": "=coalesce(check_again.link, check.link)",
+        "image_url": "=if(coalesce(check_again.video, check.video), null, coalesce(check_again.link, check.link))",
+        "video_url": "=if(coalesce(check_again.video, check.video), coalesce(check_again.link, check.link), null)",
         "ok": "=coalesce(check_again.ok, check.ok)",
         "picture": "=coalesce(check_again.picture, check.picture)"
       }
@@ -66,11 +77,11 @@
       "type": "approval.gate",
       "params": {
         "amount": 0,
-        "message": "Publish this post to Instagram? {{ post.caption }}",
+        "message": "Publish this {{ if(post.video_url, 'video to Instagram? ' + post.video_url, 'post to Instagram?') }} {{ post.caption }}",
         "picture": "=post.image_url",
         "facts": {
           "post": "=trigger.post_id",
-          "image": "=post.image_url",
+          "link": "=coalesce(post.video_url, post.image_url)",
           "picture": "=post.picture",
           "written_by": "=trigger.submitted_by"
         },
@@ -99,8 +110,11 @@
         "auth_secret": "instagram_token",
         "json": {
           "caption": "=post.caption",
-          "image_url": "=post.image_url"
+          "image_url": "=post.image_url",
+          "video_url": "=post.video_url",
+          "media_type": "=if(post.video_url, 'REELS', null)"
         },
+        "json_names": {"caption": "caption"},
         "safe_to_resend": true
       }
     },
@@ -125,7 +139,7 @@
           "not_done": ["FINISHED"],
           "wait": ["IN_PROGRESS"],
           "failed": {
-            "ERROR": "Instagram could not prepare this post, so nothing was published. Most often it can't use the picture: it must be a JPEG that anyone can open by its link. Cancel this case and send the post again under a new post id",
+            "ERROR": "Instagram could not prepare this post, so nothing was published. Most often it can't use the file. Anyone must be able to open its link; a picture must be a JPEG, a video an MP4 or MOV saved for the web ('fast start'). Cancel this case and send the post again under a new post id",
             "EXPIRED": "Instagram keeps a prepared post for 24 hours, and that time is over, so nothing was published. Cancel this case and send the post again under a new post id"
           },
           "why": "status"

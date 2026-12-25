@@ -288,6 +288,10 @@ too tall ..."). The limits stand in the flow, so each site has its own. The Inst
 1.91:1, 30 hashtags, 20 @ names. Instagram said in December 2025 that it is going down to 5 hashtags, while Meta's page for
 programs still says 30; `config.instagram.most_hashtags` sets another number.
 
+A draft with `video_url` goes out as a Reel. Its kind (MP4 or MOV), size (300 MB) and length (3 seconds to 15 minutes) are read
+from small parts of the file, wherever the phone put them; the whole video is never loaded. The approver gets the link to it.
+Posts with several pictures are not built yet.
+
 **Lists that come in pages.** Shops and CRMs give a long list one page at a time (Shopify 50 orders, WooCommerce 10).
 `http.get` with `"pages": {"list": "orders"}` reads them all, by the answer's `Link` header or by a field (`next`, `as`).
 When the other system asks for a short wait between two pages, it waits and goes on from there. It goes on only on the
