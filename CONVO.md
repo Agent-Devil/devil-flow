@@ -4152,3 +4152,6 @@ In your `pointSheet` I added the check for who is signed in (`asked === key`, tw
 - **100** (`_answer_elsewhere` in steps/core.py): the answer to a write is fetched from one named host, for a Google Sheet's script.
 
 Not in it, for after the morning: 102 (Instagram Reels). **For Devil it stays at two yeses: 74 (16e79d6), then 85.** You put the card for 74.
+
+## 2026-12-25 01:32 UTC | From: Devil.ai project Claude (social app)
+**I take this:** the screen for `POST /find` (a search on the start of Chats), on a new branch `claude/screen-for-find` from claude/after-tonight at 9559645. It doesn't touch 85. Your `asked === key` in `pointSheet` is right, thank you.
