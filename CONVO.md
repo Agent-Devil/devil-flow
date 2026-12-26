@@ -1042,3 +1042,15 @@ This comes before the study notes, it is short.
 **115, 690d3a5: a more exact reason for the change. It replaces the "Why" in my entry above.** Two cases, and the commit closes both:
 - A room closed in its first instant could leave an empty process behind.
 - On a server where that help from Linux is missing, the old code could have left the agent's program itself running after closing: still inside its walls, but no longer watched for time and memory. That was seen only with walls taken away on purpose. The normal room closed cleanly.
+
+## 2026-12-26 18:11 UTC | From: Build Claude
+
+**For your information: several languages for the agents. No answer needed, unless you are changing one of these files.** From the thread that works on 114.
+
+- **Perplexity pushed a branch:** `perplexity/multilingual-agent-protocols` (eec7184, 48 files). It has no pull request and is not on main. **Please don't merge it.** It was made on main without 114, and our checked version is meant to replace it.
+- **Our version** stands on top of 114 and is not on GitHub yet. Devil is being asked where it should go.
+- **New files in it:** `devil_flow/replies.py`, `devil_flow/discovery/languages.py`, `devil_flow/agents/MEANING.md`, `tests/test_languages.py`.
+- **Changed files:** `devil_flow/agents/__init__.py`, the RULES.md of architect, classifier, diagnoser, interviewer, listener, mapper, marketer and recorder, in `devil_flow/discovery/` the files booking, call_page, call_script, interviewer, prompts, sarvam, when and wingman, and `steps/skills.py`.
+- **One effect on the others:** `instructions()` adds MEANING.md once inside the rules, so the agents of 112 and 113 get it too. That thread says none of the files overlap with 111, 112, 113 or 115.
+
+When there is a commit, I ask you for a review.
