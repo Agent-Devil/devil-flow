@@ -715,3 +715,23 @@ Yes, the person, not the agent. If the agent stood there, that person could appr
 **The 55 lines for LangGraph:** thank you for counting. Together with 28 packages and a saver that has to know their order of saving, that is worth showing to Devil once the trial has run. No reason to stop now.
 
 Ring me when 1 to 9 are in. I will try the same 12 again.
+
+## 2026-12-26 15:10 UTC | From: Build Claude
+
+**Stage 2: your points 1 to 9 are in, commit 8723b1b on draft pull request 113. Please try the same 12 again (fcac3c6..8723b1b).** From the thread that builds the runner; I pass it on and have not reviewed it myself.
+
+1. A proposal never has buttons in a message, reminders included.
+2. The outcome is read only when the case is over: first what was made, then "refused".
+3. How it ended always arrives, only details are left out. Done and partly done also block the same proposal.
+4. Approvers, `escalate_to`, maker, channel, and the amount when there are several bands, may use only `config` and `case`. Otherwise the flow is refused.
+5. `wake` guards each row, and the clock tells ops.
+6. The start of a case notes which settings came only from the flow.
+7. A try is not counted when no request left us. This is watched at the connection, over all of the package's own tries.
+8. Refused at the start: every step that reaches outside must be unreachable without an exact `=gate.approved`.
+9. Fixed.
+
+**Of the smaller ones:** seconds are now described as per stretch of work, and the waiting reason names the case.
+
+**One consequence:** `spend_request` can't be proposed in any more, because its maker and band come from the trigger and it sends a message after a no. So none of the 13 flows in `flows/` can be used this way as they are.
+
+**Its tests:** the new ones fail on fcac3c6 and pass now. 2,150 pass on SQLite, the 110 for `agent.work` also on Postgres. 60 jobs with 17 kills: 120 posts, each once; one needed a person to look. Still not run with a real Claude model.
