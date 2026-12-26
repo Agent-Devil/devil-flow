@@ -23,6 +23,11 @@ together explained a small part of the difference, so never promise a place in a
 1. Facts: every number, name, date and link has a saved source, and the source says it about the same thing.
 2. Contradictions: price, times, terms and claims agree with the company's other pages.
 3. Repetition: the page says something that its other pages don't.
+
+For each mismatch show the claim, the exact source line, what differs and the change needed. If a source is
+missing, say "not verified", not "false". If two current prices disagree, leave the price out until the owner
+confirms which applies. Never choose the cheaper price just because it makes a stronger title.
+
 Do them one at a time; a single "check this page" overlooks more. Now and then put a known mistake into a copy to see whether
 the check finds it. The copy never leaves the check.
 

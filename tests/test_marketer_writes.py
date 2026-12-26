@@ -45,15 +45,47 @@ def test_confidence_is_counted_and_a_topic_nobody_spoke_of_is_dropped():
     assert marketer.topics(None, COMPANY, [])["topics"] == []  # nobody is asked
 
 
+TRAIT = {"trait": "Direct", "means": "price first", "does_not_mean": "rude", "sample": 2, "line": "It costs 400."}
+TEXTS = ["Hello.", "It costs  400. Come by."] + [f"Visit on day {i}." for i in range(8)]
+
+
 def test_a_voice_needs_enough_texts_and_real_lines():
-    trait = {"trait": "Direct", "means": "price first", "does_not_mean": "rude", "sample": 2, "line": "It costs 400."}
-    m = Says({"traits": [trait, {**trait, "sample": 1}, {**trait, "sample": 40}, {**trait, "line": "Cheap!"}]})
-    texts = ["Hello."] + ["It costs 400. Come by."] * 9
-    assert marketer.voice(m, texts) == {"traits": [trait], "samples": 10}
-    with pytest.raises(ValueError, match="too few"):
-        marketer.voice(m, texts[:9] + [" "])
+    m = Says({"traits": [TRAIT, {**TRAIT, "trait": "Other text", "sample": 1}, {**TRAIT, "trait": "No text", "sample": 40},
+                         {**TRAIT, "trait": "Made up", "line": "Cheap!"}, {**TRAIT, "trait": "Empty", "means": " "}]})
+    assert marketer.voice(m, TEXTS) == {"traits": [TRAIT], "samples": 10, "complete": False}
     with pytest.raises(DataError):
-        marketer.voice(Says({"traits": []}), texts)
+        marketer.voice(Says({"traits": []}), TEXTS)
+
+
+@pytest.mark.parametrize("texts", [TEXTS[:9] + [" "], ["Hi!", " HI!  "] * 5, ["Hello."] + ["It costs 400. Come by."] * 9])
+def test_the_same_text_twice_is_one_sample(texts):
+    with pytest.raises(ValueError, match="too few"):
+        marketer.voice(None, texts)  # nobody is asked
+
+
+@pytest.mark.parametrize("names,kept,complete", [("AB", 2, False), (["A", "B", " a "], 2, False), ("ABC", 3, True), ("ABCDEFGH", 6, True)])
+def test_a_voice_is_complete_with_three_different_traits_and_has_six_at_most(names, kept, complete):
+    got = marketer.voice(Says({"traits": [{**TRAIT, "trait": n} for n in names]}), TEXTS + [f"Text {i}" for i in range(15)])
+    assert (len(got["traits"]), got["complete"], got["samples"]) == (kept, complete, 25)
+
+
+def topics_from(sources, messages=("One owner.",), message="One owner."):
+    answer = {"topic": "Missed calls", "reader": "office manager", "problem": "missed calls", "next_step": "check the rota", "adds": "a rota",
+              "key_message": message, "finds": [{"find": i, "quote": "missed calls"} for i in range(1, len(sources) + 1)]}
+    return marketer.topics(Says({"topics": [answer], "dropped": []}), {"key_messages": list(messages)}, [{"source": s, "text": "missed calls"} for s in sources])
+
+
+@pytest.mark.parametrize("sources,confidence", [(["A", "B", ""], "medium"), (["A", "B", None], "medium"), ([" "], "low"), (["A ", "a", ""], "low"), ("ABC", "high")])
+def test_a_find_without_a_source_does_not_raise_the_confidence(sources, confidence):
+    assert topics_from(sources)["topics"][0]["confidence"] == confidence
+
+
+def test_a_topic_carries_one_of_the_companys_key_messages():
+    assert topics_from("A", message=" ONE  owner")["topics"][0]["key_message"] == "One owner."  # as the company wrote it
+    off = topics_from("A", message="Get rich")
+    assert not off["topics"] and "key messages" in off["dropped"][0]
+    for none in ([], [" "]):
+        assert "no key message yet" in marketer.topics(None, {"key_messages": none}, [{"source": "A", "text": "x"}])["dropped"][0]  # nobody is asked
 
 
 def test_a_refusal_offers_only_honest_topics():

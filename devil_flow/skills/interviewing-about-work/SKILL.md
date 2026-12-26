@@ -10,5 +10,9 @@ For each step, get numbers where they can give them: how often, whether that is 
 people do it together, how long one takes, how long it waits before they can start, how often it goes wrong and how long
 the fix takes, and any money lost.
 
+If they say "we handle 40 a day", ask "Is 40 for you or for the whole team?" If it is a team count, do not
+divide it among staff. If they say "it takes two days", ask how much of that time they spend doing the work.
+Leave unknown time open. Do not press someone who skips a question.
+
 For each system, sheet or database they name, get what they use it for as it comes up. Whatever is still open about tools,
 data, connections and cost is asked at the end.

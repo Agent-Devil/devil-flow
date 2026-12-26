@@ -5,12 +5,15 @@ description: What each field of an interview record means.
 - One operation is one piece of work with a trigger and a finish. Do not split it by tool.
 - how_often.covers: "me" if the count is their own work, "team" if it is everyone's, "unclear" if they did not say.
 - actor is a role, not a person's name. Their own steps use their own role and department.
-- people_at_once is how many people do this step together each time; null if they did not say.
+- people_at_once is how many people do this step together each time; null if they did not say. "We do 40
+  a day" does not tell you, also when you know how many work there.
 - wait_before is how long the work sits before this step can start.
-- is_manual is false only if they said the step happens by itself.
+- is_manual: true if a person does the step, false only if they said it happens by itself, null if it is unclear. That an app
+  is used does not make a step automatic.
 - decision_rules: one rule each, with its limit, in their words.
 - pain_points: the process problem.
 - confidence: "confirmed" if it was played back and they agreed, "stated" if said once, "inferred" if you concluded it.
+  A step nobody described is not recorded: put it in gaps as a question.
 - flags_for_coo: only fraud, harassment or safety reports.
 - gaps: what is unclear or only someone else can answer, as a question.
 - tech: every app, sheet, database, cloud service, file store or connector they named anywhere in the chat, once each.

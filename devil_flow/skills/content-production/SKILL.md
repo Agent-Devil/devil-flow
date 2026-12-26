@@ -21,8 +21,8 @@ videos out), so treat it as the usual case, not as this company's way of working
 - The model should watch the whole video with its sound. Still frames miss the action between them.
 - Say what rules a shot out: out of focus, shaky, too dark, or the main person's head cut off. Prefer a subject near the
   centre, so that the shot still works when it is cropped to vertical.
-- Check that each chosen clip exists and that its times lie inside the video. Slide a time that runs over back inside, and
-  mark the clip for a person to look at.
+- Check that each chosen clip exists, starts before it ends and lies inside the video. Slide a time that runs over back
+  inside, and mark the clip for a person to look at.
 - Offer a few versions of the story and let a person pick one before editing. Editing costs the most.
 
 ## Script, captions and sound
@@ -35,5 +35,6 @@ videos out), so treat it as the usual case, not as this company's way of working
 - Placing clips on a timeline is fixed work for code. A person or an AI editor does the polish.
 - An edit usually needs one computer and one signed-in editing tool at a time, so edits queue.
 - An editing tool can say "done" and still place something wrong. Look at the exported file.
-- A person approves the exact caption and picture before anything is public.
+- A person approves the exact file, caption and account before anything is public. A new cut, soundtrack or caption needs a new
+  approval. Permission to edit is not permission to publish.
 - Publish each piece once. If the answer from the platform is unclear, check there before trying again.

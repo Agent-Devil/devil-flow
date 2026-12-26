@@ -24,6 +24,21 @@ from .base import StepType
 _STOP = {"a", "an", "the", "or", "and", "of", "to", "for", "is", "in", "on", "about", "with", "it", "my", "our", "i"}
 
 
+# "I don't want a refund" holds the word "refund" and asks for the opposite. English only, and only plain ways to say it.
+# "No refund yet" and "not delivered" are complaints about the thing, so they still count for it.
+_REFUSED_BEFORE = re.compile(r"\b(?:(?:do|does|did)(?:\s+not|n['’]?t)\s+(?:want|need|require|request|ask\s+for)|not\s+(?:asking|looking)\s+for|"
+                             r"do(?:\s+not|n['’]?t)(?:\s+(?:issue|send|process|give))?)\s+(?:(?:to|for|a|an|the|my|any|this|your)\s+)*$")
+_REFUSED_AFTER = re.compile(r"\s+(?:is\s+)?(?:please|needed|required|necessary|thanks|thank\s+you)\b")
+
+
+def _says_no_to(word: str, text: str) -> bool:
+    for m in re.finditer(rf"\b{re.escape(word)}\b", text):
+        before = text[max(0, m.start() - 60):m.start()]
+        if _REFUSED_BEFORE.search(before) or (re.search(r"\bno\s+$", before) and _REFUSED_AFTER.match(text, m.end())):
+            return True
+    return False
+
+
 def _words(s: str) -> set[str]:
     return {w for w in re.findall(r"[a-z0-9]+", (s or "").lower()) if w not in _STOP and len(w) > 1}
 
@@ -135,15 +150,19 @@ class ClassifyStep(StepType):
 
     @staticmethod
     def _rules(labels, text):
-        words = _words(text)
-        scores = {}
+        words, lower = _words(text), text.lower()
+        hits = {}
         for lab in labels:
             kws = [k.lower() for k in lab["keywords"]] or sorted(_words(lab["description"]) | _words(lab["label"]))
-            scores[lab["label"]] = sum(1 for k in kws if (" " in k and k in text.lower()) or k in words)
+            hits[lab["label"]] = [k for k in kws if (" " in k and k in lower) or k in words]
+        scores = {label: len(found) for label, found in hits.items()}
         total = sum(scores.values())
         best = max(scores, key=scores.get)
         if not total:
             return {"label": None, "confidence": 0.0, "engine": "rules", "scores": scores, "reason": "no keyword found"}
+        if any(_says_no_to(k, lower) for label, found in hits.items() if scores[label] == scores[best] for k in found):
+            return {"label": None, "confidence": 0.0, "engine": "rules", "scores": scores,
+                    "reason": "the message seems to say no to this, so a person has to read it"}
         return {"label": best, "confidence": round(scores[best] / total, 2), "engine": "rules", "scores": scores,
                 "reason": f"{scores[best]} of {total} keyword hits"}
 

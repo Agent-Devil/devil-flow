@@ -44,6 +44,21 @@ def test_classify_rules_picks_a_label_and_flags_unsure():
     assert none["label"] is None and none["needs_human"]
 
 
+@pytest.mark.parametrize("message", ["I do not want a refund. Where is my parcel?", "I don't need a refund.", "Please don’t refund this.",
+                                     "No refund please.", "dont refund me", "I am not asking for a refund", "I didn't want to refund it"])
+def test_a_word_the_message_says_no_to_goes_to_a_person(message):
+    result = ClassifyStep().run(Ctx(), {"item": message, "labels": ["refund", "tracking"], "min_confidence": 0})
+    assert result["label"] is None and result["needs_human"]
+
+
+@pytest.mark.parametrize("message", ["Please refund this.", "I have received no refund.", "You did not refund me.", "The refund has not come.",
+                                     "No tracking number. Please refund me, I want a refund.", "I don't want a replacement. Refund my money please."])
+def test_a_complaint_or_a_no_to_something_else_is_still_sorted(message):
+    labels = [{"label": "refund", "keywords": ["refund", "money", "received"]}, {"label": "replacement", "keywords": ["replacement"]}]
+    result = ClassifyStep().run(Ctx(), {"item": message, "labels": labels})
+    assert result["label"] == "refund" and not result["needs_human"]
+
+
 def test_classify_with_claude_stand_in(engine, world):
     engine.secrets.put("t", "anthropic_api_key", "practice-key")
     doc = {"flow": "c", "case_key": "=trigger.id", "steps": {"sort": {"type": "classify.item", "params": {
