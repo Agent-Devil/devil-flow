@@ -32,7 +32,8 @@ class AgentWorkStep(StepType):
                 What it may propose. Each proposal starts a case of that flow, with the fields as its trigger. The flow needs an
                 approval with a `maker` before everything that reaches outside, and may not move money (proposals.py)
       answer    {"summary": {"type": "string"}}   what it has to say at the end
-      limits    {"usd": 1, "turns": 20, "seconds": 300, "proposals": 3}   for the whole job; seconds without the waiting
+      limits    {"usd": 1, "turns": 20, "seconds": 300, "proposals": 3}   usd, turns and proposals for the whole job,
+                seconds for each stretch of work between two waits
 
     The client has to agree (config ai.agents: true) and to have a Claude key of its own (secret anthropic_api_key).
     Output: {"answer": {...}, "proposals": [{"name", "case", "result"}], "turns", "cost_usd", "cost_whole"}
@@ -127,7 +128,7 @@ class AgentWorkStep(StepType):
         end = job.go(p.get("model") or DEFAULT_MODEL, masker.text(instructions(p.get("agent") or "worker")) + STAND_INS,
                      masker.text(p["job"]) + about, ctx.secret("anthropic_api_key"), address)
         if "waits" in end:
-            raise Suspend("waiting until people have decided what the agent proposed", **end["waits"])
+            raise Suspend(f"waiting until people have decided what the agent proposed in {end['waits']['case']}", **end["waits"])
         ctx.note("the AI agent is done", masked=dict(masker.counts))
         kept = job.place.kept
         return {"answer": masker.unmask(end["answer"]), "proposals": end["results"], "turns": end["turns"] + kept["lost_turns"],

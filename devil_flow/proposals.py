@@ -12,9 +12,10 @@ from __future__ import annotations
 import hashlib
 from typing import Any
 
+from . import expr
 from .contacts import contact, not_a_person
 from .errors import PermanentError
-from .flow import Flow, _path_avoiding, canonical
+from .flow import Flow, canonical
 
 AGENT_STEP = "agent.work"
 LONGEST_NOTE = 300
@@ -34,7 +35,14 @@ def why_not(flow: Flow, registry) -> str | None:
     for sid in gates:
         if "maker" not in flow.steps[sid].params:
             return f"the approval '{sid}' has no maker, so whoever asked could approve it"
-    changes = False
+        p = flow.steps[sid].params
+        bands = p["policy"]["bands"]
+        chosen = {"who may say yes": [[b["approvers"] for b in bands], p.get("escalate_to")], "the maker": p["maker"],
+                  "the channel": p.get("channel"), **({"the amount that chooses between the bands": p.get("amount")} if len(bands) > 1 else {})}
+        for what, value in chosen.items():
+            if any(expr.roots(e) - {"config", "case"} for e in expr.expressions_in(value)):
+                return f"in the approval '{sid}', {what} would depend on what the AI wrote"
+    unasked, changes = _without_a_yes(flow, gates), False
     for sid, step in flow.steps.items():
         st = registry.get(step.type)
         if st is None or step.type == AGENT_STEP or st.side_effect == "money":
@@ -42,11 +50,20 @@ def why_not(flow: Flow, registry) -> str | None:
         if st.side_effect == "pure" and step.type != "human.task":
             continue
         changes = changes or st.side_effect == "write" or step.type == "human.task"
-        if _path_avoiding(flow, sid, gates):
-            return f"step '{sid}' can be reached without an approval"
-        if any(e.src in gates and not (e.when and "approved" in e.when) for e in flow.incoming(sid)):
-            return f"step '{sid}' doesn't ask whether the approval before it was a yes"
+        if sid in unasked:
+            return f"step '{sid}' can be reached without an approval that was a yes"
     return None if changes else "nothing in it changes anything"
+
+
+def _without_a_yes(flow: Flow, gates: set[str]) -> set[str]:
+    """The steps that can come up although no approval on the way said yes."""
+    found, todo = set(), list(flow.roots())
+    while todo:
+        sid = todo.pop()
+        if sid not in found:
+            found.add(sid)
+            todo += [e.dst for e in flow.outgoing(sid) if not (sid in gates and (e.when or "").replace(" ", "") == f"={sid}.approved")]
+    return found
 
 
 def propose(ctx, n: int, name: str, flow_id: str, fields: dict, most: int) -> tuple[str | None, str]:
@@ -63,9 +80,10 @@ def propose(ctx, n: int, name: str, flow_id: str, fields: dict, most: int) -> tu
                 return mine["child"], ""
             if len(rows) >= most:
                 return None, f"this job may make at most {most} proposals"
-            if any(r["what"] == what and r["result"] == "refused" for r in rows):
-                return None, "exactly this was refused before"
-            child, created = eng.start_case(flow_id, fields, config=_config(ctx), actor=ctx.env["case"]["started_by"])
+            before = next((r["result"] for r in rows if r["what"] == what and r["result"] in ("refused", "done", "partly done")), None)
+            if before:
+                return None, f"exactly this was {before} before"
+            child, created = eng.start_case(flow_id, fields, config=_config(ctx, eng), actor=ctx.env["case"]["started_by"])
             if not created:
                 raise _NotStarted("a case for the same thing exists already")
             no = why_not(eng._case_flow(child), eng.registry)
@@ -83,10 +101,10 @@ def propose(ctx, n: int, name: str, flow_id: str, fields: dict, most: int) -> tu
         raise PermanentError(f"the flow '{flow_id}' can't be started: {e}") from e
 
 
-def _config(ctx) -> dict:
+def _config(ctx, engine) -> dict:
     """The client's settings, without what only the agent's own flow brought along."""
-    own = ctx.flow.config
-    return {k: v for k, v in ctx.case["config"].items() if not (k in own and own[k] == v)}
+    start = next(e["data"] for e in engine.journal(ctx.case_id) if e["kind"] == "case_started")
+    return {k: v for k, v in ctx.case["config"].items() if k not in start.get("flow_settings", ())}
 
 
 def of(engine, case_id: str) -> dict | None:
@@ -103,20 +121,16 @@ def on_the_card(ctx, asked: dict) -> dict:
     person = contact(ctx.config, who) if who else None
     if person and person.get("name"):
         whom = f"for {person['name']}"
-    return {**asked, "message": f"Proposed by an AI, {whom}. {asked['message']}",
-            "facts": {**{f"AI wrote: {k}": v for k, v in ctx.trigger.items()}, **asked["facts"],
-                      "note": "What you write with your answer is shown to the AI."}}
+    wrote = {**{f"AI wrote: {k}": v for k, v in ctx.trigger.items()}, "What you write": "is shown to the AI with your answer"}
+    return {**asked, "message": f"Proposed by an AI, {whom}. {asked['message']}", "facts": {**wrote, **asked["facts"], **wrote}}
 
 
 # ---------------------------------------------------------------------- how it ended
 
 def outcome(engine, child: str) -> dict | None:
-    """What became of it, or None while it is open. "Completed" alone says nothing: a refused case is completed too."""
+    """What became of it, or None while it is open. "Completed" alone says nothing: a refused case is completed too. And a no
+    alone says nothing either: another approval may have said yes after it."""
     flow, state, status = engine._case_flow(child), engine.state(child), engine.case(child)["status"]
-    for sid, step in flow.steps.items():
-        said = state.outputs.get(sid)
-        if step.type == "approval.gate" and state.status.get(sid) == "done" and (said or {}).get("approved") is not True:
-            return {"result": "refused", **({"what_the_person_wrote": str(said["note"])[:LONGEST_NOTE]} if (said or {}).get("note") else {})}
     if status == "cancelled":
         done = _outside(engine, flow, state, child)[0]
         return {"result": "partly done" if done else "cancelled", **({"steps": done} if done else {})}
@@ -124,6 +138,10 @@ def outcome(engine, child: str) -> dict | None:
         return None
     done, missing = _outside(engine, flow, state, child)
     if not done:
+        for sid, step in flow.steps.items():
+            said = state.outputs.get(sid) or {}
+            if step.type == "approval.gate" and state.status.get(sid) == "done" and said.get("approved") is not True:
+                return {"result": "refused", **({"what_the_person_wrote": str(said["note"])[:LONGEST_NOTE]} if said.get("note") else {})}
         return {"result": "not done"}
     return {"result": "partly done", "steps": done, "not_made": missing} if missing else {"result": "done", "steps": done}
 
@@ -160,25 +178,34 @@ def mark(engine, case_id: str) -> None:
         engine.store.run("UPDATE agent_proposals SET state = 'over' WHERE child = ? AND state = 'open'", (case_id,))
 
 
-def wake(engine) -> int:
+def wake(engine, tell: bool = False) -> int:
     """Set the steps ready whose proposal is over. Works for all clients. A step that is still on its way to waiting is
-    found the next time."""
+    found the next time. What goes wrong with one of them doesn't hold up the others; with `tell` our ops contact hears it."""
     n = 0
-    for r in engine.store.all("SELECT * FROM agent_proposals WHERE state = 'over' ORDER BY created_at LIMIT 100"):
-        one = engine.for_tenant(r["tenant"])
-        store = one.store
-        with store.tx():
-            store.one(store.lock_case_sql(), (r["case_id"],))
-            task = store.one("SELECT status FROM tasks WHERE case_id = ? AND step_id = ?", (r["case_id"], r["step_id"]))
-            if task["status"] == "waiting":
-                store.run("UPDATE tasks SET status = 'ready', available_at = ? WHERE case_id = ? AND step_id = ?",
-                          (one.clock.now(), r["case_id"], r["step_id"]))
-                one._append(r["case_id"], "step_woken", r["step_id"], {"proposal": r["n"], "case": r["child"]})
-                one._refresh_case(r["case_id"])
-                n += 1
-            if task["status"] not in ("ready", "running"):
-                store.run("UPDATE agent_proposals SET state = 'told' WHERE child = ? AND state = 'over'", (r["child"],))
+    for r in engine.store.all("SELECT * FROM agent_proposals WHERE state = 'over' ORDER BY created_at"):
+        try:
+            one = engine.for_tenant(r["tenant"])
+            with one.store.tx():
+                n += _wake_one(one, r)
+        except Exception as e:  # noqa: BLE001
+            if tell:
+                print(f"waking the agent in {r['case_id']}, step {r['step_id']}: {type(e).__name__}: {e}", flush=True)
+                engine.for_tenant(r["tenant"])._keeps_failing(r["case_id"], r["step_id"], "going on after a proposal was decided", e)
     return n
+
+
+def _wake_one(engine, r: dict) -> bool:
+    store = engine.store
+    store.one(store.lock_case_sql(), (r["case_id"],))
+    status = store.one("SELECT status FROM tasks WHERE case_id = ? AND step_id = ?", (r["case_id"], r["step_id"]))["status"]
+    if status == "waiting":
+        store.run("UPDATE tasks SET status = 'ready', available_at = ? WHERE case_id = ? AND step_id = ?",
+                  (engine.clock.now(), r["case_id"], r["step_id"]))
+        engine._append(r["case_id"], "step_woken", r["step_id"], {"proposal": r["n"], "case": r["child"]})
+        engine._refresh_case(r["case_id"])
+    if status not in ("ready", "running"):
+        store.run("UPDATE agent_proposals SET state = 'told' WHERE child = ? AND state = 'over'", (r["child"],))
+    return status == "waiting"
 
 
 def drop(engine, case_id: str, step_id: str | None, actor: str) -> None:

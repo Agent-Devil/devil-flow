@@ -351,7 +351,9 @@ class Engine:
                 (case_id, flow_ref[0], flow_id, flow.version, tenant, key, dumps(trigger), dumps(cfg), int(dry_run), now, now, GENESIS))
             self._append(case_id, "case_started", None,
                          {"flow": flow_id, "version": flow.version, "case_key": key, "trigger": trigger,
-                          "dry_run": dry_run, "flow_hash": flow.doc_hash()}, actor)
+                          "dry_run": dry_run, "flow_hash": flow.doc_hash(),
+                          **({"flow_settings": sorted(set(flow.config) - set(config or {}))}  # not the client's own
+                             if any(s.type == proposals.AGENT_STEP for s in flow.steps.values()) else {})}, actor)
             if flow.private:
                 self.store.run("INSERT INTO private_cases (case_id, tenant) VALUES (?, ?)", (case_id, tenant))
             self._involve(case_id, actor, "started")
@@ -1122,9 +1124,11 @@ class Engine:
                 "approve": {"decision": "approve", "sig": sign(aid, "approve")},
                 "reject": {"decision": "reject", "sig": sign(aid, "reject")}}
         locked = needs_lock(self.store, self.case(case_id)["tenant"], request)
-        if request.get("failed") or locked:  # not a thing to say yes to from a message
+        by_ai = proposals.of(self, case_id) is not None  # a message doesn't show what it wrote
+        if request.get("failed") or locked or by_ai:  # not a thing to say yes to from a message
             body = {k: v for k, v in body.items() if k not in ("approve", "reject")} | {
-                "text": text + (" A check failed. Open the app to read it." if request.get("failed") else " Open the app to answer.")}
+                "text": text + (" A check failed. Open the app to read it." if request.get("failed") else
+                                " Open the app to read what it wrote." if by_ai else " Open the app to answer.")}
         self.enqueue_message(case_id, to, a.get("address", a["id"]), body)
 
     def _remind_approver(self, approval_id: str) -> None:
@@ -1249,7 +1253,7 @@ class Engine:
         forget_personal(self.store, self.clock.now())
         self.storage.warn(self)
         keep_alive(self)
-        proposals.wake(self)  # also done when a worker has nothing to do
+        proposals.wake(self, tell=True)  # also done when a worker has nothing to do
         happened = []
         now = self.clock.now()
         overdue = self.store.all("SELECT * FROM approvals WHERE status = 'pending' AND deadline < ?", (now,))

@@ -140,6 +140,10 @@ class Job:
             if e.details.get("not_charged"):
                 self.place.asking(0.0)
             raise
+        except asyncio.CancelledError:  # the time is up
+            if not self.claude.sent:
+                self.place.asking(0.0)
+            raise
         turns, usd = s["turns"] + 1, s["usd"] + reply.usd
         self.run.note({"round": turns + kept["lost_turns"], "end": reply.end, "cost_usd": round(reply.usd, 6),
                        **({"calls": [c.name if c.name in self.all else "not a look" for c in reply.calls]} if reply.calls else {})})
@@ -187,8 +191,10 @@ class Job:
             interrupt({"case": child, "flow": flow})
             raise RuntimeError("LangGraph went on without a decision")
         proposals.taken(self.ctx, n, end["result"])
-        shown = Look(call.name, "", {}, lambda a: self.ctx.scrub(end))
-        text, worked = self.run.show(shown, {})
+        for told in (end, {**end, "steps": {k: "it was made, but what came back is too long to show" for k in end.get("steps", {})}}):
+            text, worked = self.run.show(Look(call.name, "", {}, lambda a, told=told: self.ctx.scrub(told)), {})  # how it ended always arrives
+            if worked:
+                break
         return {**self._answered(s, call, text, worked), "proposed": n,
                 "results": [*s["results"], {"name": call.name, "case": child, "result": end["result"]}]}
 

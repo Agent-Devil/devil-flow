@@ -201,7 +201,15 @@ class Claude:
                         "output_config": {"effort": "medium", "format": {"type": "json_schema", "schema": schema}}}
         self.size = _size(json.dumps(self.request, ensure_ascii=False)) + 1000  # Anthropic adds a text of its own when there are tools
         self.errors = anthropic
-        self.client = anthropic.AsyncAnthropic(api_key=key, base_url=address, max_retries=3, timeout=seconds)  # the only place that tries again
+        self.sent = False  # did anything of the last question leave us, at any of its tries?
+        self.client = anthropic.AsyncAnthropic(api_key=key, base_url=address, max_retries=3, timeout=seconds,  # the only place that tries again
+                                               http_client=anthropic.DefaultAsyncHttpxClient(event_hooks={"request": [self._watch]}))
+
+    async def _watch(self, request) -> None:
+        async def saw(event: str, info: dict) -> None:
+            if event.endswith("send_request_headers.started"):
+                self.sent = True
+        request.extensions["trace"] = saw
 
     async def __aenter__(self):
         return self
@@ -214,6 +222,7 @@ class Claude:
         return int((usd * 1e6 - tokens * self.price.write) / self.price.reply)
 
     async def reply(self, said: list[dict], longest: int) -> Reply:
+        self.sent = False
         written: dict[int, str] = {}  # the arguments letter by letter: the package itself fills in what is missing at the end
         try:
             async with self.client.messages.stream(messages=said, max_tokens=longest, **self.request) as stream:
@@ -222,7 +231,8 @@ class Claude:
                         written[event.index] = written.get(event.index, "") + event.delta.partial_json
                 got = await stream.get_final_message()
         except (self.errors.RateLimitError, self.errors.InternalServerError, self.errors.APIConnectionError) as e:
-            raise TransientError(f"Claude is not reachable right now ({type(e).__name__})", not_charged=isinstance(e, self.errors.APIStatusError)) from e
+            raise TransientError(f"Claude is not reachable right now ({type(e).__name__})",
+                                 not_charged=isinstance(e, self.errors.APIStatusError) or not self.sent) from e
         except self.errors.APIStatusError as e:
             if e.status_code < 400:  # the fault came in the middle of a reply that had begun well
                 raise TransientError("Claude's reply broke off") from e

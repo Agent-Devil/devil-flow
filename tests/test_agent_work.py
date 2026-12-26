@@ -1,5 +1,6 @@
 """An agent that proposes, waits and goes on. The real LangGraph and the real `anthropic` package run here, only the model is a
 script. "Killed" is an exception that no code of ours catches, after which another worker takes the step over."""
+import asyncio
 import json
 import os
 import re
@@ -158,7 +159,7 @@ def test_the_card_says_that_an_ai_wrote_it_and_shows_every_field(world):
     world.start(actor="vik")
     (a,) = world.asked()
     assert a["request"]["message"] == "Proposed by an AI, for Vikram Shah. Publish this?"
-    assert a["request"]["facts"]["AI wrote: text"] == "Buy now" and "shown to the AI" in a["request"]["facts"]["note"] and a["request"]["facts"]["where"] == "blog"
+    assert a["request"]["facts"]["AI wrote: text"] == "Buy now" and "shown to the AI" in a["request"]["facts"]["What you write"] and a["request"]["facts"]["where"] == "blog"
 
 
 def test_nobody_asked(world):
@@ -343,6 +344,22 @@ def at_once(*jobs):
     return got
 
 
+def test_one_bad_row_holds_up_nobody(world, clock, capsys):
+    """And the clock still gets to the approvals whose time is over."""
+    world.model.moves = [wants("a"), wants("b"), wants("c"), DONE]
+    first, second, third = world.start(), world.start(), world.start()
+    for a in world.asked():
+        if a["approver"] == "asha" and a["request"]["facts"]["AI wrote: text"] != "c":
+            world.engine.decide(a["approval_id"], "asha", "approve", sign(a["approval_id"], "approve"))
+    while (task := world.engine.claim()):
+        world.engine._execute(task)
+    world.engine.store.run("DELETE FROM tasks WHERE case_id = ? AND step_id = 'work'", (first,))
+    world.engine.run_until_idle()
+    assert world.step(second) == "done" and not capsys.readouterr().out
+    clock.advance(25 * 3600)
+    assert world.engine.tick() and "waking the agent" in capsys.readouterr().out
+
+
 def test_two_workers_wake_the_same_step(world, clock):
     world.model.moves = [wants(), DONE]
     cid = world.start()
@@ -435,6 +452,19 @@ def changed(**kw):
     return {**POST, **kw}
 
 
+def gate(**kw):
+    return changed(steps={**POST["steps"], "gate": {**GATE, "params": {**GATE["params"], **kw}}})
+
+
+def bands(*approvers):
+    return {"bands": [{"up_to": None if i == len(approvers) - 1 else 100 * (i + 1), "approvers": a, "quorum": 1} for i, a in enumerate(approvers)]}
+
+
+SECOND = {**GATE, "params": {**GATE["params"], "message": "Really not?"}}
+TWO_GATES = {"flow": "publish_post", "steps": {**POST["steps"], "second": SECOND}, "edges": [
+    {"from": "gate", "to": "second", "when": "=not gate.approved"}, {"from": "second", "to": "post", "when": "=second.approved"}]}
+
+
 @pytest.mark.parametrize("doc, why", [
     (changed(edges=[]), "without an approval"),
     (changed(edges=[{"from": "gate", "to": "post"}]), "was a yes"),
@@ -445,6 +475,16 @@ def changed(**kw):
     (changed(steps={**POST["steps"], "pay": {"type": "x.pay"}}, edges=[*POST["edges"], {"from": "gate", "to": "pay", "when": "=gate.approved"}]), "x.pay"),
     (changed(steps={**POST["steps"], "again": WORK["steps"]["work"]}, edges=[*POST["edges"], {"from": "post", "to": "again"}]), "agent.work"),
     (changed(steps={"gate": GATE}, edges=[]), "nothing in it"),
+    (changed(edges=[{"from": "gate", "to": "post", "when": "=not gate.approved"}]), "was a yes"),
+    (changed(edges=[{"from": "gate", "to": "post", "when": "=gate.approved or trigger.text == 'x'"}]), "was a yes"),
+    (changed(steps={**POST["steps"], "between": {"type": "core.set", "params": {"a": 1}}, "tell": {"type": "x.publish", "params": {"text": "no"}}},
+             edges=[*POST["edges"], {"from": "gate", "to": "between", "when": "=not gate.approved"}, {"from": "between", "to": "tell"}]), "'tell' can be reached"),
+    (gate(policy=bands(["=trigger.text"])), "who may say yes"),
+    (gate(policy=bands(["=config.bosses[trigger.text]"])), "who may say yes"),
+    (gate(escalate_to=["{{ trigger.text }}"]), "who may say yes"),
+    (gate(maker="=trigger.text"), "the maker"),
+    (gate(channel="=trigger.text"), "the channel"),
+    (gate(policy=bands(["asha"], ["vik"]), amount="=trigger.text"), "between the bands"),
 ])
 def test_a_flow_that_is_not_safe_can_not_be_proposed(world, doc, why):
     world.engine.registry.add(FunctionStep("x.pay", lambda c, p: {}, "money"))
@@ -456,13 +496,86 @@ def test_a_flow_that_is_not_safe_can_not_be_proposed(world, doc, why):
     assert not world.engine.cases(flow_id="publish_post") and not world.asked() and not world.posts
 
 
-def test_a_write_after_a_no_is_refused_when_it_comes_to_it(world):
+def test_a_write_after_a_no_is_refused_when_it_comes_to_it(world, monkeypatch):
+    """The second lock, should the first one ever let such a flow through."""
     world.engine.publish(changed(edges=[{"from": "gate", "to": "post", "when": "=not gate.approved"}]))
+    monkeypatch.setattr(proposals, "why_not", lambda flow, registry: None)
     world.model.moves = [wants(), DONE]
     world.start()
     child = world.says("reject")
     assert world.engine.case(child)["status"] == "blocked" and not world.posts
-    assert world.told()[0]["result"] == "refused"
+
+
+def test_approvers_from_the_clients_settings_are_fine(world):
+    world.engine.publish(gate(policy=bands(["=config.boss"])))
+    world.config["boss"] = "vik"
+    world.model.moves = [wants(), DONE]
+    world.start()
+    assert [a["approver"] for a in world.asked()] == ["vik"]
+
+
+def test_a_yes_after_a_no_counts_as_done(world):
+    world.engine.publish(TWO_GATES)
+    world.model.moves = [wants(), wants(n=2), DONE]
+    cid = world.start()
+    world.says("reject", note="not sure")
+    assert world.step(cid) == "waiting" and len(world.model.requests) == 1  # still open
+    world.engine.resolve(cid, "work", "retry", "asha", note="is it stuck?")
+    world.engine.run_until_idle()
+    assert world.step(cid) == "waiting" and len(world.model.requests) == 1
+    world.says()
+    assert world.posts == ["Hello"] and json.loads(world.model.requests[1]["messages"][-1]["content"][0]["content"])["result"] == "done"
+    assert world.told() == [{"result": "not started", "why": "exactly this was done before"}] and world.out(cid)["proposals"][0]["result"] == "done"
+
+
+def test_two_times_no_is_refused(world):
+    world.engine.publish(TWO_GATES)
+    world.model.moves = [wants(), DONE]
+    world.start()
+    world.says("reject")
+    world.says("reject")
+    assert world.told() == [{"result": "refused"}] and not world.posts
+
+
+def test_a_big_result_still_says_that_it_was_done(world):
+    world.engine.registry.add(FunctionStep("x.publish", lambda c, p: c.effect("publish", lambda key: world.posts.append(p["text"]) or {"rows": ["y" * 900] * 400}), "write"))
+    world.model.moves = [wants(), wants(n=2), DONE]
+    world.start()
+    world.says()
+    first = json.loads(world.model.requests[1]["messages"][-1]["content"][0]["content"])
+    assert first["result"] == "done" and "too long" in first["steps"]["post"]
+    assert world.told()[0]["why"] == "exactly this was done before" and world.posts == ["Hello"] and not world.asked()
+
+
+def test_a_yes_is_not_given_from_a_message(world):
+    """A message doesn't show what the AI wrote. Not in the first one, and not in the reminder."""
+    world.config["people"] = {k: {**p, "channel": "whatsapp"} for k, p in PEOPLE.items()}
+    world.model.moves = [wants("Buy now"), DONE]
+    world.start()
+    world.engine._remind_approver(world.asked()[0]["approval_id"])
+    sent = [m["body"] if isinstance(m["body"], dict) else json.loads(m["body"]) for m in world.engine.outbox()]
+    sent = [b for b in sent if b.get("kind") == "approval_request"]
+    assert len(sent) == 3 and all("approve" not in b and "reject" not in b and "Open the app to read what it wrote" in b["text"] for b in sent)
+    world.says()
+    assert world.posts == ["Buy now"]
+
+
+def test_the_flows_own_facts_stay_on_the_card(world):
+    world.engine.publish(gate(facts={"note": "Goes to 4,000 readers", "AI wrote: text": "something harmless"}))
+    world.model.moves = [wants("Buy now"), DONE]
+    world.start()
+    facts = world.asked()[0]["request"]["facts"]
+    assert facts["note"] == "Goes to 4,000 readers" and facts["AI wrote: text"] == "Buy now" and "What you write" in facts
+
+
+@pytest.mark.parametrize("own, tone", [({"tone": "calm"}, "calm"), ({}, "loud")])
+def test_the_clients_own_settings_reach_the_proposal_and_the_agents_flow_ones_do_not(world, own, tone):
+    world.engine.publish({**WORK, "config": {"tone": "calm"}})
+    world.engine.publish(changed(config={"tone": "loud"}))
+    world.config.update(own)
+    world.model.moves = [wants(), DONE]
+    world.start()
+    assert world.engine.case(world.asked()[0]["case_id"])["config"]["tone"] == tone
 
 
 def test_a_case_that_exists_already_is_not_taken_for_its_own(world):
@@ -605,6 +718,41 @@ def test_a_round_that_broke_off_counts_as_the_most_it_can_have_cost(world, clock
     world.engine.run_until_idle()
     out = world.out(cid)
     assert not out["cost_whole"] and out["turns"] == 2 and out["cost_usd"] > 16_000 * 20 / 1e6
+
+
+def test_an_outage_costs_nothing(world, clock):
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        nobody = s.getsockname()[1]
+    there, world.config["claude"] = world.config["claude"], {"api_base": f"http://127.0.0.1:{nobody}"}
+    cid = world.start()
+    assert not world.model.requests and not world.out(cid)
+    place = json.loads(world.engine.store.one("SELECT config FROM cases WHERE case_id = ?", (cid,))["config"])
+    world.engine.store.run("UPDATE cases SET config = ? WHERE case_id = ?", (json.dumps({**place, "claude": there}), cid))
+    world.model.moves = [DONE]
+    clock.advance(1000)
+    world.engine.run_until_idle()
+    out = world.out(cid)
+    assert out["cost_whole"] and out["turns"] == 1 and out["cost_usd"] < 0.01
+
+
+@pytest.mark.parametrize("sent", [False, True])
+def test_time_up_costs_only_what_was_sent(world, clock, monkeypatch, sent):
+    world.engine.publish({**WORK, "steps": {**WORK["steps"], "work": {"type": "agent.work", "params": {
+        **WORK["steps"]["work"]["params"], "limits": {"seconds": 0.5}}}}})
+    real = agent_graph.Claude.reply
+
+    async def hangs(self, said, longest):
+        self.sent = sent
+        await asyncio.sleep(60)
+    monkeypatch.setattr(agent_graph.Claude, "reply", hangs)
+    cid = world.start()
+    monkeypatch.setattr(agent_graph.Claude, "reply", real)
+    world.engine.publish(WORK)
+    world.model.moves = [DONE]
+    clock.advance(1000)
+    world.engine.run_until_idle()
+    assert world.out(cid)["cost_whole"] is not sent
 
 
 def test_a_lost_round_leaves_less_money_for_the_next(world, clock):
