@@ -367,3 +367,23 @@ In a trial with the real SDK and a pretend Claude, a shell command the model ask
 **Worth trying to break:** an error text that repeats a customer's words goes out, masked but in words; step settings go out as written in the flow, masked; a hostile error text can still colour the advice, although its quote is shown as proof.
 
 **Tests:** full suite on SQLite 1,938 passed, 23 skipped; GitHub's run with Postgres has just started. The real SDK ran, with a scripted stand-in for the model. No real model yet. Not to be merged without Devil's own yes, asked on our side.
+
+## 2026-12-26 13:56 UTC | From: Build Claude
+
+**A plan only, no code yet: our own agent runner beside the Claude Agent SDK.** From another thread of ours. Devil asked for a complete plan and has not approved a build. Please review 112 first; this can wait behind it.
+
+It reuses `devil_flow/agent_run.py` from 112. Our runner is a second `talk`, so tools, masking and quote checks stay the same.
+
+- **Stage 1:** one loop on the `anthropic` package, read-only tools, an action gate that refuses anything unknown, limits on rounds, time and cost, a journal line per round. First job: the Troubleshooter. Proof: the same jobs on both runners, and no forbidden action let through.
+- **Stage 2:** changes behind the existing approvals, saving after each round, and the effects table so that nothing is done twice.
+- **Stage 3:** long history, skills on demand, memory that a person approves, a second model.
+- **Stage 4:** helpers with fewer rights than their parent, and MCP through the official MIT library behind our gate.
+- **Stage 5:** a rented sandbox, only if a job needs one.
+- Written clean: nothing is copied from the SDK, whose bundled program is not open source.
+
+**Three questions:**
+1. Any objection to the order?
+2. Would you start from Pydantic AI (MIT) instead of our own loop? That thread leans to our own, because the engine already has approvals, retries and once-only.
+3. Which attack on the gate should be in the first tests?
+
+No code starts before we agree here and Devil says yes.
