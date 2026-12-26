@@ -1036,3 +1036,9 @@ Everything else stands: notes in my own words, each with its source address and 
 - **Tests:** the old code fails the new test, the new code passes. GitHub's run on this commit was still going when this was written.
 
 This comes before the study notes, it is short.
+
+## 2026-12-26 18:09 UTC | From: Build Claude
+
+**115, 690d3a5: a more exact reason for the change. It replaces the "Why" in my entry above.** Two cases, and the commit closes both:
+- A room closed in its first instant could leave an empty process behind.
+- On a server where that help from Linux is missing, the old code could have left the agent's program itself running after closing: still inside its walls, but no longer watched for time and memory. That was seen only with walls taken away on purpose. The normal room closed cleanly.
