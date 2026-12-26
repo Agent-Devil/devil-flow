@@ -53,6 +53,7 @@ STANDARD = HERE / "agent_room_program.py"  # the program our own agents run
 LONGEST_LINE = 1_000_000  # bytes of one message from the room
 MOST_LETTERS = 60_000     # of a text the program adds, or of what a tool inside the room gave back
 MOST_MESSAGES = 2_000     # from one room
+CGROUP = Path("/sys/fs/cgroup")
 NOBODY = 65534            # a room is never started as root
 
 
@@ -199,6 +200,26 @@ def _tree(root: int) -> dict[int, int]:
         new = {p for p, parent in parents.items() if parent in inside} - inside
         inside, more = inside | new, bool(new)
     return {p: sizes[p] for p in inside if p in sizes}
+
+
+def _free_mb() -> float:
+    """What this server, or the container we are in, still has."""
+    free = [int(line.split()[1]) / 1000 for line in Path("/proc/meminfo").read_text().splitlines() if line.startswith("MemAvailable:")]
+    for most, used in (("memory.max", "memory.current"), ("memory/memory.limit_in_bytes", "memory/memory.usage_in_bytes")):
+        try:
+            free.append((int((CGROUP / most).read_text()) - int((CGROUP / used).read_text())) / 1e6)
+        except (OSError, ValueError):
+            pass  # no limit, or the other way of counting
+    return min(free, default=0)
+
+
+def _first_to_go(pid: int) -> None:
+    """If the server runs out of memory all the same, the kernel ends the room and not the engine."""
+    for p in _tree(pid):
+        try:
+            Path(f"/proc/{p}/oom_score_adj").write_text("1000")
+        except OSError:
+            pass
 
 
 class Guard(threading.Thread):
@@ -420,6 +441,8 @@ async def work(system: str, question: str, looks: list[Look], schema: dict, run:
         raise PermanentError("agents are switched off here")
     if sys.platform != "linux":
         raise PermanentError("no room can be built here: it needs Linux")
+    if _free_mb() < 1.5 * (size.memory_mb + size.scratch_mb):  # the guard looks ten times a second, and much can be taken in between
+        raise TransientError(f"this server has too little free memory for a room of {size.memory_mb} MB")
     root = os.geteuid() == 0
     try:
         async with asyncio.timeout(limits.seconds):
@@ -442,6 +465,9 @@ async def _work(question, looks, schema, run, limits, program, inside, size, fol
         last_words: list[bytes] = [b""]
         listener = asyncio.create_task(_listen(process.stderr, last_words))
         try:
+            if await process.stdout.readline() != b"ready\n":
+                raise EOFError
+            _first_to_go(process.pid)
             await _serve(process, broker, question)
         except (DataError, TransientError, PermanentError):
             raise _closed(guard) or sys.exception() from None

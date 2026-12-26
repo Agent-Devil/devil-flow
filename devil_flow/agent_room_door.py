@@ -49,7 +49,7 @@ class Door:
 
 def start() -> None:
     memory_mb, processes, open_files, scratch_mb = json.loads(sys.argv[1])
-    for what, most in ((resource.RLIMIT_AS, memory_mb * 2_000_000), (resource.RLIMIT_NPROC, processes), (resource.RLIMIT_NOFILE, open_files),
+    for what, most in ((resource.RLIMIT_AS, memory_mb * 1_000_000), (resource.RLIMIT_NPROC, processes), (resource.RLIMIT_NOFILE, open_files),
                        (resource.RLIMIT_FSIZE, scratch_mb * 1_000_000), (resource.RLIMIT_CORE, 0), (resource.RLIMIT_MEMLOCK, 0)):
         resource.setrlimit(what, (most, most))
     os.nice(15)  # the server's own work goes first
@@ -57,6 +57,8 @@ def start() -> None:
     nothing = os.open("/dev/null", os.O_RDWR)
     os.dup2(nothing, 0)
     os.dup2(2, 1)  # what the program prints is not a message
+    door._out.write(b"ready\n")
+    door._out.flush()
     task = json.loads(door._in.readline())
     sys.argv = ["/room/agent.py"]
     sys.path[:0] = [p for p in ("/room/packages",) if os.path.isdir(p)]

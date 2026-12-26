@@ -33,7 +33,10 @@ Use the one we have, `devil_flow/agent_room.py`. Don't build a second one.
   `door.think`, `door.look`, `door.do` and `door.answer` are all it can ask of us. Packages go into a folder given as "packages".
 - For code that the model writes, add `agent_room.RUN_CODE` to `inside`. It runs in the same room. Never `exec` it on our side.
 - Something from outside that it should read is a `Look` on our side: it only reads, and it has a fixed address.
-- Check the server first: `python -m devil_flow.agent_room` tries to break out and says what held.
+- Check the server first, before any agent runs there: `python -m devil_flow.agent_room` tries to break out and says what held.
+- Give a room much less memory than the server has free. It is counted from outside ten times a second, and between two counts a
+  program can take a lot. A room isn't opened when less than one and a half times its size is free.
+- The program can see the two ends of the pipe and write to them without the door. That is no leak: our side checks every line.
 
 The rooms share one kernel with the server. That is enough for programs we wrote. Code from strangers, or two clients' own code
 on one server, needs a runtime with its own kernel: gVisor, or a small virtual machine such as Firecracker, rented or ours.

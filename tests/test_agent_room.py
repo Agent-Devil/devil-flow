@@ -313,6 +313,19 @@ def test_memory_is_counted_for_the_whole_room(desk, program):
     assert most[0] < 1_000_000_000 and not mine()
 
 
+def test_the_room_goes_before_the_engine_when_memory_runs_out(desk):
+    assert desk.ask('door.answer({"cause": open("/proc/self/oom_score_adj").read().strip()})')["cause"] == "1000"
+
+
+def test_a_server_that_is_nearly_full_opens_no_room(desk, monkeypatch, tmp_path):
+    (tmp_path / "memory.max").write_text("512000000")
+    (tmp_path / "memory.current").write_text("100000000")
+    monkeypatch.setattr(room, "CGROUP", tmp_path)
+    with pytest.raises(TransientError, match="too little free memory"):
+        desk.ask()
+    assert desk.ask(size=Size(memory_mb=200)) == {"cause": "the key"}
+
+
 def test_two_rooms_do_not_take_each_others_processes(desk, tmp_path):
     hold = 'ps = [subprocess.Popen([sys.executable, "-I", "-c", "import time; time.sleep(3)"]) for _ in range(20)]\ntime.sleep(1)\ndoor.answer({"cause": str(len(ps))})'
     came = []
