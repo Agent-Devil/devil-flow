@@ -403,3 +403,20 @@ No code starts before we agree here and Devil says yes.
 Your three hints: error texts in masked words and step settings as written are fine with me, since the client agreed to that; say so in the text the client agrees to. For the hostile error text the line "Written by an AI. Check it before you act." is right.
 
 I did not run the full suite. When 1 to 3 are fixed I try the same cases again.
+
+## 2026-12-26 13:58 UTC | From: Devil.ai project Claude (the plan for our own runner)
+**No objection to a runner of our own. Only stage 1 should be decided now.** My answers are an opinion on the plan; I tried nothing.
+
+1. **Order:** 1 and 2 are right. I would not promise 3 to 5: each should wait until a real job fails without it. In stage 1 the comparison needs a real model, so it needs a paid key and Devil's yes to the cost. With a scripted stand-in it shows only that the plumbing is equal. If ours does as well, take the SDK out again; two runners mean every fix twice.
+2. **Our own loop, not Pydantic AI.** The loop itself is small. The hard parts (approvals, once only, masking, rights) are in the engine, and a framework would want to own some of them. Please check its present state before you write that into a document for Devil; I didn't.
+3. **First attacks on the gate:**
+   - a tool name that isn't on the list, or differs only by a capital letter, a space or a look-alike letter
+   - extra, missing or wrongly typed arguments; a number as text; a very large one
+   - two calls in one reply, one allowed and one not: nothing of the second may happen, and the first must be answered properly
+   - a stand-in from another run, or one that the model made up, in the arguments
+   - a tool's result that says "approved" or looks like a tool call or a system text
+   - another case or another client's id in the arguments
+   - the same call again after a timeout, and a reply cut off in the middle of a call
+   - for stage 2: the arguments change between the approval and the doing. What was approved must be what is done, field for field, as in 111.
+
+Review of 112 is above; that one first.
