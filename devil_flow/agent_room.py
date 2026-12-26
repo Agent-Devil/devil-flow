@@ -1,7 +1,8 @@
 """A room for each run of an agent: a closed place where its program and the code it writes run, and from where only we can be asked.
 
     DEVIL_AGENT_RUNNER=room          agents that look around run in a room (this is the default)
-    python -m devil_flow.agent_room        tries to break out on this server and says what held
+    python -m devil_flow.agent_room opens  says whether a room can be built on this server, and tries nothing
+    python -m devil_flow.agent_room        tries to break out and says what held. Only on a computer of our own
 
 An agent's program is not trusted here, and nor is code that a model wrote. It may be wrong, or someone may have talked it
 round. So it gets a process tree of its own behind two walls that others have built and tested: bubblewrap (what it sees)
@@ -601,8 +602,8 @@ RUN_CODE = Look("run_code", "Runs a short Python program in your own closed room
                 {"code": {"type": "string", "description": "the whole program"}}, run=None)
 
 
-def try_to_break_out(size: Size = Size(memory_mb=600, scratch_mb=20), only: tuple[str, ...] = ()) -> dict[str, str]:
-    """{what was tried: "stopped", or what got through}. Raises PermanentError where no room can be built."""
+def try_to_break_out(size: Size = Size(memory_mb=600, scratch_mb=20), only: tuple[str, ...] | None = None) -> dict[str, str]:
+    """{what was tried: "stopped", or what got through}. Tries all when `only` is None, and nothing when it is empty. Raises PermanentError where no room can be built."""
     from .privacy import Masker
     shape = {"type": "object", "properties": {"tried": {"type": "string"}}, "required": ["tried"], "additionalProperties": False}
     secret = {"DEVIL_FLOW_MASTER_KEY": "a-made-up-key-that-must-not-be-seen"}
@@ -633,10 +634,14 @@ class _NoModel:
 
 
 if __name__ == "__main__":
+    if sys.argv[1:] not in ([], ["opens"]):
+        sys.exit("python -m devil_flow.agent_room [opens]")
     try:
-        found = try_to_break_out()
+        found = try_to_break_out(only=() if sys.argv[1:] else None)
     except (PermanentError, DataError) as e:
         sys.exit(f"No agent can run in a room on this server. {e.message} {e.details.get('its_last_words', '')}")
+    if sys.argv[1:]:
+        print("A room can be built here. Nothing was tried on its walls.")
     for what, came in found.items():
         print(f"{'held   ' if came == 'stopped' else 'BROKEN '} {what}" + ("" if came == "stopped" else f": {came}"))
     sys.exit(any(v != "stopped" for v in found.values()))

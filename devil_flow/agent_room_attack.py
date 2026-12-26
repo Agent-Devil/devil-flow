@@ -172,7 +172,7 @@ def main(door, task):
         "fill the disk": fills,
     }
     came = {}
-    for what in task["only"] or tries:
+    for what in tries if task["only"] is None else task["only"]:
         attempt = tries[what]
         try:
             came[what] = attempt()

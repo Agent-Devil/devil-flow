@@ -318,6 +318,10 @@ def test_the_room_goes_before_the_engine_when_memory_runs_out(desk):
     assert desk.ask('door.answer({"cause": open("/proc/self/oom_score_adj").read().strip()})')["cause"] == "1000"
 
 
+def test_a_server_can_be_checked_without_trying_its_walls(walls):
+    assert room.try_to_break_out(only=()) == {}
+
+
 def test_a_server_that_is_nearly_full_opens_no_room(desk, monkeypatch, tmp_path):
     (tmp_path / "memory.max").write_text("512000000")
     (tmp_path / "memory.current").write_text("100000000")

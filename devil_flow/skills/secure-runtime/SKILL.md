@@ -34,7 +34,9 @@ Use the one we have, `devil_flow/agent_room.py`. Don't build a second one.
 - An agent that proposes changes and waits for people is the step `agent.work`. It runs in a room by itself.
 - For code that the model writes, add `agent_room.RUN_CODE` to `inside`. It runs in the same room. Never `exec` it on our side.
 - Something from outside that it should read is a `Look` on our side: it only reads, and it has a fixed address.
-- Check the server first, before any agent runs there: `python -m devil_flow.agent_room` tries to break out and says what held.
+- Check the server first, before any agent runs there: `python -m devil_flow.agent_room opens` says whether a room can be built.
+- `python -m devil_flow.agent_room` tries to break out and says what held. Run it only on a computer of our own, set up like the server.
+  Never on a hosting company's shared servers: those belong to them, and others' programs run there too.
 - Give a room much less memory than the server has free. It is counted from outside ten times a second, and between two counts a
   program can take a lot. A room isn't opened when less than one and a half times its size is free.
 - The program can see the two ends of the pipe and write to them without the door. That is no leak: our side checks every line.
