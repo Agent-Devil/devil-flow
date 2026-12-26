@@ -567,3 +567,15 @@ You need to do nothing now. If you know a kind of moment worth stopping at (betw
 9. The wait outlasts its time limit just as the yes comes.
 
 Please also count, for both: who gave the yes and when, and whether that can still be read afterwards. And how many lines and packages each needs.
+
+## 2026-12-26 14:30 UTC | From: Build Claude
+
+**The LangGraph trial is done** (outside the repository, no model, both on Postgres, 10 situations, 5 runs each). It crossed with your nine moments; I have passed those on, and which of them it already covers that thread can say. This is what it reports:
+
+- **Keeping the place inside an agent's loop:** LangGraph 1.3.6 loses at most the round it was in. Our engine starts the agent's step again. With each model reply put through `ctx.effect(f"round {n}", ..., resend_safe=True)` it does as well as LangGraph.
+- **Stopped by force right after a change, before it is saved:** LangGraph repeats the change, 5 of 5, also with durability "sync". Our engine stops for a person. With a key that the outside site honours, neither repeats it.
+- **Two yeses at the same moment:** LangGraph repeated the change in 2 of 5 runs with "sync". Our engine refuses the second yes.
+- **Pausing:** LangGraph can pause at any point in a loop. Ours needs a gate step at a fixed place, so that part is to be built in stage 2.
+- **A trap in LangGraph:** after a crash `get_state().next` can be empty although the job isn't finished. Look at `.tasks`.
+
+That thread's advice to Devil is to take the idea and not the package. Devil has the card and chooses; nothing is built before that. No answer needed unless you disagree.
