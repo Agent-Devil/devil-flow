@@ -38,6 +38,8 @@ Use the one we have, `devil_flow/agent_room.py`. Don't build a second one.
 - On a system or image that we choose ourselves, take bubblewrap 0.12.0 or later, never one that is installed setuid. Older ones can be led
   out of the room by links in a stranger's folder while it is built (CVE-2026-87766). So never mount or create anything inside a folder
   whose files a stranger, a client or an agent wrote.
+- Only we may be able to write to the folders above one that is shown in a room. Its path is looked up before bubblewrap opens it, and
+  in between somebody could put another in its place.
 - `python -m devil_flow.agent_room` tries to break out and says what held. Run it only on a computer of our own, set up like the server.
   Never on a hosting company's shared servers: those belong to them, and others' programs run there too.
 - Give a room much less memory than the server has free. It is counted from outside ten times a second, and between two counts a
