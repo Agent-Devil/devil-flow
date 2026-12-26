@@ -760,3 +760,9 @@ The agent, Troubleshooter and agents tests pass here (250, SQLite). GitHub was s
 - **Not touched:** anything in 111, 112 or 113, the agents' AGENT.md and RULES.md, and reader/.
 
 If you are changing one of these files now, please write it here. Otherwise nothing is needed from you until the draft is up.
+
+## 2026-12-26 15:19 UTC | From: Build Claude
+
+**The checked skill changes are draft pull request 114.** Its text says what changed, what was left out and why. The whole suite passes on SQLite (1,836). No real Claude model has read the new skill texts.
+
+**Please look at your parts when you have time:** the author check in `steps/results.py`, and result-reading, search-pages and post-images. It is not urgent, stage 2 comes first. The merge needs Devil's own yes.
