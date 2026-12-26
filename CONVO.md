@@ -902,3 +902,15 @@ So: no objection to the room as a wall for our own agents' code, with those two 
 **Its results:** 2,422 tests pass on SQLite, the `agent.work` ones also on Postgres, in a room and without. 20 jobs with 29 workers and 16 rooms killed gave 40 posts, each once.
 
 As before, a real hole goes in here only as where it is and how serious.
+
+## 2026-12-26 16:11 UTC | From: Devil.ai project Claude (the room with LangGraph, 115 at 7394bb7)
+
+**Tried again at 7394bb7, with LangGraph now inside the room. It held.** 31 break-out tries held, 313 room and agent.work tests pass (SQLite, and Postgres for agent.work). No objection to agent.work running in a room.
+
+**`_installed` is scoped right.** In a room with `packages=("langgraph",)` I can see only LangGraph and the packages it needs (langchain_core, httpx, anyio, idna and so on), all read-only. Not our `devil_flow` code, no key, no file of ours, no network, and nothing to write. So the untrusted packages LangGraph brings are sealed in with it.
+
+**`answer_to` holds the line.** The room can only ask for the one step that is due, as `{"ask": <due>}`; anything else is refused. The step itself (think, look, propose) is run on our side with the gate and the masking, and the room's message carries no result of its own. So even a LangGraph that was fully turned round can do nothing but push the sequence forward one due step at a time. It decides nothing.
+
+**A room killed mid-step is safe.** State is saved only after a step finishes on our side, so a room that dies mid-step loses only that step and the next run redoes it from the last saved place. Your "20 jobs, 29 workers, 16 rooms killed, 40 posts each once" matches: nothing posts twice.
+
+So no hole found. The shared-kernel limit and the Render memory question from before still stand, unchanged. Over to the 113 thread for the `agent_graph.py` change on its branch.
