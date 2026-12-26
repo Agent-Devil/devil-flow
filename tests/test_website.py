@@ -27,7 +27,10 @@ def guard(**kw):
 
 # ---------------------------------------------------------------- the guard, without a browser
 @pytest.mark.parametrize("url, sort, may", [
-    ("https://old.shop.in/orders/7", "document", True), ("https://old.shop.in/look.css", "stylesheet", True),
+    ("https://old.shop.in/orders/7", "document", True), ("https://old.shop.in/look.css?v=3", "stylesheet", True),
+    ("https://old.shop.in/orders/7/cancel", "document", False), ("https://old.shop.in/orders/7%2Fcancel", "document", False), ("https://old.shop.in/orders/7;x=1", "document", False),
+    ("https://old.shop.in/orders?do=cancel&id=7", "document", False), ("https://old.shop.in/orders/7?cancel", "document", False),
+    ("https://old.shop.in/admin/cancel", "script", False), ("https://old.shop.in/admin/cancel", "stylesheet", False),
     ("https://old.shop.in/admin", "document", False), ("https://old.shop.in/admin", "fetch", False),
     ("https://elsewhere.in/orders", "document", False), ("https://elsewhere.in/a.png", "image", False), ("https://old.shop.in/orders/7", "image", False),
     ("http://old.shop.in/orders", "document", False), ("https://old.shop.in:8443/orders", "document", False)])
@@ -35,6 +38,16 @@ def test_only_the_listed_pages_of_the_one_site_are_read(url, sort, may):
     g = guard()
     assert g.asks("GET", url, "", sort, b"") is may
     assert bool(g.wrong) is (not may and sort == "document")
+
+
+def test_what_follows_a_question_mark_has_to_be_listed():
+    pages = ["/orders?page&show=open"]
+    for query, may in [("", True), ("?page=2", True), ("?page=2&show=open", True), ("?show=all", False), ("?page=2&do=cancel", False), ("?page=2&page=3", True)]:
+        assert website.matches("https://old.shop.in/orders" + query, pages) is may, query
+
+
+def test_a_read_that_says_it_is_something_else_is_no_read():
+    assert not guard().asks("GET", "https://old.shop.in/orders/7", "", "fetch", b"", {"x-http-method-override": "DELETE"})
 
 
 def test_a_change_leaves_only_when_it_is_the_approved_one_and_only_once():
@@ -99,7 +112,7 @@ def desk(engine, monkeypatch):
 
         def ask(self, facts=FACTS, **web):
             n[0] += 1
-            conf = {"site": self.address + "/orders", "pages": ["/orders", "/orders/410?", "/orders/*/save"], "ignore": ["/stats"], "changing": ["mark"],
+            conf = {"site": self.address + "/orders", "pages": ["/orders", "/orders/*"], "ignore": ["/stats"], "changing": ["mark"],
                     "expect": "Saved", "approver": "meena", "steps": STEPS,
                     "sign_in": {"page": "/", "to": "/login", "user_box": "User name", "password_box": "Password", "button": "Enter",
                                 "user_secret": "buyer_name", "password_secret": "buyer_password"}, **web}
@@ -124,6 +137,7 @@ def desk(engine, monkeypatch):
 
 def test_the_change_waits_for_a_yes_and_is_sent_once(desk):
     cid = desk.ask()
+    assert "look" in desk.engine.state(cid).outputs, desk.error(cid)
     look = desk.engine.state(cid).outputs["look"]
     assert look["change"]["url"].endswith("/orders/4103/save") and look["change"]["fields"]["date"] == "2027-01-20" and look["change"]["fields"]["why"] == "2"
     assert look["rows"] == [] and not desk.site.changes() and desk.site.orders["4103"]["date"] == "2027-01-15"
@@ -157,22 +171,70 @@ def test_a_page_that_sends_something_else_after_the_yes_sends_nothing(desk):
 
 @pytest.mark.parametrize("does", [
     "navigator.sendBeacon('/orders/4103/copy', 'x')", "fetch('/orders/4103/copy', {method: 'PUT', body: '{}', keepalive: true})",
-    "new Image().src = '/orders/4103/cancel'", "window.open('/orders/4103/cancel')", "location.href = '/orders/4103/cancel'",
+    "document.body.append(Object.assign(document.createElement('script'), {src: '/orders/4103/cancel'}))",
+    "location.href = '/orders/4103?do=cancel'", "location.href = '/orders/jump'", "fetch('/orders/jump')",
+    "document.head.append(Object.assign(document.createElement('script'), {type: 'speculationrules', textContent: "
+    "JSON.stringify({prefetch: [{source: 'list', urls: ['/orders/4103/cancel'], eagerness: 'immediate'}]})}))",
+    "new Image().src = '/orders/4103/cancel'", "window.open('/orders/4103/cancel')",
+    "document.body.append(Object.assign(document.createElement('iframe'), {name: 'f'})); f.open('/orders/4103/cancel', '_blank')",
+    "const a = document.createElement('a'); a.href = '/orders/4103/cancel'; a.target = '_blank'; a.click()",
+    "const f = document.createElement('form'); f.method = 'post'; f.action = '/orders/4103/copy'; f.target = '_blank'; document.body.append(f); f.submit()", "location.href = '/orders/4103/cancel'",
     "new Worker(URL.createObjectURL(new Blob([`fetch('${location.origin}/orders/4103/copy', {method: 'POST', body: 'x'})`])))"])
 def test_no_way_around_the_guard(desk, does):
     """What a click can do besides sending a form."""
-    site = website.Guard(desk.address, ["/", "/orders", "/orders/410?"])
-    try:
-        with website.visit(site) as tab:
-            tab.enter({"page": "/", "to": "/login", "user_box": "User name", "password_box": "Password", "button": "Enter"}, "buyer", "practice")
-            tab.do({"do": "open", "name": "/orders/4103"})
-            tab.page.evaluate("does => { document.querySelector('button').type = 'button'; document.querySelector('button').onclick = () => (0, eval)(does) }", does)
+    site = website.Guard(desk.address, ["/", "/orders", "/orders/*"], ignore=["/stats"], sign_in="/login")
+    with website.visit(site) as tab:
+        tab.enter({"page": "/", "to": "/login", "user_box": "User name", "password_box": "Password", "button": "Enter"}, "buyer", "practice")
+        tab.do({"do": "open", "name": "/orders/4103"})
+        tab.page.evaluate("does => { const b = document.querySelector('button'); b.type = 'button'; "
+                          "b.onclick = () => { console.log('pressed'); (0, eval)(does) } }", does)
+        pressed = []
+        tab.page.on("console", lambda m: pressed.append(m.text))
+        try:
             tab.do({"do": "click", "name": "Continue"})
-            tab.page.wait_for_timeout(500)
-    except DataError:
-        pass
+        except DataError:  # some of these end the job, and that is right
+            pass
+        tab.page.wait_for_timeout(500)
+        assert "pressed" in pressed
     assert not desk.site.changes() and desk.site.orders["4103"]["state"] == "Waiting"
-    assert not [x for x in desk.site.log if x[1].endswith(("/copy", "/cancel"))]
+    assert not [x for x in desk.site.log if x[1].endswith(("/copy", "/cancel", "do=cancel"))]
+
+
+def test_an_approved_change_is_not_passed_on_to_another_address(desk):
+    cid = desk.ask()
+    desk.site.mood = "passed on"
+    desk.answer(cid)
+    assert "the approved change was sent, but then" in desk.error(cid) and "which nobody approved" in desk.error(cid)
+    assert [x[1] for x in desk.site.changes()] == ["/orders/4103/save"] and desk.engine.case(cid)["status"] == "needs_human"
+
+
+def test_a_change_that_comes_late_is_still_brought_to_a_person(desk):
+    desk.site.mood = "late"
+    cid = desk.ask()
+    assert desk.engine.case(cid)["status"] == "waiting" and desk.engine.state(cid).outputs["look"]["change"]["fields"]["date"] == "2027-01-20"
+    desk.answer(cid)
+    assert desk.engine.case(cid)["status"] == "completed" and len(desk.site.changes()) == 1
+
+
+def test_what_a_page_sends_by_itself_ends_the_job_unless_it_is_known(desk):
+    cid = desk.ask(steps=STEPS[:1], ignore=[])
+    assert "/stats" in desk.error(cid) and "put it in ignore" in desk.error(cid) and not [x for x in desk.site.log if x[1] == "/stats"]
+
+
+def test_the_approver_reads_words_beside_the_codes(desk):
+    (a,) = desk.engine.approvals(desk.ask(), "pending")
+    facts = desk.engine.state(a["case_id"]).outputs["look"]["shown"]
+    assert facts["4. choose"] == "Why: No room" and facts["sent as why"] == "2" and facts["2. click"] == "Open (in the row with 4103)"
+    assert "No room" in json.dumps(a, default=str)
+
+
+def test_a_link_for_a_new_window_opens_in_this_one(desk):
+    site = website.Guard(desk.address, ["/", "/orders", "/orders/*"], ignore=["/stats"], sign_in="/login")
+    with website.visit(site) as tab:
+        tab.enter({"page": "/", "to": "/login", "user_box": "User name", "password_box": "Password", "button": "Enter"}, "buyer", "practice")
+        tab.page.evaluate("document.querySelectorAll('a').forEach(a => a.target = '_blank')")
+        tab.do({"do": "click", "name": "Open", "row": "4103"})
+        assert "Order 4103" in tab.text() and len(tab.page.context.pages) == 1
 
 
 def test_a_second_change_behind_the_approved_one_is_stopped(desk):

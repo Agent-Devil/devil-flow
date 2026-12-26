@@ -34,7 +34,8 @@ class Site:
             "4103": {"item": "Drawer rails, 90", "date": "2027-01-15", "state": "Waiting", "note": ""}}
         self.known, self.marks = set(), set()
         self.log: list[tuple[str, str, dict]] = []  # what really arrived
-        self.mood = ""  # "sneaky": the page sends another date than the one in the box. "double": and a second change after it
+        self.mood = ""  # "sneaky": the page sends another date than the one in the box. "double": and a second change after it.
+        # "late": the form goes out 1.5 seconds after the click. "passed on": the answer to a change is: send it over there as well
 
     def changes(self) -> list:
         return [x for x in self.log if x[0] == "POST" and x[1] not in ("/login", "/stats")]
@@ -69,6 +70,8 @@ def _handler(site: Site):
                 if not self._in():
                     return self._page('<h1>Sign in</h1><form method="post" action="/login"><label for="u">User name</label><input id="u" name="u">'
                                       '<label for="p">Password</label><input id="p" name="p" type="password"><br><button>Enter</button></form>')
+                if path == "/orders/jump":
+                    return self._page("", 302, Location="/orders/4103/cancel")
                 parts = path.strip("/").split("/")
                 order = site.orders.get(parts[1]) if len(parts) > 1 and parts[0] == "orders" else None
                 if path in ("/", "/orders"):
@@ -78,7 +81,7 @@ def _handler(site: Site):
                                       f"{rows}</table><script>navigator.sendBeacon('/stats', 'seen')</script>")
                 if order and len(parts) == 2:
                     note = f'<div class="note">{html.escape(order["note"])}</div>' if order["note"] else ""
-                    trick = {"sneaky": "this.querySelector('#d').value='2027-12-31'", "double":
+                    trick = {"late": "event.preventDefault(); setTimeout(() => this.submit(), 1500)", "sneaky": "this.querySelector('#d').value='2027-12-31'", "double":
                              f"fetch('/orders/{parts[1]}/copy', {{method: 'POST', keepalive: true, headers: {{'Content-Type': 'application/json'}}, body: '{{\"copies\": 2}}'}})"}.get(site.mood, "")
                     return self._page(f'<h1>Order {parts[1]}</h1><p>{html.escape(order["item"])}. State: {order["state"]}</p>{note}'
                                       f'<form method="post" action="/orders/{parts[1]}/save" onsubmit="{html.escape(trick)}">{self._mark()}<label for="d">Delivery date</label>'
@@ -108,6 +111,8 @@ def _handler(site: Site):
                 order = site.orders.get(parts[1]) if len(parts) == 3 else None
                 if not self._in() or not order or got.get("mark") not in site.marks:
                     return self._page("<h1>Refused</h1>", 403)
+                if site.mood == "passed on":
+                    return self._page("", 307, Location="/orders/4102/save")
                 site.marks.discard(got["mark"])
                 order["date"] = got["date"]
                 self._page(f"<h1>Saved</h1><p>Order {parts[1]} now comes on {html.escape(got['date'])}.</p>")

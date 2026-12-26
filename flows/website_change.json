@@ -21,7 +21,7 @@
       "type": "approval.gate",
       "params": {
         "message": "Send this to {{ look.change.url }}? Asked for: {{ trigger.goal }}",
-        "facts": "=look.change.fields",
+        "facts": "=look.shown",
         "maker": "=trigger.asked_by",
         "policy": {"bands": [{"up_to": null, "approvers": ["=config.website.approver"], "quorum": 1}]}
       }
@@ -49,7 +49,7 @@
     },
     "tell_found": {
       "type": "notify.message",
-      "params": {"to": "=trigger.asked_by", "text": "Nothing had to be changed on the website. {{ coalesce(look.answer, '') }}"}
+      "params": {"to": "=trigger.asked_by", "text": "The website was read, and no change was asked for. {{ coalesce(look.answer, '') }}"}
     }
   },
   "edges": [

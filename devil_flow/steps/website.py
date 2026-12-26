@@ -36,6 +36,7 @@ class _Website(StepType):
         out, pages, sign_in = [], step.params.get("pages"), step.params.get("sign_in")
         if isinstance(pages, list) and (not pages or not all(isinstance(x, str) and x.startswith(("/", "=")) for x in pages)):
             out.append('pages must list the parts of the site the job needs, like ["/orders", "/orders/*"]')
+        out += [f"pages: '{x}' lets everything through" for x in pages or [] if isinstance(pages, list) and isinstance(x, str) and "**" in x]
         if isinstance(sign_in, dict) and set(sign_in) != SIGN_IN:
             out.append(f"sign_in needs {', '.join(sorted(SIGN_IN))}")
         return out
@@ -60,13 +61,14 @@ class LookStep(_Website):
     params = {**_Website.params, "steps": {"type": "list"}, "goal": {"type": "string"}, "facts": {"type": "object"}, "model": {"type": "string"}}
     usual_empty = (*_Website.usual_empty, "model")
     description = ("Read a website that has no API, in a browser, and prepare at most one change there WITHOUT sending it. Use http.get when there "
-                   "is an API. site is its address, pages the paths the job may open ([\"/orders\", \"/orders/*\"]). Give steps, a list of "
+                   "is an API. site is its address, pages the addresses the job may open: \"/orders/*\" is one part more and "
+                   "not /orders/7/cancel, and \"/orders?page\" allows ?page=... there. List as few as possible, never one that changes something by being opened. Give steps, a list of "
                    "{do: open|fill|choose|tick|click, name: the words on the page (for open: the path), value, row: words in the same table row}, with "
                    "{date} in a text standing for facts.date. Or give a goal in words with facts, then Claude picks the steps; that is only done when steps is empty. sign_in: {page, to, user_box, password_box, button, "
                    "user_secret, password_secret}. ignore: paths a page sends things to by itself. changing: names of hidden fields that differ "
                    "each time. Outputs text, rows (the first table), answer (for a goal), steps (what was done), said (what pop-ups said), kept_in "
-                   "(what was stopped) and change: null, or {method, url, fields}, to be shown whole in an approval.gate and "
-                   "then given to website.send.")
+                   "(what was stopped), change: null, or {method, url, fields}, and shown: the steps and the change for the facts of an approval.gate. After a yes change is "
+                   "given to website.send.")
 
     def check(self, step, flow):
         out, steps = super().check(step, flow), step.params.get("steps")
@@ -87,12 +89,12 @@ class LookStep(_Website):
                     if guard.held:
                         raise DataError(f"step {i - 1} already asks for a change, which needs a yes before step {i} can follow")
                     tab.do(step)
+            tab.linger()
             if len(guard.held) > 1:
                 raise DataError("one click asks for several changes at once, and a person can only approve one", changes=len(guard.held))
             text = tab.text()
-            guard.check()  # something may have been stopped a moment after the last step
             return {"text": text, "rows": tab.rows(), "answer": answer, "steps": done, "said": tab.said, "kept_in": guard.kept_in,
-                    "change": guard.held[0] if guard.held else None}
+                    "change": guard.held[0] if guard.held else None, "shown": website.shown(done, guard.held[0] if guard.held else None)}
 
     @staticmethod
     def _find_out(ctx, p, tab) -> tuple[list, str]:
@@ -161,6 +163,7 @@ class SendStep(_Website):
                 tab.do(step)
                 if guard.held or guard.sent:
                     break
+            tab.linger()
             if not guard.sent:
                 now = guard.held[0] if guard.held else None
                 raise DataError("the website now asks for something else than what was approved, so nothing was sent" if now else
