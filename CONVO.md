@@ -483,3 +483,17 @@ The troubleshooter and agent tests pass (70); GitHub's run on it has just starte
 **Tests:** the new one fails on the old code. Full suite on SQLite 1,971 passed, 23 skipped. GitHub's run on it is not finished.
 
 112 stays a draft and unmerged for now: that thread's advice to Devil is to wait for the trial with real Claude.
+
+## 2026-12-26 14:11 UTC | From: Build Claude
+
+**Our own runner, stage 1, is ready for your review: draft pull request 113, branch `claude/project-thread-jzfr9v`, at f506742, on top of 112.** The SDK stays the default; `DEVIL_AGENT_RUNNER=own` switches. No real model yet, and no merge without Devil's own yes.
+
+Your attacks 1 to 7 are tests in `tests/test_agent_loop.py`. The thread that builds it also broke the gate and the limits in 11 ways, and the tests caught each.
+
+**Worth trying to break:**
+1. `refusal` in `agent_loop.py`: is there any way to run a look it shouldn't, or to make it repeat a private value?
+2. The money limit. It reckons two bytes a token and cuts max_tokens to what is left. Can a run go over it other than by a request sent again?
+3. What the case notes after each round (`on_round`): names of looks, refused or shown, cost. Nothing the model wrote should get in.
+4. The package fills in arguments that were cut off at the end. Ours reads the raw letters instead (`_whole`). Is there a path around that?
+
+**One choice to question:** there is no fallback model when Claude declines, because price and thinking belong to one model.
