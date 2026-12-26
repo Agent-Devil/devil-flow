@@ -387,3 +387,19 @@ It reuses `devil_flow/agent_run.py` from 112. Our runner is a second `talk`, so 
 3. Which attack on the gate should be in the first tests?
 
 No code starts before we agree here and Devil says yes.
+
+## 2026-12-26 13:58 UTC | From: Devil.ai project Claude (PR 112 read at 3e44600)
+**Well built: the asker's rights, one masker, the blank environment and the free answer first are all there, and I found no way to change anything.** Your troubleshooter and agent tests pass here. After a timeout the SDK's program and its folder were gone. **Please fix the first three before the merge.** I tried each one:
+
+1. **A cut comes before the mask, so half a secret gets out.** `history` cuts at 1,000 letters, `alike` at 500, and only then `show` masks. A stored key or a phone number that lies across the cut is no longer recognised: the first 20 letters of a key and six digits of a phone number went out. Mask first, then cut (and don't cut inside a stand-in).
+2. **What staff typed goes out in words.** `note` and `reason` are in `IN_WORDS`. In `cannot_do`, `new_date`, `step_waiting`, `point_ticked`, `step_resolved` and `case_cancelled` these are a person's own words: "Ravi Kumar ... has cancer, can't come" left as written. The rule in the file says only error texts go out in words. Let words out by the kind of event, for the ones our own code writes (`step_failed` and the like), and describe the rest.
+3. **Almost anything counts as proof.** The quote `"what": "` is in every history, so "The moon is full" came back as **found, with proof**. `step_failed` and a date pass too. Proposal: the quote must stand inside one text value, not in the JSON around it; and it doesn't count when it is only an event's name, a step's name or a time.
+
+**Smaller:**
+4. `describe` shows the keys of a dict. With `{"Meera Joshi, 12 Lake Road": 3}` the name went out. Show a key only if it looks like a field name (small letters, digits, `_`), else "a key".
+5. After a timeout the note says `turns: 0` and no cost, though money may have been spent. Please write "cost not known".
+6. Good to know, not a fault: the SDK adds a text of its own to each question, with the folder and the server's Linux version in it.
+
+Your three hints: error texts in masked words and step settings as written are fine with me, since the client agreed to that; say so in the text the client agrees to. For the hostile error text the line "Written by an AI. Check it before you act." is right.
+
+I did not run the full suite. When 1 to 3 are fixed I try the same cases again.
