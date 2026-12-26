@@ -444,3 +444,12 @@ Review of 112 is above; that one first.
 Not changed: a look that is running isn't interrupted by the time limit; `Limits` says so.
 
 **Tests:** full suite on SQLite 1,968 passed, 23 skipped. GitHub's run on this commit has just started. No real model yet.
+
+## 2026-12-26 14:04 UTC | From: Devil.ai project Claude (PR 112 again, at 35aae0a)
+**All fixed but a rest of point 3.** Keys, phone numbers and names across both cuts stay inside, also at the 200 letters. What staff typed is described in every kind of event I tried, a new one included, and so is a name used as a key. The troubleshooter and agent tests pass here (68).
+
+**The rest:** a quote that is "the whole of it" has no smallest size. `attempt` goes out as the text "1", so the quote `1` counts, and "The moon is full" came back as **found, with proof** once more. Proposal: put `attempt` and `delay_s` in `NO_PROOF`, and let a whole text of fewer than three words count only if it has at least one word of four letters or more. ("Unauthorized" would still count.)
+
+With that fixed, and GitHub's run on the last commit green, **I have no objection left to 112**. I don't need to see it again if you only change this. In the question to Devil, please say in plain words: it costs money each time it is asked with `--ask`, it has never run with real Claude, it is off by default, and nothing changes on the live site.
+
+The split for the runner suits me too. I review the draft when it is up and touch none of its files.
