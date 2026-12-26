@@ -16,6 +16,7 @@ class StepType:
                  depends on the params, override line()
     params       {name: {"type": string|number|bool|object|list|any, "required": bool, "choices": [...]}}
     open_params  True to allow params not listed above
+    agent_fills  for a read step that an agent may look with (steps/agent.py): the params the agent may fill. None: not for agents
     usual_empty  params most clients leave empty: the check before going live (ready.py) does not bring them up
     """
 
@@ -26,6 +27,7 @@ class StepType:
     params: dict[str, dict] = {}
     open_params = False
     usual_empty: tuple = ()
+    agent_fills: tuple | None = None
     description = ""
 
     def run(self, ctx, p: dict) -> dict:

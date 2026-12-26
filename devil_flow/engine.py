@@ -34,7 +34,7 @@ import uuid
 from dataclasses import dataclass, field
 from typing import Any, Callable
 
-from . import expr, renewed
+from . import expr, proposals, renewed
 from .contacts import ops
 from .errors import (AccessDenied, ApprovalError, DataError, FlowInvalid, PermanentError, StepError, Suspend,
                      TenantBreach, TransientError)
@@ -164,7 +164,7 @@ class Ctx:
             self.engine._append(self.case_id, "note", self.step_id, self.scrub({"message": message, **data}))
 
     def open_approval(self, **kw) -> None:
-        self.engine._open_approval(self, **kw)
+        self.engine._open_approval(self, **proposals.on_the_card(self, kw))
 
 
 class Engine:
@@ -422,6 +422,9 @@ class Engine:
             self.store.run("UPDATE approvals SET status = 'closed' WHERE case_id = ? AND status = 'pending'", (case_id,))
             self.store.run("UPDATE cases SET status = 'cancelled' WHERE case_id = ?", (case_id,))
             self._tell(case_id, "cancelled", by=actor, event=event)
+            proposals.mark(self, case_id)
+            proposals.forget(self, case_id)
+            proposals.drop(self, case_id, None, actor)
 
     # ------------------------------------------------------------------ scheduling
 
@@ -496,6 +499,8 @@ class Engine:
             if new == "completed":
                 from .answers import finished
                 finished(self, case_id)
+        if new not in ("running", "waiting"):
+            proposals.mark(self, case_id)
         return new
 
     # ------------------------------------------------------------------ workers
@@ -533,6 +538,8 @@ class Engine:
 
     def run_once(self) -> bool:
         task = self.claim()
+        if task is None and not self.leaving.is_set() and proposals.wake(self):
+            task = self.claim()
         if task is None:
             return False
         # from here on the step can only reach its own client's data
@@ -634,7 +641,7 @@ class Engine:
         try:
             if st is None:
                 raise PermanentError(f"step type '{step.type}' is not installed on this worker")
-            if st.side_effect == "money":
+            if st.side_effect == "money" or (st.side_effect != "pure" or step.type == "human.task") and proposals.of(self, case["case_id"]):
                 self._check_money_guard(flow, state, step.id)
             params = expr.render(step.params, env, ctx.now)
             with self._keep_lease(task, step.lease_s or self.lease_s):
@@ -678,7 +685,7 @@ class Engine:
         """Runtime check, on top of the validator: a money step needs an approved gate before it."""
         gates = [a for a in flow.ancestors(step_id) if flow.steps[a].type == "approval.gate"]
         if not any(state.status.get(g) == "done" and (state.outputs.get(g) or {}).get("approved") is True for g in gates):
-            raise PermanentError("money step reached without an approved gate before it; refusing to run")
+            raise PermanentError("a step that moves money, or that an agent proposed, was reached without an approved gate before it; refusing to run")
 
     def _ours(self, task: dict) -> tuple:
         # the attempt too: after a deploy the new worker can have the same name as the old one
@@ -696,6 +703,8 @@ class Engine:
                     self._owned(task)
                 self.store.run("UPDATE tasks SET status = 'done', lease_owner = NULL, lease_until = NULL "
                                "WHERE case_id = ? AND step_id = ?", (task["case_id"], task["step_id"]))
+                if flow.steps[task["step_id"]].type == proposals.AGENT_STEP:
+                    proposals.forget(self, task["case_id"], task["step_id"])
                 self._append(task["case_id"], kind, task["step_id"],
                              {"output": out, "edges": edges, "attempt": task.get("attempt")}, actor)
                 self._advance(task["case_id"], flow, task["step_id"])
@@ -1240,6 +1249,7 @@ class Engine:
         forget_personal(self.store, self.clock.now())
         self.storage.warn(self)
         keep_alive(self)
+        proposals.wake(self)  # also done when a worker has nothing to do
         happened = []
         now = self.clock.now()
         overdue = self.store.all("SELECT * FROM approvals WHERE status = 'pending' AND deadline < ?", (now,))
@@ -1387,6 +1397,7 @@ class Engine:
                              {"reason": f"skipped by {actor}", "edges": {e.dst: False for e in flow.outgoing(step_id)}}, actor)
                 self._advance(case_id, flow, step_id)
                 self._refresh_case(case_id)
+                proposals.forget(self, case_id, step_id)
             elif action == "confirm_effect":
                 if not self.store.run("UPDATE effects SET status = 'committed', result = ?, updated_at = ? "
                                       "WHERE case_id = ? AND step_id = ? AND status = 'intent'",
@@ -1405,6 +1416,8 @@ class Engine:
                 self._resume(case_id, step_id, output or {}, actor)
             else:
                 raise ValueError("action must be retry, skip, output, confirm_effect or clear_effect")
+            if action in ("skip", "output"):
+                proposals.drop(self, case_id, step_id, actor)
 
     # ------------------------------------------------------------------ dry run
 

@@ -14,6 +14,8 @@ cases      one row per business case; holds the tip of its journal hash chain
 tasks      the queue: one row per (case, step) with its status and lease
 journal    append-only events per case, each carrying the hash of the one before
 effects    side effects with idempotency keys (intent -> committed)
+agent_proposals  what an agent asked for, and the case it became (proposals.py)
+agent_places     where an agent's step had got to, sealed (agent_graph.py)
 approvals  approval requests and decisions
 outbox     messages waiting to be sent (WhatsApp, email, alerts)
 deliveries how often each message was tried and when it is tried again (delivery.py)
@@ -68,6 +70,8 @@ CLIENT_TABLES = {
     "effects": "SELECT, INSERT, UPDATE, DELETE",
     "approvals": "SELECT, INSERT, UPDATE",
     "outbox": "SELECT, INSERT, UPDATE",
+    "agent_proposals": "SELECT, INSERT, UPDATE",
+    "agent_places": "SELECT, INSERT, UPDATE, DELETE",
     "deliveries": "SELECT",  # only the sender (delivery.py), which works for all clients, changes them
     "breakers": "SELECT, INSERT, UPDATE",
     "secrets": "SELECT, INSERT, UPDATE, DELETE",
@@ -372,6 +376,28 @@ CREATE TABLE IF NOT EXISTS effects (
     result     TEXT,
     created_at DOUBLE PRECISION NOT NULL,
     updated_at DOUBLE PRECISION NOT NULL
+);
+CREATE TABLE IF NOT EXISTS agent_proposals (
+    tenant     TEXT NOT NULL,
+    case_id    TEXT NOT NULL,
+    step_id    TEXT NOT NULL,
+    n          INTEGER NOT NULL,
+    child      TEXT NOT NULL UNIQUE,
+    name       TEXT NOT NULL,
+    what       TEXT NOT NULL,
+    state      TEXT NOT NULL,
+    result     TEXT,
+    created_at DOUBLE PRECISION NOT NULL,
+    PRIMARY KEY (case_id, step_id, n)
+);
+CREATE INDEX IF NOT EXISTS agent_proposals_state ON agent_proposals (state);
+CREATE TABLE IF NOT EXISTS agent_places (
+    tenant   TEXT NOT NULL,
+    case_id  TEXT NOT NULL,
+    step_id  TEXT NOT NULL,
+    sealed   TEXT NOT NULL,
+    saved_at DOUBLE PRECISION NOT NULL,
+    PRIMARY KEY (case_id, step_id)
 );
 CREATE TABLE IF NOT EXISTS approvals (
     tenant       TEXT NOT NULL,

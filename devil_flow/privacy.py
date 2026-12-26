@@ -128,6 +128,16 @@ class Masker:
             names += [person.get("name"), person.get("address")]
         return cls(names, secrets, allow_documents=(config.get("ai") or {}).get("allow_documents") is True)
 
+    def kept(self) -> dict:
+        """All stand-ins and what they stand for, to save a conversation. Holds the private details, so it must be sealed."""
+        return {"key": self._nonce, "values": list(self._by_token.items()), "counts": dict(self.counts)}
+
+    def take_back(self, kept: dict) -> None:
+        self._nonce, self.counts = kept["key"], dict(kept["counts"])
+        self._by_token = dict(map(tuple, kept["values"]))
+        self._by_value = {(type(v).__name__, v): t for t, v in self._by_token.items()}
+        self._token_re = re.compile(r"\[\[[A-Z]+_\d+_" + self._nonce + r"\]\]")
+
     def _token(self, kind: str, value: Any) -> str:
         key = (type(value).__name__, value)
         if key not in self._by_value:

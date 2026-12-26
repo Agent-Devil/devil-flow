@@ -183,23 +183,25 @@ def _size(text: str) -> int:
 class Claude:
     """One conversation's model. Another company's model needs the same: size, affordable, reply."""
 
-    def __init__(self, model: str, system: str, looks: list[Look], schema: dict, seconds: float):
+    def __init__(self, model: str, system: str, looks: list[Look], schema: dict, seconds: float, key: str | None = None,
+                 address: str | None = None, request: dict | None = None):
+        """`request` is that of an earlier start of the same conversation. Claude checks that nothing in it has changed."""
         try:
             import anthropic
         except ImportError as e:
             raise PermanentError('the anthropic package is not installed. Run: pip install -e ".[ai]"') from e
-        key = os.environ.get("ANTHROPIC_API_KEY")
+        key, model = key or os.environ.get("ANTHROPIC_API_KEY"), request["model"] if request else model
         if not key:
             raise PermanentError("ANTHROPIC_API_KEY is not set")
         if model not in PRICES:
             raise PermanentError(f"no price is known for the model {model}, so its cost can't be limited")
         self.price = PRICES[model]
         tools = [{"name": k.name, "description": k.description, "input_schema": k.schema, "strict": True} for k in looks]
-        self.request = {"model": model, "system": system, "tools": tools, "cache_control": {"type": "ephemeral"},
+        self.request = request or {"model": model, "system": system, "tools": tools, "cache_control": {"type": "ephemeral"},
                         "output_config": {"effort": "medium", "format": {"type": "json_schema", "schema": schema}}}
         self.size = _size(json.dumps(self.request, ensure_ascii=False)) + 1000  # Anthropic adds a text of its own when there are tools
         self.errors = anthropic
-        self.client = anthropic.AsyncAnthropic(api_key=key, max_retries=3, timeout=seconds)  # the only place that tries again
+        self.client = anthropic.AsyncAnthropic(api_key=key, base_url=address, max_retries=3, timeout=seconds)  # the only place that tries again
 
     async def __aenter__(self):
         return self
@@ -220,11 +222,11 @@ class Claude:
                         written[event.index] = written.get(event.index, "") + event.delta.partial_json
                 got = await stream.get_final_message()
         except (self.errors.RateLimitError, self.errors.InternalServerError, self.errors.APIConnectionError) as e:
-            raise TransientError(f"Claude is not reachable right now ({type(e).__name__})") from e
+            raise TransientError(f"Claude is not reachable right now ({type(e).__name__})", not_charged=isinstance(e, self.errors.APIStatusError)) from e
         except self.errors.APIStatusError as e:
             if e.status_code < 400:  # the fault came in the middle of a reply that had begun well
                 raise TransientError("Claude's reply broke off") from e
-            raise PermanentError(f"Claude refused the request ({e.status_code})") from e
+            raise PermanentError(f"Claude refused the request ({e.status_code})", not_charged=True) from e
         except Exception as e:  # noqa: BLE001  a broken line or a reply that can't be read
             raise TransientError(f"Claude's reply broke off ({type(e).__name__})") from e
         calls = [Call(b.id, b.name, _whole(written.get(i), b.input)) for i, b in enumerate(got.content) if b.type == "tool_use"]
