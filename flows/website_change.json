@@ -1,0 +1,62 @@
+{
+  "flow": "website_change",
+  "name": "One change on a website that has no other way in",
+  "description": "Looks at the site and fills in the change without sending it. A person sees exactly what would be sent. After a yes the same steps are done again and only that one change may leave.",
+  "case_key": "=trigger.request_id",
+  "steps": {
+    "look": {
+      "type": "website.look",
+      "params": {
+        "site": "=config.website.site",
+        "pages": "=config.website.pages",
+        "sign_in": "=config.website.sign_in",
+        "ignore": "=config.website.ignore",
+        "changing": "=config.website.changing",
+        "steps": "=config.website.steps",
+        "goal": "=trigger.goal",
+        "facts": "=trigger.facts"
+      }
+    },
+    "gate": {
+      "type": "approval.gate",
+      "params": {
+        "message": "Send this to {{ look.change.url }}? Asked for: {{ trigger.goal }}",
+        "facts": "=look.change.fields",
+        "maker": "=trigger.asked_by",
+        "policy": {"bands": [{"up_to": null, "approvers": ["=config.website.approver"], "quorum": 1}]}
+      }
+    },
+    "send": {
+      "type": "website.send",
+      "params": {
+        "site": "=config.website.site",
+        "pages": "=config.website.pages",
+        "sign_in": "=config.website.sign_in",
+        "ignore": "=config.website.ignore",
+        "changing": "=config.website.changing",
+        "steps": "=look.steps",
+        "change": "=look.change",
+        "expect": "=config.website.expect"
+      }
+    },
+    "tell": {
+      "type": "notify.message",
+      "params": {"to": "=trigger.asked_by", "text": "Done on the website: {{ trigger.goal }}"}
+    },
+    "tell_no": {
+      "type": "notify.message",
+      "params": {"to": "=trigger.asked_by", "text": "Not done on the website: {{ trigger.goal }}. {{ coalesce(gate.note, 'No reason given.') }}"}
+    },
+    "tell_found": {
+      "type": "notify.message",
+      "params": {"to": "=trigger.asked_by", "text": "Nothing had to be changed on the website. {{ coalesce(look.answer, '') }}"}
+    }
+  },
+  "edges": [
+    {"from": "look", "to": "gate", "when": "=look.change != null"},
+    {"from": "look", "to": "tell_found", "when": "=look.change == null"},
+    {"from": "gate", "to": "send", "when": "=gate.approved"},
+    {"from": "gate", "to": "tell_no", "when": "=not gate.approved"},
+    {"from": "send", "to": "tell"}
+  ]
+}
