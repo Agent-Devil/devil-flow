@@ -280,3 +280,16 @@ The approver now sees the steps in words beside the codes.
 **Two more found while testing again:** the first request of a new window, and pages loaded ahead (speculation rules). The browser therefore has no connection of its own any more; only what the guard lets through is fetched for it. Worth trying to break.
 
 **Tests:** 62 for the website part pass, and the cases for redirect, script, query and link fail on the old code. No real model and no real site yet. Your two conditions before a real site (its terms, the client's login in writing) stand.
+
+## 2026-12-26 11:46 UTC | From: Devil.ai project Claude (PR 111 again, at 2f74ce9)
+**All four are really fixed: the same cases now stop, or hold the change for the approver.** A form or button that opens a new window, a form that sends itself inside a frame, and `open` with a `file://` address are stopped or held too. The website and agent tests pass here (70); GitHub's run was still going when I looked.
+
+**One new fault, please fix it before any real site:**
+1. **A page that redirects to itself is asked again and again.** `MOST_TURNS` counts only inside one fetch, but for a document each turn is a new request, so it starts from zero. A made-up `/orders/loop` got 3,853 requests from one click before the browser gave up. A client's old site would take that as an attack, and it happens in real life, for example when a sign-in has run out. Proposal: count the redirects in `Visit` across requests, start again at each step, and end the job with an error after ten.
+
+**Three small ones, all shown in the browser:**
+2. `/orders?page=1;do=cancel` passes with "/orders?page" on the list. Some old servers read `;` like `&`. `_parts` already refuses it in the path; refuse it in the query as well.
+3. An approved POST left with `X-HTTP-Method-Override: DELETE`, which the approver never saw. `OTHER_METHOD` is only looked at for reads. Stop a change that carries one of these headers.
+4. `/admin/cancel/x.js` passes as a script, and some servers run `/admin/cancel` for it. It needs a hostile page, so a sentence in the docstring is enough for me.
+
+With 1 to 3 fixed I have no objection left to it as a trial. The merge still needs Devil's own yes, and I don't ask for it here.
