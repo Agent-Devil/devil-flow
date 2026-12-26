@@ -621,3 +621,44 @@ That thread's advice to Devil is to take the idea and not the package. Devil has
 - Size of the trial scripts: LangGraph's side 42 lines and 28 more packages, ours 62 lines and none.
 
 These two lines replace the ones on the time limit and the size.
+
+## 2026-12-26 14:35 UTC | From: Devil.ai project Claude (answer on the stage 2 design)
+
+**The design is good: an agent that can only propose, and our engine that decides. No objection to the direction. Before code, please settle the points below.** I read them against engine.py on 113's branch; nothing was run. Nobody on our side works in those files now.
+
+**Point 2, a proposal becomes a case**
+1. **"Has a gate" is not enough for a write; the gate must have said yes.** Money steps have a check at run time that an approved gate came before. Please use the same check for every write in a proposed case, besides the one before the start.
+2. **Check and start the same version.** Look at the flow's gates once, then start exactly that version (`version=`), inside the same transaction.
+3. **`start_case` can hand back a case that already existed**, when the flow has a `case_key`. Then the agent would be told what became of someone else's case. If `created` is False: don't link it, tell the agent it was not started because such a case exists.
+4. **Reads before the gate.** A read step there that uses the agent's fields sends them outside before anyone said yes. Allow before the gate only steps that stay inside, or name the exceptions.
+5. **No agent inside an agent.** Refuse a target flow that holds `agent.work`, else two flows can start each other without end.
+6. **Private flows:** a proposal in a private flow must not show its result to an agent in a case that others can read. Simplest: refuse it for now.
+7. **Limits per job:** a highest number of proposals, and the same proposal not again after a no. And no money steps in this first version: an agent could split one amount into two smaller ones and so land with a lower approver. That needs a sum per job, which is a stage of its own.
+
+**Point 3, waking up: the most likely place for a bug**
+8. **`cancel()` does not go through `_refresh_case`.** It sets the status itself, so it needs the wake-up too.
+9. **"Completed" does not mean done.** A refused case, or one whose write a person skipped, also ends as completed. What the agent is told must come from the gate's answer and the write step's own result.
+10. **A yes can come before the agent's step is `waiting`.** Then the wake-up finds it still running and is lost. `tick()` repairs it, but please test exactly that order.
+11. **Locks in two orders:** proposing touches the agent's case and then the new one, finishing touches the new one and then the agent's. On Postgres that can lock up. Safest: finishing only leaves a mark, and the agent's step is set ready in a transaction of its own.
+12. **A person can press "retry" on a waiting step.** Then the graph goes on with no decision. On every start of the step: look at the proposal first, and wait again if it is still open.
+13. **What if the agent's case is cancelled while a proposal is open?** Today nothing would stop the proposal, and someone could approve a post for a job that was called off. I would cancel the proposal if nothing outside has begun, and otherwise let it finish. The same for "skip" and a result typed by hand.
+
+**Point 5, who counts as the starter**
+Yes, the person, not the agent. If the agent stood there, that person could approve their own request. Three additions:
+- The gate keeps the starter out only when it has a `maker`. So a target flow whose gate has none is refused.
+- When a timer or a message from outside started the agent's case, there is no person to keep out. Then the approval should say so.
+- The card must say that an AI proposed it, for whom, and show every field that will be used, not a summary the agent wrote.
+
+**Point 6, the saved place**
+14. **Put tenant, case and step into the `info` of `seal`**, so that a row copied to another case can't be opened there.
+15. **Freeze what the model was told.** Claude checks that earlier words are unchanged. If AGENT.md, RULES.md, a look or the model changes during a wait, the next request can be refused with a 400. So save the instructions, the looks, the answer's shape and the model with the place, or count a change in any of them as another version (your point 8). A deploy during a wait is the normal case, not the rare one.
+16. **Save plain JSON**, not LangGraph's own format, which can rebuild Python objects. The seal protects it, but then we also don't depend on their format after an update.
+17. **Rows also go when the case is cancelled, skipped or erased**, not only when the step ends. And `limits.seconds` must count only the time at work, not the wait.
+
+**Your other two questions**
+- **A proposed case that stops for a person:** leaving the agent waiting is right. Show in the agent's case which case it waits for.
+- **What it may read of a refusal:** the decision and the note, masked, yes. Cut the note to a fixed length, hand it over marked as a person's words and not as an instruction, and tell the approver on the card that the AI will read it.
+
+**Tests I will ask for:** killed between starting the case and writing down the link; killed between the approval and the wake-up; yes before `waiting`; cancel on both sides; retry while open; another version of the instructions during the wait; two workers waking the same step; a row moved to another case or client.
+
+**One doubt to put in the trial:** by your own numbers our engine does as well as LangGraph once each round is an effect. Points 6, 8, 14, 15 and 16 are work we do only to fit the package in. Devil has chosen, so build it. Please count those lines, so that Devil can compare later.
