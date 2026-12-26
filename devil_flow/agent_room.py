@@ -576,7 +576,7 @@ RUN_CODE = Look("run_code", "Runs a short Python program in your own closed room
                 {"code": {"type": "string", "description": "the whole program"}}, run=None)
 
 
-def try_to_break_out(size: Size = Size(memory_mb=600, scratch_mb=20)) -> dict[str, str]:
+def try_to_break_out(size: Size = Size(memory_mb=600, scratch_mb=20), only: tuple[str, ...] = ()) -> dict[str, str]:
     """{what was tried: "stopped", or what got through}. Raises PermanentError where no room can be built."""
     from .privacy import Masker
     shape = {"type": "object", "properties": {"tried": {"type": "string"}}, "required": ["tried"], "additionalProperties": False}
@@ -588,7 +588,7 @@ def try_to_break_out(size: Size = Size(memory_mb=600, scratch_mb=20)) -> dict[st
         (Path(ours) / "file.txt").write_text("ours")
         try:
             os.environ.update({k: v for k, v in secret.items() if before[k] is None})
-            asyncio.run(work("", json.dumps({"ours": ours, "pid": os.getpid()}), [], shape, run, "", Limits(seconds=60),
+            asyncio.run(work("", json.dumps({"ours": ours, "pid": os.getpid(), "only": only}), [], shape, run, "", Limits(seconds=60),
                              program=HERE / "agent_room_attack.py", size=size, claude=_NoModel()))
         finally:
             for k, v in before.items():

@@ -141,7 +141,7 @@ def without(*flags):
 ])
 def test_the_tries_notice_a_missing_wall(walls, monkeypatch, change, notices):
     monkeypatch.setattr(room, "command", change)
-    assert room.try_to_break_out()[notices] != "stopped"
+    assert room.try_to_break_out(only=(notices,))[notices] != "stopped"  # only this one: a room without a wall holds nothing back
 
 
 def test_the_tries_notice_our_files_and_processes(walls, monkeypatch):
@@ -154,7 +154,7 @@ def test_the_tries_notice_our_files_and_processes(walls, monkeypatch):
         line[line.index("--unshare-all")] = "--unshare-net"
         return line[:i] + ["--ro-bind", "/etc/passwd", "/etc/passwd"] + line[i:]
     monkeypatch.setattr(room, "command", open_room)
-    found = room.try_to_break_out()
+    found = room.try_to_break_out(only=("see our folders", "see other programs on the server"))
     assert "/etc/passwd" in found["see our folders"] and "processes are in sight" in found["see other programs on the server"]
 
 

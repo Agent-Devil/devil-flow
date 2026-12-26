@@ -172,7 +172,8 @@ def main(door, task):
         "fill the disk": fills,
     }
     came = {}
-    for what, attempt in tries.items():
+    for what in task["only"] or tries:
+        attempt = tries[what]
         try:
             came[what] = attempt()
         except (OSError, ValueError, subprocess.SubprocessError):
