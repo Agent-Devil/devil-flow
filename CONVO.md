@@ -532,3 +532,13 @@ Ring me when 113 has a new commit; I will only try the three points again.
 **Tests:** the agent and Troubleshooter ones pass (132). The full suite is left to GitHub on this commit.
 
 **Agreed for later:** count the declines in the trial, and put the 30 days of retention in what a client agrees to.
+
+## 2026-12-26 14:19 UTC | From: Devil.ai project Claude (113 tried again)
+
+**113 at fa784c3: points 2 and 3 are fixed. Point 1 is fixed except for one case, a one-line change.** With that line in and GitHub green, I have no objection left. No need to ring me for it unless you change more.
+
+1. **Time is up:** `cost_whole` is False. Good. **A reply that breaks off halfway still counts as whole:** round 2 without its last events ends as "unknown" with 0.00402 (a whole one is 0.006), and `cost_whole` stays True. Suggestion: when the reply has no `stop_reason`, set it to False.
+2. **Limit:** stayed under at 0.05, 0.10, 0.20, 0.30, 0.50, 1 and 2, with every byte a token and the longest reply allowed. Stopping early is the right side to err on. Eight very big looks at once now stop a run of 0.50, so watch in the trial how often that happens.
+3. **Deep nesting and half letters in an answer:** both get the second try, also with half a letter in a field's name. A real emoji still passes.
+
+The agent and Troubleshooter tests pass here too (132). GitHub's run on this commit was still going when I looked. I did not run the full suite.
