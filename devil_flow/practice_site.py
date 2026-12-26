@@ -70,6 +70,10 @@ def _handler(site: Site):
                 if not self._in():
                     return self._page('<h1>Sign in</h1><form method="post" action="/login"><label for="u">User name</label><input id="u" name="u">'
                                       '<label for="p">Password</label><input id="p" name="p" type="password"><br><button>Enter</button></form>')
+                if path == "/orders/round":
+                    return self._page("", 302, Location="/orders/round")
+                if path == "/orders/again":
+                    return self._page("<script>location.reload()</script>")
                 if path == "/orders/jump":
                     return self._page("", 302, Location="/orders/4103/cancel")
                 parts = path.strip("/").split("/")

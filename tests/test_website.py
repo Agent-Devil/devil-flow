@@ -42,12 +42,19 @@ def test_only_the_listed_pages_of_the_one_site_are_read(url, sort, may):
 
 def test_what_follows_a_question_mark_has_to_be_listed():
     pages = ["/orders?page&show=open"]
-    for query, may in [("", True), ("?page=2", True), ("?page=2&show=open", True), ("?show=all", False), ("?page=2&do=cancel", False), ("?page=2&page=3", True)]:
+    for query, may in [("", True), ("?page=2", True), ("?page=2&show=open", True), ("?show=all", False), ("?page=2&do=cancel", False), ("?page=2&page=3", True), ("?page=2;do=cancel", False)]:
         assert website.matches("https://old.shop.in/orders" + query, pages) is may, query
 
 
 def test_a_read_that_says_it_is_something_else_is_no_read():
     assert not guard().asks("GET", "https://old.shop.in/orders/7", "", "fetch", b"", {"x-http-method-override": "DELETE"})
+
+
+def test_a_change_that_says_it_is_something_else_is_not_brought_to_a_person():
+    g = guard()
+    g.clicking = True
+    assert not g.asks("POST", "https://old.shop.in/orders/7", "application/json", "fetch", b"{}", {"x-http-method-override": "DELETE"})
+    assert not g.held and "in a header" in g.wrong.message
 
 
 def test_a_change_leaves_only_when_it_is_the_approved_one_and_only_once():
@@ -235,6 +242,24 @@ def test_a_link_for_a_new_window_opens_in_this_one(desk):
         tab.page.evaluate("document.querySelectorAll('a').forEach(a => a.target = '_blank')")
         tab.do({"do": "click", "name": "Open", "row": "4103"})
         assert "Order 4103" in tab.text() and len(tab.page.context.pages) == 1
+
+
+@pytest.mark.parametrize("path, most", [("/orders/round", website.MOST_TURNS), ("/orders/again", website.MOST_OPENED)])
+@pytest.mark.parametrize("how", ["location.href", "fetch"])
+def test_a_page_that_goes_round_in_circles_is_left(desk, path, most, how):
+    site = website.Guard(desk.address, ["/", "/orders", "/orders/*"], ignore=["/stats"], sign_in="/login")
+    with website.visit(site) as tab:
+        tab.enter({"page": "/", "to": "/login", "user_box": "User name", "password_box": "Password", "button": "Enter"}, "buyer", "practice")
+        tab.do({"do": "open", "name": "/orders/4103"})
+        tab.page.evaluate("([how, path]) => { const b = document.querySelector('button'); b.type = 'button'; "
+                          "b.onclick = () => how === 'fetch' ? void fetch(path) : void (location.href = path) }", [how, path])
+        if how == "fetch" and path == "/orders/again":  # one answer, and no script in it runs
+            tab.do({"do": "click", "name": "Continue"})
+        else:
+            with pytest.raises(DataError, match="keeps sending the browser on"):
+                tab.do({"do": "click", "name": "Continue"})
+        tab.page.wait_for_timeout(500)
+    assert 1 <= len([x for x in desk.site.log if x[1] == path]) <= most + 1
 
 
 def test_a_second_change_behind_the_approved_one_is_stopped(desk):

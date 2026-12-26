@@ -28,10 +28,12 @@ from .errors import DataError, PermanentError, TransientError
 
 DOES = {"open": ("name",), "fill": ("name", "value"), "choose": ("name", "value"), "tick": ("name",), "click": ("name",)}
 KEYS = {"do", "name", "value", "row"}
-PARTS = {"stylesheet": (".css",), "script": (".js", ".mjs")}  # what a page needs to work, when it is a file by its ending
+PARTS = {"stylesheet": (".css",), "script": (".js", ".mjs")}  # what a page needs to work, when it is a file by its ending.
+# The ending is all we go by: a site that does something at /admin/cancel/x.js would get that request.
 SHOW = {"image", "font", "media", "manifest"}  # only for the eye, and an "image" can be any address: not loaded
 OTHER_METHOD = ("x-http-method-override", "x-http-method", "x-method-override")  # a read that says it is something else
-MOST_TURNS = 10  # redirects in a row
+MOST_TURNS = 10  # redirects after one step, all together
+MOST_OPENED = 30  # pages opened by one step, frames and pages that load themselves again included
 MOST_TEXT = 20_000
 WAIT = 10_000  # milliseconds for one thing on a page
 LATE = 3  # seconds
@@ -109,7 +111,7 @@ def matches(url: str, pages, query: bool = True) -> bool:
     the list as well: "/orders?page&sort" allows these two names with any value, "/orders?show=open" only that value."""
     at = urlsplit(url)
     parts, asked = _parts(at.path or "/"), parse_qsl(at.query, keep_blank_values=True)
-    if parts is None or at.query and not asked:
+    if parts is None or ";" in at.query or at.query and not asked:  # some sites read ; as &
         return False
     for line in pages:
         path, _, names = line.partition("?")
@@ -132,9 +134,12 @@ class Guard:
         self.held: list[dict] = []    # changes a click asked for
         self.kept_in: list[str] = []  # everything else that was stopped
         self.wrong: DataError | None = None
+        self.step()
 
     def asks(self, method: str, url: str, kind: str, sort: str, raw: bytes, headers=()) -> bool:
         """May this request leave?"""
+        if self.wrong:
+            return False  # the job is over
         path = urlsplit(url).path or "/"
         if sort in SHOW and method in READS:
             return False
@@ -150,6 +155,8 @@ class Guard:
             return self._stop(method, url, False, "")
         if not self.clicking:
             return self._stop(method, url, True, "the page wanted to send that by itself, and it was stopped. If it is harmless, put it in ignore")
+        if any(h in OTHER_METHOD for h in headers):
+            return self._stop(method, url, True, "the change says in a header that it is another kind, which the approver would not see")
         try:
             change = {"method": method, "url": url, "fields": content(kind, raw)}
         except DataError as e:
@@ -178,6 +185,16 @@ class Guard:
         def bare(c):
             return c["method"], c["url"], {k: v for k, v in c["fields"].items() if k not in self.changing}
         return bare(change) == bare(self.approved) and set(change["fields"]) == set(self.approved["fields"])
+
+    def step(self) -> None:
+        """A new step begins, and the counting with it."""
+        self.turns = self.opened = 0
+
+    def circles(self, url: str) -> bool:
+        if self.turns <= MOST_TURNS and self.opened <= MOST_OPENED:
+            return False
+        self._stop("GET", url, True, "it keeps sending the browser on")
+        return True
 
     def check(self) -> None:
         if self.wrong:
@@ -220,6 +237,7 @@ class Visit:
             raise DataError("; ".join(wrong), not_applied=not self.guard.sent)
         self.guard.clicking = False
         self.guard.check()
+        self.guard.step()
         what, name, value = step["do"], str(step["name"]), step.get("value")
         if what == "open":
             self.open(name)
@@ -276,6 +294,7 @@ class Visit:
         self.open(sign_in["page"])
         self._one(self.page.get_by_label(sign_in["user_box"], exact=True), "box for the name").fill(user)
         self._one(self.page.get_by_label(sign_in["password_box"], exact=True), "box for the password").fill(password)
+        self.guard.step()
         self.guard.signing_in = True
         try:
             self._one(self.page.get_by_role("button", name=sign_in["button"], exact=True), "button to sign in").click(no_wait_after=True)
@@ -342,10 +361,14 @@ def visit(guard: Guard):
                 method, url, sort = q.method, q.url, q.resource_type
                 if sort == "document":
                     tab.moving = False
+                    guard.opened += 1
+                    if guard.circles(url):
+                        r.abort()
+                        return
                 if not guard.asks(method, url, q.headers.get("content-type", ""), sort, q.post_data_buffer or b"", q.headers):
                     r.abort()
                     return
-                for _ in range(MOST_TURNS):
+                while True:
                     got = r.fetch(max_redirects=0, timeout=3 * WAIT) if first else r.fetch(url=url, method="GET", post_data=b"", max_redirects=0, timeout=3 * WAIT)
                     if method not in READS and guard.sent and tab.answer is None:
                         tab.answer = got.status
@@ -354,7 +377,8 @@ def visit(guard: Guard):
                         r.fulfill(response=got)
                         return
                     url = urljoin(url, on)
-                    if not guard.goes_on(method, got.status, url, sort):
+                    guard.turns += 1
+                    if guard.circles(url) or not guard.goes_on(method, got.status, url, sort):
                         break
                     if sort == "document":  # the browser goes there itself, so that the page knows its own address
                         tab.moving = True
