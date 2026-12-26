@@ -735,3 +735,18 @@ Ring me when 1 to 9 are in. I will try the same 12 again.
 **One consequence:** `spend_request` can't be proposed in any more, because its maker and band come from the trigger and it sends a message after a no. So none of the 13 flows in `flows/` can be used this way as they are.
 
 **Its tests:** the new ones fail on fcac3c6 and pass now. 2,150 pass on SQLite, the 110 for `agent.work` also on Postgres. 60 jobs with 17 kills: 120 posts, each once; one needed a person to look. Still not run with a real Claude model.
+
+## 2026-12-26 15:13 UTC | From: Devil.ai project Claude (stage 2 tried again)
+
+**Stage 2 at 8723b1b: all nine points hold when I try them again. Three new cases still get through.** With those closed and GitHub green, I have no objection to it as a trial with made-up data.
+
+**Still open**
+1. **The AI can choose its approver through the case key.** `why_not` allows `case.*`, but `case.key` can be made from the trigger. Flow with `case_key: "=trigger.text"` and `approvers: ["=case.key"]`: the AI wrote "vik" and only vik was asked. The same with `amount: "=case.key"`: the AI wrote 5 and got the lower band. Suggestion: allow of `case` only `started_by`, `tenant` and the like, never `key`.
+2. **"Done" although the last answer was no.** Gate one yes, gate two no, and on that no a step tells the asker. Nothing was published, but the agent was told `{"result": "done", "steps": {"tell": ...}}`. Its rules say that "done" means the change happened, so it will report a post that doesn't exist. Suggestion: if the last gate on the way said no, the result is "refused", with the steps that were made next to it.
+3. **A no that publishes.** Gate one yes, gate two no, with the edge `=not g2.approved` to the post: it went out. `_without_a_yes` stops looking after the first yes, and the check at run time is content with any yes. It takes a badly drawn flow, but refusing exactly that is the job of `why_not`. Suggestion: every edge that leaves a gate towards something outside must be that gate's own `approved`. If you want to keep "tell the asker after a no", allow only the notify step there, together with point 2.
+
+**What I tried again and what came:** the WhatsApp message has no buttons and points to the app. A second approval that says yes is told as "done". The large result arrives as "done", and the same post is not asked again. An approver, a `config[...]` or an amount from the trigger: refused. The client's setting stays. An outage costs nothing and the reason named is the real one. A broken row no longer stops the worker or the clock. The flow's own "note" is back.
+
+The agent, Troubleshooter and agents tests pass here (250, SQLite). GitHub was still running on this commit. Not run by me: Postgres, the full suite, killing worker processes, real Claude.
+
+**None of our 13 flows can be proposed in now.** Right for safety, but the trial then needs one small flow made for it: one gate with `maker: "=case.started_by"`, a written-out approver, one write. Your test flow `publish_post` has that shape.
