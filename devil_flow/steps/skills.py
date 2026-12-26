@@ -27,14 +27,17 @@ _STOP = {"a", "an", "the", "or", "and", "of", "to", "for", "is", "in", "on", "ab
 # "I don't want a refund" holds the word "refund" and asks for the opposite. English only, and only plain ways to say it.
 # "No refund yet" and "not delivered" are complaints about the thing, so they still count for it.
 _REFUSED_BEFORE = re.compile(r"\b(?:(?:do|does|did)(?:\s+not|n['’]?t)\s+(?:want|need|require|request|ask\s+for)|not\s+(?:asking|looking)\s+for|"
+                             r"no\s+longer\s+(?:want|need|require)|no\s+need|never\s+(?:wanted|needed|requested|asked\s+for)|"
                              r"do(?:\s+not|n['’]?t)(?:\s+(?:issue|send|process|give))?)\s+(?:(?:to|for|a|an|the|my|any|this|your)\s+)*$")
-_REFUSED_AFTER = re.compile(r"\s+(?:is\s+)?(?:please|needed|required|necessary|thanks|thank\s+you)\b")
+_NOT_NEEDED = re.compile(r"\s+(?:is\s+|was\s+)?(?:not|no\s+longer)\s+(?:needed|required|necessary|wanted)\b")
+_AFTER_NO = re.compile(r"\s+(?:is\s+)?(?:please|needed|required|necessary|thanks|thank\s+you)\b")
 
 
 def _says_no_to(word: str, text: str) -> bool:
     for m in re.finditer(rf"\b{re.escape(word)}\b", text):
         before = text[max(0, m.start() - 60):m.start()]
-        if _REFUSED_BEFORE.search(before) or (re.search(r"\bno\s+$", before) and _REFUSED_AFTER.match(text, m.end())):
+        if (_REFUSED_BEFORE.search(before) or _NOT_NEEDED.match(text, m.end())
+                or (re.search(r"\bno\s+$", before) and _AFTER_NO.match(text, m.end()))):
             return True
     return False
 
