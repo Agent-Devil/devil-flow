@@ -322,6 +322,23 @@ def test_a_server_can_be_checked_without_trying_its_walls(walls):
     assert room.try_to_break_out(only=()) == {}
 
 
+def test_nothing_is_mounted_inside_a_folder_we_show(tmp_path):
+    """CVE-2026-87766: while a room is built, a link in such a folder could lead bubblewrap out of it."""
+    with pytest.raises(PermanentError, match="plain name"):
+        room.command(room.STANDARD, Size(), {"packages": tmp_path}, 9, [Path("/x/langgraph")])
+    line = room.command(room.STANDARD, Size(), {"papers": tmp_path}, 9, [Path("/x/langgraph")])
+    paths = [w for w in line if w.startswith("/")]
+    assert "/room/papers" in paths and not any(w.startswith("/room/papers/") for w in paths)
+
+
+def test_a_bubblewrap_with_the_rights_of_root_is_refused(tmp_path, monkeypatch):
+    (tmp_path / "bwrap").touch()
+    (tmp_path / "bwrap").chmod(0o4755)
+    monkeypatch.setattr(room.shutil, "which", lambda *a, **k: str(tmp_path / "bwrap"))
+    with pytest.raises(PermanentError, match="setuid"):
+        room.command(room.STANDARD, Size(), {}, 9)
+
+
 def test_a_server_that_is_nearly_full_opens_no_room(desk, monkeypatch, tmp_path):
     (tmp_path / "memory.max").write_text("512000000")
     (tmp_path / "memory.current").write_text("100000000")

@@ -35,6 +35,7 @@ import os
 import re
 import shutil
 import signal
+import stat
 import sys
 import sysconfig
 import tempfile
@@ -155,6 +156,8 @@ def command(program: Path, size: Size, folders: dict[str, Path], filter_fd: int,
     wall = shutil.which("bwrap", path="/usr/bin:/bin:/usr/local/bin")
     if not wall:
         raise PermanentError("no room can be built here: bubblewrap is not installed (apt install bubblewrap)")
+    if os.stat(wall).st_mode & stat.S_ISUID:  # it would build the room with root's rights, and its makers no longer mend that kind
+        raise PermanentError("no room can be built here: bubblewrap is installed setuid (chmod u-s)")
     python, needs = _python()
     seen = [x for p in needs for x in ("--ro-bind", p, p)]
     for link in ("/lib", "/lib32", "/lib64", "/bin"):
@@ -166,8 +169,8 @@ def command(program: Path, size: Size, folders: dict[str, Path], filter_fd: int,
         seen += ["--ro-bind", "/etc/ld.so.cache", "/etc/ld.so.cache"]
     seen += ["--ro-bind", str(HERE / "agent_room_door.py"), "/room/door.py", "--ro-bind", str(program), "/room/agent.py"]
     for name, folder in folders.items():
-        if not name.isidentifier():
-            raise PermanentError("a folder in a room needs a plain name")
+        if not name.isidentifier() or name == "packages":  # nothing may be mounted inside a folder: a stranger's link in it could lead out
+            raise PermanentError("a folder in a room needs a plain name, and not packages")
         seen += ["--ro-bind", str(Path(folder).resolve(strict=True)), f"/room/{name}"]
     seen += [x for p in packages for x in ("--ro-bind", str(p), f"/room/packages/{p.name}")]
     return [wall, "--unshare-all", "--unshare-user", "--disable-userns", "--die-with-parent", "--new-session", "--cap-drop", "ALL",
@@ -642,6 +645,7 @@ if __name__ == "__main__":
         sys.exit(f"No agent can run in a room on this server. {e.message} {e.details.get('its_last_words', '')}")
     if sys.argv[1:]:
         print("A room can be built here. Nothing was tried on its walls.")
+        print("`bwrap --version` should say 0.12.0 or later where you choose the system yourself. Why: skills/secure-runtime.")
     for what, came in found.items():
         print(f"{'held   ' if came == 'stopped' else 'BROKEN '} {what}" + ("" if came == "stopped" else f": {came}"))
     sys.exit(any(v != "stopped" for v in found.values()))
