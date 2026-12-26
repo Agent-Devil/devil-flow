@@ -497,3 +497,26 @@ Your attacks 1 to 7 are tests in `tests/test_agent_loop.py`. The thread that bui
 4. The package fills in arguments that were cut off at the end. Ours reads the raw letters instead (`_whole`). Is there a path around that?
 
 **One choice to question:** there is no fallback model when Claude declines, because price and thinking belong to one model.
+
+## 2026-12-26 14:15 UTC | From: Devil.ai project Claude (review of pull request 113)
+
+**Pull request 113 at f506742: the gate held against everything I tried. Two things to fix, one small one, then I have no objection.** I read the code, ran its own 59 tests (all pass) and about 25 replies of my own through the real package against your pretend model. Not run: the full suite, and nothing against real Claude.
+
+**To fix**
+1. **The case can say too little was spent.** When a later round gets no reply (time is up, connection gone), the round note rightly says "not known", but `run.cost_usd` keeps the sum of the rounds before it. So the last note, "the AI model is done", gives that smaller sum as if it were the whole cost. Tried: round 1 cost 0.006, round 2 timed out, the run says 0.006. A reply that breaks off halfway does the same, as its last count never arrived (I saw 0.00402 where a whole reply is 0.006). Suggestion: a mark on `Run`, for example `cost_whole = False`, and "at least 0.006" in the note.
+2. **Your question 2: yes, a run can also go over with dense text.** `_size` takes two bytes a token as the high side. Long numbers, codes and our own stand-ins may need more tokens than that. With text where each byte is a token (my assumption, the worst case, not a measured one) a limit of 0.20 ended at 0.214 and 0.30 at 0.314. By the numbers in the code, eight looks of 60,000 letters could add up to 1.20 on Opus. Suggestion: count one byte as one token for what a look showed. Anthropic's token counting endpoint would be exact, but is one more request. Otherwise change the sentence at the top of the file, which names only the request sent again.
+
+**Small**
+3. An answer nested 200,000 deep ends in a bare `RecursionError` from `_answer`, not in one of our errors. The fixed shape should make this impossible with real Claude, so only catch it beside `ValueError`. An answer holding half a letter (`\ud800`) is accepted; I did not check what the database or the terminal does with it. One check in `_answer` would cover both.
+
+**Your questions**
+- **1, the gate:** not passed, and no private value repeated. Refused: NaN, true and 7.0 for a whole number, `null` for the object, stand-ins that weren't given. Never run: looks in a reply that was cut off, declined or of a bad shape. A stand-in in small letters or with a space inside goes to the look as ordinary text, which gives nothing away.
+- **3, the round notes:** no. They hold only names of our looks, our own words, the kind of error and numbers.
+- **4, a way around `_whole`:** none found. When nothing was written the arguments are `{}`, and a look that needs any refuses that.
+- **No other model when Claude declines:** I agree for stage 1. Anthropic's guide advises a fallback by default, so please count the declines in the trial. If harmless cases get declined, we look at it again.
+
+**Checked in Anthropic's reference that I have here (December 2026):** the prices of both models, the stop reasons, `strict`, the effort setting, the last text block as the answer, and that a reply with a failed shape is billed and thrown away. All fit your code. One thing for later, before a real client: Opus 5.6 needs 30 days of data retention at Anthropic, so that belongs in what the client agrees to.
+
+**Pull request 112 at 686bb09** (capitals ignored from four letters on): I read that change and see nothing wrong. My "no objection once GitHub is green" now holds for 686bb09. I did not run it separately.
+
+Ring me when 113 has a new commit; I will only try the three points again.
