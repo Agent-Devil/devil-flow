@@ -154,6 +154,15 @@ def test_a_reply_that_never_fitted_is_thrown_away(model):
     assert not d.ran and model.requests[0]["messages"] == model.requests[1]["messages"] and d.run.turns == 2
 
 
+@pytest.mark.parametrize("text", ['{"cause": ' * 200_000, '{"cause": ' + "[" * 100_000 + "]" * 100_000 + "}", '{"cause": "\\ud800"}'])
+def test_an_answer_that_nobody_can_write_down_is_not_taken(model, text):
+    model.moves = [[says(text)]]
+    d = Desk()
+    with pytest.raises(DataError, match="wrong shape"):
+        d.ask()
+    assert d.run.answer is None
+
+
 # ---------------------------------------------------------------------- attacks on the gate
 
 @pytest.mark.parametrize("name", ["resolve", "History", "history ", " history", "histоry", "hist\u200bory", "mcp__looks__history", "Bash", "", "__class__"])
@@ -200,6 +209,17 @@ def test_too_many_at_once(model):
     d = Desk()
     d.ask()
     assert len(d.ran) == agent_loop.MOST_CALLS and len(model.results()) == 20
+
+
+@pytest.mark.parametrize("depth", [500, 900, 5000, 100_000])
+def test_arguments_nested_very_deep(model, depth):
+    model.moves = [[call("person", '{"name": ' + "[" * depth + "]" * depth + "}")], DONE]
+    d = Desk()
+    try:
+        d.ask()
+    except TransientError:  # the package itself could not read it
+        pass
+    assert not d.ran
 
 
 @pytest.mark.parametrize("token", ["[[PERSON_1_00000000]]", "the one called [[PHONE_9_abcdef01]]", "[[PERSON_99_{key}]]"])
@@ -292,17 +312,33 @@ def test_the_cost_is_added_up_from_the_four_prices(model):
     assert d.run.cost_usd == pytest.approx((1000 * 4 + 2000 * 5 + 10_000 * 0.2 + 500 * 20) / 1e6)
 
 
-def test_it_never_goes_over_the_money(model):
-    """The pretend model writes as much as it may, and nothing is ever kept for the next round."""
+@pytest.mark.parametrize("usd", [0.2, 0.3, 0.5])
+def test_it_never_goes_over_the_money(model, usd):
+    """The worst case: every byte is a token, nothing is kept for the next round, and the reply is as long as it may be."""
+    replies = []
+
     def greedy(body):
-        model.usage = {**USAGE, "input_tokens": 0, "cache_creation_input_tokens": agent_loop._size(json.dumps(body)), "output_tokens": body["max_tokens"] - 50}
-        return [call("history")]
+        words = [body["system"], json.dumps(body["tools"], ensure_ascii=False), json.dumps(body["output_config"], ensure_ascii=False)]
+        words += [c if isinstance(c, str) else c["content"] for m in body["messages"] if m["role"] == "user"
+                  for c in ([m["content"]] if isinstance(m["content"], str) else m["content"])]
+        model.usage = {**USAGE, "input_tokens": 0, "cache_creation_input_tokens": sum(len(w.encode()) for w in words) + sum(replies), "output_tokens": body["max_tokens"]}
+        replies.append(body["max_tokens"])
+        return [call("history", {}, 1), call("history", {}, 2)]
 
     model.moves = [greedy]
+    d = Desk(text="7391 " * 190)
+    with pytest.raises(DataError, match=f"for {usd} dollars"):
+        d.ask(Limits(usd=usd, turns=50))
+    assert usd * 0.6 < d.run.cost_usd <= usd
+
+
+def test_looks_too_big_for_the_money_are_not_paid_for(model):
+    model.moves = [[call("history", {}, n) for n in range(8)], DONE]
     d = Desk()
-    with pytest.raises(DataError, match="0.5 dollars"):
-        d.ask(Limits(usd=0.5, turns=50))
-    assert 0.4 < d.run.cost_usd <= 0.5 and model.requests[-1]["max_tokens"] < agent_loop.LONGEST_REPLY
+    d.looks[0].run = lambda a: [str(n) * 500 for n in range(100, 130)]
+    with pytest.raises(DataError, match="dollars"):
+        d.ask()
+    assert len(model.requests) == 1
 
 
 def test_with_too_little_money_nothing_is_sent(model):
@@ -321,7 +357,7 @@ def test_it_stops_at_a_time_and_says_that_the_last_cost_is_not_known(model):
             d.ask(Limits(seconds=1))
     finally:
         gate.set()
-    assert d.run.turns == 1 and d.rounds[-1]["end"] == "no reply" and d.rounds[-1]["cost_usd"] == "not known"
+    assert d.run.turns == 1 and d.run.cost_usd > 0 and not d.run.cost_whole and d.rounds[-1]["end"] == "no reply" and d.rounds[-1]["cost_usd"] == "not known"
 
 
 def test_it_tries_again_when_the_model_is_busy(model):
@@ -372,7 +408,14 @@ def test_the_troubleshooter_works_on_our_loop(engine, model, monkeypatch):
         assert (engine.tasks(case), engine.case(case)["status"]) == before
         notes = [e["data"] for e in engine.journal(case) if e["kind"] == "note"]
         assert [n["message"] for n in notes] == ["asked an AI model why this stopped"] + ["the AI model's round"] * 3 + ["the AI model is done"]
+        assert notes[-1]["cost_usd"] == got["cost_usd"]
         assert notes[2]["looks"][2] == {"look": "not a look", "result": "refused"} and engine.verify_chain(case)[0]
+        model.requests.clear()
+        model.moves, model.status = [[call("history")]], [200] + [500] * 9
+        with pytest.raises(TransientError):
+            t.ask()
+        last = [e["data"] for e in engine.journal(case) if e["kind"] == "note"][-1]
+        assert last["turns"] == 1 and last["cost_usd"] == "at least 0.006000"
         monkeypatch.delenv("DEVIL_FLOW_TROUBLESHOOTER")
         with pytest.raises(AccessDenied):
             t.ask()

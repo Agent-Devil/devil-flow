@@ -62,6 +62,7 @@ class Run:
     asked: bool = False  # did anything go to the model
     turns: int = 0
     cost_usd: float | None = None
+    cost_whole: bool = True  # False when a round was lost on the way, so its cost is missing
     on_round: Callable[[dict], None] | None = None  # told after each round, without what was said; the SDK can't do this
 
     def note(self, line: dict) -> None:

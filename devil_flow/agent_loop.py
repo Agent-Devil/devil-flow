@@ -8,8 +8,8 @@ can only look, so everything here is refused unless it is a look we handed in, w
 
 * Nothing is done with a reply that was cut off, declined or broken. A look runs only from a whole reply that asks for it.
 * What was said is never changed afterwards, only added to. Claude checks that.
-* The price of the next round is reckoned before it is sent, on the high side, and the length of the reply is cut to the money
-  that is left. So a run stays under its limit, except that a request the package sends again may be charged twice.
+* The price of the next round is reckoned before it is sent, as if every byte were a token, and the length of the reply is cut
+  to the money that is left. So a run stays under its limit, except that a request the package sends again may be charged twice.
 * No other model steps in when Claude declines: the price and the notes it thinks with belong to one model.
 
 The parts that know Claude are `Claude` and PRICES. NOT RUN AGAINST REAL CLAUDE YET.
@@ -73,10 +73,15 @@ def refusal(looks: dict[str, Look], call: Call, run: Run) -> str | None:
         return "there is no such look. You have: " + ", ".join(looks)
     if not isinstance(call.args, dict):
         return "the arguments must be an object"
-    args = run.masker.unmask(call.args)
-    if STAND_IN.search(json.dumps(args, ensure_ascii=False, default=str)):
+    try:
+        args = run.masker.unmask(call.args)
+        strange = STAND_IN.search(json.dumps(args, ensure_ascii=False, default=str))
+        wrong = problems(args, look.schema)
+    except RecursionError:
+        return "the arguments are nested too deep"
+    if strange:
         return "it holds a stand-in that was not given in this run"
-    if problems(args, look.schema):
+    if wrong:
         fields = ", ".join(f"{k} ({v.get('type', 'see its description')})" for k, v in look.fields.items())
         return "the arguments have the wrong shape. " + (f"Exactly these are needed: {fields}" if fields else "This look takes none")
     return None
@@ -101,6 +106,7 @@ async def talk(system: str, question: str, looks: list[Look], schema: dict, run:
             try:
                 reply = await claude.reply(said, longest)
             except BaseException as e:  # also when the time is up
+                run.cost_whole = False
                 run.note({"round": run.turns + 1, "end": "no reply", "why": type(e).__name__, "cost_usd": "not known"})
                 raise
             spent, tokens = spent + reply.usd, reply.tokens
@@ -146,8 +152,9 @@ def _answer(text: str, schema: dict, run: Run) -> str:
     """Takes the answer, or says what is wrong with it."""
     try:
         answer = json.loads(text)
-    except ValueError:
-        return "It is not valid JSON."
+        json.dumps(answer, ensure_ascii=False).encode()  # half a letter can be read, but not written
+    except (ValueError, RecursionError):
+        return "It is not JSON that can be used."
     if problems(answer, schema, "answer"):
         return "A field is missing, unknown or of the wrong kind."
     run.answer = answer
@@ -160,13 +167,13 @@ def _whole(written: str | None, parsed: Any) -> Any:
         return parsed
     try:
         return json.loads(written)
-    except ValueError:
+    except (ValueError, RecursionError):
         return None
 
 
 def _size(text: str) -> int:
-    """Tokens, reckoned high: two bytes each. Ordinary English takes about four."""
-    return len(text.encode()) // 2 + 20
+    """The most tokens it can be: one for each byte, and some for what goes around it. Ordinary English takes about a quarter."""
+    return len(text.encode(errors="replace")) + 100
 
 
 # ---------------------------------------------------------------------- the model

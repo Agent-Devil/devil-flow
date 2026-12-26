@@ -202,7 +202,8 @@ class Troubleshooter:
             raise
         finally:
             self._note("the AI model is done", result=how, masked=dict(masker.counts), turns=run.turns or ("not known" if run.asked else 0),
-                       cost_usd=run.cost_usd if run.cost_usd is not None else "not known" if run.asked else 0)
+                       cost_usd=("not known" if run.asked else 0) if run.cost_usd is None else
+                       run.cost_usd if run.cost_whole else f"at least {run.cost_usd:.6f}")
         evidence = [{**e, "proven": proven(e["look"], e["quote"], run.seen)} for e in run.answer["evidence"]]
         found = run.answer["found"] and any(e["proven"] for e in evidence)
         return {**run.answer, "found": found, "evidence": evidence, "cost_usd": run.cost_usd, "turns": run.turns}
