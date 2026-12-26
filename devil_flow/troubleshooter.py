@@ -34,7 +34,7 @@ IN_WORDS = {"step_failed": {"error", "kind", "attempt"}, "step_retry_scheduled":
 STOPPED = ("needs_human", "blocked")
 MOST_EVENTS = 60
 FEWEST_WORDS = 3  # of a quote, unless it is the whole text; fewer stand in almost any text
-NO_PROOF = {"when", "what", "step", "type", "does", "kind", "action", "status", "this_step", "since"}  # names and times
+NO_PROOF = {"when", "what", "step", "type", "does", "kind", "action", "status", "this_step", "since", "attempt", "delay_s", "event"}  # names, times and counts
 _ONLY_LIKE = re.compile(r"text, \d+ letters|a number|\d+ fields")
 
 _STR = {"type": "string"}
@@ -229,7 +229,8 @@ def proven(look: str, quote: str, seen: list[tuple[str, object]]) -> bool:
     """Does the quote stand inside one text that this look showed the agent? Only spacing may differ."""
     quote = _flat(quote)
     enough = len(re.findall(r"\w+", quote)) >= FEWEST_WORDS
-    return bool(quote) and any(quote == text or enough and quote in text for name, shown in seen if name == look for text in _texts(shown))
+    whole = re.search(r"[^\W\d_]{4}", quote)  # a whole text may be shorter, if there is a real word in it
+    return any(whole and quote == text or enough and quote in text for name, shown in seen if name == look for text in _texts(shown))
 
 
 def in_words(known: dict, answer: dict | None = None) -> str:

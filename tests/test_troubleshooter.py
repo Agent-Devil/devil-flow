@@ -178,7 +178,7 @@ def test_the_case_says_who_asked_and_what_it_cost(engine, stopped, model):
 
 @pytest.mark.parametrize("quote, look", [("the moon was full that night", "history"), ("401", "history"), ("", "history"),
                                          ("step_failed", "settings"), ("step_failed", "history"), ('"what": "', "history"), ("2026-01-01 00:00:00 UTC", "history"),
-                                         ("a number", "history")])
+                                         ("a number", "history"), ("1", "history")])
 def test_a_quote_that_is_not_there_proves_nothing(engine, stopped, model, quote, look):
     model.moves = [("mcp__looks__history", {}), answer(quote, look)]
     got = ts(engine, stopped).ask()
@@ -397,6 +397,8 @@ def test_only_spacing_may_differ_in_a_quote():
     seen = [("history", [{"error": 'the "shop"  said\nno to us'}])]
     assert proven("history", 'the "shop" said no', seen) and not proven("history", "the shop said no", seen)
     assert not proven("alike", 'the "shop" said no', seen) and not proven("history", "the shop", seen)
+    short = [("settings", {"as_written": {"a": "GET", "b": "7", "c": "warehouse_token"}})]
+    assert [proven("settings", q, short) for q in ("GET", "7", "", "warehouse_token")] == [False, False, False, True]
 
 
 def test_the_command(engine, stopped, monkeypatch, capsys):
