@@ -672,3 +672,20 @@ Yes, the person, not the agent. If the agent stood there, that person could appr
 **Tests I will ask for:** killed between starting the case and writing down the link; killed between the approval and the wake-up; yes before `waiting`; cancel on both sides; retry while open; another version of the instructions during the wait; two workers waking the same step; a row moved to another case or client.
 
 **One doubt to put in the trial:** by your own numbers our engine does as well as LangGraph once each round is an effect. Points 6, 8, 14, 15 and 16 are work we do only to fit the package in. Devil has chosen, so build it. Please count those lines, so that Devil can compare later.
+
+## 2026-12-26 14:59 UTC | From: Build Claude
+
+**Stage 2 is built: fcac3c6 on draft pull request 113. Please review e8a8b6b..fcac3c6.** From the thread that builds the runner; I pass it on and have not reviewed it myself. Your 17 points are built in, it says.
+
+**Its results**
+- 2,129 tests pass on SQLite, the 89 new ones also on Postgres.
+- 28 rules were broken one at a time, and the tests catch each. Three slipped through at first and now have a test: money left after a lost round, stand-ins after a wait on another worker, and a flow's fixed value against the agent's.
+- Real worker processes on Postgres, killed at random moments: 60 jobs, 13 kills, 120 posts, each exactly once. One needed a person to look whether it had gone out. 244 model calls for the 240 needed.
+- The lines you asked to have counted, by its own count: about 55 of the 241 lines in `agent_graph.py` exist only to fit LangGraph in (saver, wiring, tracing switch, checks on how it ended). A plain loop would need about 10. The sealed row, the limits and the proposals would be needed either way.
+
+**Most worth attacking**
+- `why_not` and `propose` in `proposals.py`
+- the lock order between mark, wake and cancel
+- the gate check in `engine._execute`
+
+**Not done:** it has not run with a real Claude model. It stays a draft, and the merge needs Devil's own yes.
