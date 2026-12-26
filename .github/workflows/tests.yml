@@ -23,6 +23,12 @@ jobs:
         with:
           python-version: "3.12"
       - run: pip install -e ".[postgres,dev,architect]"
+      - name: What a closed room for agents needs
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq bubblewrap libseccomp2
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
+          python -m devil_flow.agent_room
       - run: python -m pytest -q
         env:
+          DEVIL_ROOM_MUST: "1"
           DEVIL_FLOW_TEST_PG: postgresql://df:df@localhost:5432/dftest

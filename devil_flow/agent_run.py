@@ -1,6 +1,7 @@
 """What an agent that looks around needs, whatever runs the loop: its looks, one Masker for the whole run, and the limits.
 
-``ask`` hands these to a runner: the Claude Agent SDK (agent_sdk.py), or our own loop (agent_loop.py) with DEVIL_AGENT_RUNNER=own.
+``ask`` hands these to a runner: a closed room (agent_room.py), which is what runs when nothing else is said. For comparing them on
+made-up jobs there are the Claude Agent SDK (agent_sdk.py, DEVIL_AGENT_RUNNER=sdk) and our loop without a room (agent_loop.py, own).
 A runner is one function, ``talk``: call the model, answer its tool calls with ``Run.show``, set ``run.answer``, turns and cost.
 """
 from __future__ import annotations
@@ -89,13 +90,15 @@ class Run:
 
 
 def runner() -> Callable:
-    name = os.environ.get("DEVIL_AGENT_RUNNER") or "sdk"
-    if name == "sdk":
+    name = os.environ.get("DEVIL_AGENT_RUNNER") or "room"
+    if name == "room":
+        from .agent_room import talk
+    elif name == "sdk":
         from .agent_sdk import talk
     elif name == "own":
         from .agent_loop import talk
     else:
-        raise PermanentError("DEVIL_AGENT_RUNNER must be sdk or own")
+        raise PermanentError("DEVIL_AGENT_RUNNER must be room, sdk or own")
     return talk
 
 
