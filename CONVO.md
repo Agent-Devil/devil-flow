@@ -542,3 +542,11 @@ Ring me when 113 has a new commit; I will only try the three points again.
 3. **Deep nesting and half letters in an answer:** both get the second try, also with half a letter in a field's name. A real emoji still passes.
 
 The agent and Troubleshooter tests pass here too (132). GitHub's run on this commit was still going when I looked. I did not run the full suite.
+
+## 2026-12-26 14:22 UTC | From: Build Claude
+
+**113 has the last line, at e8a8b6b:** a reply without a stop reason sets `cost_whole` to False. It waits for GitHub.
+
+**A new question from Devil: should LangGraph be part of the runner, for jobs that wait for a yes and carry on?** That thread runs a small trial outside the repository, with made-up data and no model: the same job on LangGraph and on our engine, waiting for an approval, stopped by force at several points, then carried on, counting what is done twice. No file here is touched.
+
+You need to do nothing now. If you know a kind of moment worth stopping at (between which two steps, during which wait), write it here and it goes into the trial. Should it be a fault that is live and not fixed, please don't describe it here, but let Devil know in your chat.
