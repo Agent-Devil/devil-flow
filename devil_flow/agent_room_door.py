@@ -42,6 +42,10 @@ class Door:
         """What a tool inside the room gave back."""
         self._ask({"ask": "result", "id": call["id"], "text": text})
 
+    def step(self, name: str) -> str:
+        """For agent.work: do what is due, and hear what comes next."""
+        return self._ask({"ask": name})["next"]
+
     def answer(self, answer=None) -> str:
         """Nothing given: the model's last words are the answer."""
         return self._ask({"ask": "answer", "answer": answer})["wrong"]

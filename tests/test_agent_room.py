@@ -406,8 +406,8 @@ except OSError as e:
 
 STARTS_CODE = {"exec", "eval", "compile", "__import__"}
 STARTS_PROGRAMS = {"subprocess", "pty", "multiprocessing"}
-READS_PROGRAMS = {"pickle", "cPickle", "dill", "joblib", "cloudpickle", "marshal", "shelve", "torch", "transformers", "vllm", "llama_cpp", "claude_agent_sdk"}
-IN_A_ROOM = {"agent_room_door.py", "agent_room_program.py", "agent_room_attack.py"}  # these three only ever run inside one
+READS_PROGRAMS = {"pickle", "cPickle", "dill", "joblib", "cloudpickle", "marshal", "shelve", "torch", "transformers", "vllm", "llama_cpp", "claude_agent_sdk", "langgraph"}
+IN_A_ROOM = {"agent_room_door.py", "agent_room_program.py", "agent_room_attack.py"}  # these only ever run inside one
 
 
 def risky(source: str) -> list[str]:
@@ -431,6 +431,7 @@ def test_nothing_but_the_room_starts_code_on_our_server():
     """If this fails for something you built: let it run in a room (skills/secure-runtime), don't add it here."""
     found = {str(p.relative_to(CODE)): r for p in CODE.rglob("*.py") if p.name not in IN_A_ROOM and (r := risky(p.read_text(encoding="utf-8")))}
     assert found == {"agent_room.py": ["create_subprocess_exec"],
+                     "agent_room_graph.py": ["langgraph.graph"],  # in a room, unless DEVIL_AGENT_RUNNER=own is set for a trial
                      "agent_sdk.py": ["claude_agent_sdk"]}  # only to compare with on made-up jobs, never the usual way
 
 

@@ -1,39 +1,34 @@
-"""An agent that can wait: LangGraph runs its thinking and keeps its place, our engine decides and makes the changes.
+"""An agent that can wait: LangGraph leads its job from step to step in a closed room, our side does each step and keeps its place.
 
     pip install -e ".[graph]"
 
-The graph has three nodes. `think` asks the model once, `look` answers one look, `propose` hands one proposal to proposals.py
-and stops until people have decided. After each node the place is saved in our own database (agent_place.py), before going on.
-The gate, the masking, the prices and the limits are those of agent_loop.py.
+There are three steps. `think` asks the model once, `look` answers one look, `propose` hands one proposal to proposals.py and
+stops until people have decided. After each step the place is saved in our own database (agent_place.py), before going on.
+The gate, the masking, the prices and the limits are those of agent_loop.py, and the room is that of agent_room.py.
 
-* LangGraph is a library in our own process. No server and no account, and what it would tell LangSmith is switched off here,
-  whatever the server's settings say.
-* It is never told what people decided. A node that goes on asks the engine itself, so a wake-up too many does no harm.
+* LangGraph runs in the room (agent_room_graph.py), with the packages it brings. It has no key, no network and no database there, and
+  no server or account of its own. It says which step it is at; which one is due, and when the job is over, is known here.
+* While people decide, no room is open. Another one goes on at the same place.
+* It is never told what people decided. A step that goes on asks the engine itself, so a wake-up too many does no harm.
 * Money counts for the whole job, over restarts and waits. A round that was lost on the way counts as the most it can have cost.
 * What the model was told at the start stays as it was, also when the files or the usual model change during a wait.
 
-NOT RUN AGAINST REAL CLAUDE YET.
+DEVIL_AGENT_RUNNER=own runs it without a room, for a trial with made-up data. NOT RUN AGAINST REAL CLAUDE YET.
 """
 from __future__ import annotations
 
 import asyncio
 import json
+import os
+from pathlib import Path
 from typing import Any, TypedDict
 
-from . import agent_place, proposals
+from . import agent_place, agent_room, proposals
 from .agent_loop import (LONGEST_REPLY, MOST_CALLS, SECOND_TRIES, SHORTEST_REPLY, Call, Claude, _answer, _size, refusal)
 from .agent_run import Limits, Look, Run
 from .errors import DataError, PermanentError, StepError, TransientError
 
-try:
-    from langgraph.checkpoint.base import BaseCheckpointSaver, CheckpointTuple
-    from langgraph.graph import END, START, StateGraph
-    from langgraph.types import interrupt
-    from langsmith import tracing_context
-except ImportError as e:
-    raise PermanentError('LangGraph is not installed. Run: pip install -e ".[graph]"') from e
-
-OUR_OWN = ("__interrupt__", "__resume__", "__error__")  # what stopped the graph is known better by the engine
+PROGRAM = Path(__file__).parent / "agent_room_graph.py"
 
 
 class State(TypedDict, total=False):
@@ -53,14 +48,13 @@ class State(TypedDict, total=False):
 
 # ---------------------------------------------------------------------- keeping the place
 
-class Place(BaseCheckpointSaver):
-    """LangGraph's way of saving, onto one sealed row. Only the newest state is kept, as JSON."""
+class Place:
+    """The newest state and the money, on one sealed row."""
 
     def __init__(self, ctx, run: Run):
-        super().__init__()
         self.ctx, self.run = ctx, run
-        self.kept = agent_place.read(ctx) or {"form": agent_place.FORM, "request": None, "at": None, "about": None, "writes": [],
-                                              "asking": 0.0, "lost": 0.0, "lost_turns": 0, "masker": None}
+        self.kept = agent_place.read(ctx) or {"form": agent_place.FORM, "request": None, "state": None, "asking": 0.0, "lost": 0.0, "lost_turns": 0,
+                                              "masker": None}
         if self.kept["masker"]:
             run.masker.take_back(self.kept["masker"])
         if self.kept["asking"]:  # it was asked, and nobody wrote down what came of it
@@ -75,43 +69,16 @@ class Place(BaseCheckpointSaver):
         self.kept["asking"] = usd
         self.save()
 
-    def get_tuple(self, config):
-        at = self.kept["at"]
-        if at is None:
-            return None
-        return CheckpointTuple({"configurable": {**_name(self.ctx), "checkpoint_id": at["id"]}}, at, self.kept["about"], None,
-                               [tuple(w) for w in self.kept["writes"]])
-
-    def put(self, config, checkpoint, metadata, new_versions):
-        self.kept.update(at=checkpoint, about=dict(metadata), writes=[], asking=0.0)
-        self.save()
-        return {"configurable": {**_name(self.ctx), "checkpoint_id": checkpoint["id"]}}
-
-    def put_writes(self, config, writes, task_id, task_path=""):
-        ours = [[task_id, channel, value] for channel, value in writes if channel not in OUR_OWN]
-        if not ours:
-            return
-        if config["configurable"]["checkpoint_id"] != self.kept["at"]["id"]:
-            raise RuntimeError("LangGraph saves in an order that this saver doesn't know")
-        self.kept["writes"] += ours
-        self.kept["asking"] = 0.0
+    def reached(self, state: State) -> None:
+        self.kept.update(state=state, asking=0.0)
         self.save()
 
-    async def aget_tuple(self, config):
-        return self.get_tuple(config)
 
-    async def aput(self, config, checkpoint, metadata, new_versions):
-        return self.put(config, checkpoint, metadata, new_versions)
+# ---------------------------------------------------------------------- the steps
 
-    async def aput_writes(self, config, writes, task_id, task_path=""):
-        self.put_writes(config, writes, task_id, task_path)
+class Waits(Exception):
+    """People have to decide first. The room closes, and another opens when they have."""
 
-
-def _name(ctx) -> dict:
-    return {"thread_id": f"{ctx.case_id}/{ctx.step_id}", "checkpoint_ns": ""}
-
-
-# ---------------------------------------------------------------------- the graph
 
 class Job:
     """`changes` are looks whose `run` is never called: {name: (flow, Look)}."""
@@ -188,8 +155,7 @@ class Job:
             return self._answered(s, call, json.dumps({"result": "not started", "why": why}), False)
         end = proposals.outcome(self.ctx.engine, child)
         if end is None:
-            interrupt({"case": child, "flow": flow})
-            raise RuntimeError("LangGraph went on without a decision")
+            raise Waits({"case": child, "flow": flow})
         proposals.taken(self.ctx, n, end["result"])
         for told in (end, {**end, "steps": {k: "it was made, but what came back is too long to show" for k in end.get("steps", {})}}):
             text, worked = self.run.show(Look(call.name, "", {}, lambda a, told=told: self.ctx.scrub(told)), {})  # how it ended always arrives
@@ -212,11 +178,31 @@ class Job:
     def next(self, s: State) -> str:
         if s["calls"]:
             return "propose" if s["calls"][0][1] in self.changes else "look"
-        return END if s["answer"] is not None else "think"
+        return "end" if s["answer"] is not None else "think"
+
+    # ------------------------------------------------------------------ what the room may ask
+
+    async def answer_to(self, message: Any) -> dict:
+        """The room says which step it is at. It is done only if it is the one that is due, and what comes of it is ours."""
+        s, due = self.place.kept["state"], self.next(self.place.kept["state"])
+        if self.done or message != {"ask": due} or due == "end":
+            raise DataError("the agent's program asked for a step that isn't due")
+        try:
+            new = await {"think": self.think, "look": self.look, "propose": self.propose}[due](s)
+        except Waits as w:
+            self.waits, self.done = w.args[0], True
+            return {"next": "end"}
+        self.place.reached({**s, **new})
+        due = self.next(self.place.kept["state"])
+        self.done = due == "end"
+        return {"next": due}
+
+    def close(self) -> None:
+        """Nothing is left open: each step was saved when it was done."""
 
     # ------------------------------------------------------------------ running it
 
-    def go(self, model: str, system: str, question: str, key: str, address: str | None) -> dict | None:
+    def go(self, model: str, system: str, question: str, key: str, address: str | None) -> dict:
         """The saved state when it is done, or {"waits": ...}."""
         try:
             return asyncio.run(asyncio.wait_for(self._go(model, system, question, key, address), self.limits.seconds))
@@ -225,23 +211,52 @@ class Job:
 
     async def _go(self, model, system, question, key, address) -> dict:
         kept = self.place.kept
+        self.done, self.waits = False, None
         async with Claude(model, system, list(self.all.values()), self.schema, self.limits.seconds, key, address, kept["request"]) as self.claude:
             kept["request"] = self.claude.request
-            graph = StateGraph(State)
-            for node in (self.think, self.look, self.propose):
-                graph.add_node(node.__name__, node)
-                graph.add_conditional_edges(node.__name__, self.next)
-            graph.add_edge(START, "think")
-            app = graph.compile(checkpointer=self.place)
-            config = {"configurable": _name(self.ctx), "recursion_limit": 10_000}
-            first: Any = None if kept["at"] else State(
-                said=[{"role": "user", "content": question}], calls=[], shown=[], tokens=0, new=self.claude.size + _size(question),
-                turns=0, tries=0, usd=0.0, proposed=0, results=[], answer=None)
-            with tracing_context(enabled=False):
-                now = await app.ainvoke(first, config, durability="sync")
-                rest = (await app.aget_state(config)).tasks
-        if now.get("__interrupt__"):
-            return {"waits": now["__interrupt__"][0].value}
-        if rest or now.get("answer") is None:  # never a silent end
+            if kept["state"] is None:
+                kept["state"] = State(said=[{"role": "user", "content": question}], calls=[], shown=[], tokens=0, new=self.claude.size + _size(question),
+                                      turns=0, tries=0, usd=0.0, proposed=0, results=[], answer=None)
+            task = {"next": self.next(kept["state"])}
+            if task["next"] != "end":
+                if os.environ.get("DEVIL_AGENT_RUNNER") == "own":
+                    await self._here(task)
+                else:
+                    await agent_room.serve(self, task, self.limits.seconds, self.run._hide, program=PROGRAM, packages=("langgraph",))
+        if self.waits:
+            return {"waits": self.waits}
+        if self.next(kept["state"]) != "end":  # never a silent end
             raise DataError("the agent stopped without an answer")
-        return now
+        return kept["state"]
+
+    async def _here(self, task: dict) -> None:
+        """Without a room, for a trial with made-up data on a computer that can't build one. The same program, in a thread of ours."""
+        try:
+            from langsmith import tracing_context
+
+            from .agent_room_graph import main
+        except ImportError as e:
+            raise PermanentError('LangGraph is not installed. Run: pip install -e ".[graph]"') from e
+        loop, failed = asyncio.get_running_loop(), []
+
+        async def turn(name: str) -> dict:
+            try:
+                return await self.answer_to({"ask": name})
+            except BaseException as e:  # LangGraph need not know what it was
+                failed.append(e)
+                raise RuntimeError("the job is over") from None
+
+        class Door:
+            def step(self, name: str) -> str:
+                return asyncio.run_coroutine_threadsafe(turn(name), loop).result()["next"]
+
+        def start() -> None:
+            with tracing_context(enabled=False):
+                main(Door(), task)
+        try:
+            await asyncio.to_thread(start)
+        except RuntimeError:
+            if not failed:
+                raise
+        if failed:
+            raise failed[0]

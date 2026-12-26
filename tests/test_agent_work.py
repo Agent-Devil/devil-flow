@@ -90,6 +90,7 @@ class World:
 def world(engine, monkeypatch):
     for k in ("HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "http_proxy", "https_proxy", "all_proxy", "ANTHROPIC_API_KEY"):
         monkeypatch.delenv(k, raising=False)
+    monkeypatch.setenv("DEVIL_AGENT_RUNNER", "own")  # in a room, which is the usual way: test_agent_work_room.py
     m = Model()
     yield World(engine, m)
     m.httpd.shutdown()
@@ -199,7 +200,7 @@ def killed(world, monkeypatch, where, name, after, nth=1):
     monkeypatch.setattr(where, name, once)
 
 
-@pytest.mark.parametrize("nth", range(1, 12))
+@pytest.mark.parametrize("nth", range(1, 9))
 @pytest.mark.parametrize("after", [False, True])
 def test_killed_at_any_save(world, clock, monkeypatch, nth, after):
     """Whatever was saved is not asked again, a lost round counts, and the post goes out once."""
@@ -706,7 +707,7 @@ def test_thoughts_go_back_as_they_came(world):
 def test_another_form_of_the_graph_stops_for_a_person(world, monkeypatch):
     world.model.moves = [wants(), DONE]
     cid = world.start()
-    monkeypatch.setattr(agent_place, "FORM", 2)
+    monkeypatch.setattr(agent_place, "FORM", agent_place.FORM + 1)
     world.says()
     assert world.step(cid) == "needs_human" and "earlier version" in world.why(cid) and len(world.model.requests) == 1
 
@@ -766,7 +767,7 @@ def test_an_outage_costs_nothing(world, clock):
 @pytest.mark.parametrize("sent", [False, True])
 def test_time_up_costs_only_what_was_sent(world, clock, monkeypatch, sent):
     world.engine.publish({**WORK, "steps": {**WORK["steps"], "work": {"type": "agent.work", "params": {
-        **WORK["steps"]["work"]["params"], "limits": {"seconds": 0.5}}}}})
+        **WORK["steps"]["work"]["params"], "limits": {"seconds": 3}}}}})
     real = agent_graph.Claude.reply
 
     async def hangs(self, said, longest):

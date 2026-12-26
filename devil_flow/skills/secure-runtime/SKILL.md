@@ -30,7 +30,8 @@ then it must not harm the server, leak data or run up costs. This holds for tria
 Use the one we have, `devil_flow/agent_room.py`. Don't build a second one.
 - An agent made of AGENT.md, RULES.md and SKILL.md files runs in a room through `agent_run.ask`. There is nothing to do.
 - An agent with a program of its own is one file with `main(door, task)`. Start it with `agent_room.work(..., program=that_file)`.
-  `door.think`, `door.look`, `door.do` and `door.answer` are all it can ask of us. Packages go into a folder given as "packages".
+  `door.think`, `door.look`, `door.do` and `door.answer` are all it can ask of us. Installed packages it needs are named in `packages`.
+- An agent that proposes changes and waits for people is the step `agent.work`. It runs in a room by itself.
 - For code that the model writes, add `agent_room.RUN_CODE` to `inside`. It runs in the same room. Never `exec` it on our side.
 - Something from outside that it should read is a `Look` on our side: it only reads, and it has a fixed address.
 - Check the server first, before any agent runs there: `python -m devil_flow.agent_room` tries to break out and says what held.

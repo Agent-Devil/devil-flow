@@ -108,7 +108,7 @@ class AgentWorkStep(StepType):
 
         if ((ctx.config.get("ai") or {}).get("agents")) is not True:
             raise PermanentError("this client has not agreed that an AI agent works here (config ai.agents)")
-        from ..agent_graph import Job  # needs LangGraph, which only a server with agents has
+        from ..agent_graph import Job
 
         lim = p.get("limits") or {}
         limits = Limits(turns=int(lim.get("turns", 20)), usd=float(lim.get("usd", 1)), seconds=float(lim.get("seconds", 300)))

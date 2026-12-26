@@ -19,8 +19,7 @@ model said, what a look showed, or what something cost.
 
 Where a wall can't be built, no agent runs. There is no weaker room.
 
-Not in a room yet: the step agent.work, which keeps its place in the engine's database. It runs no code that a model wrote.
-Agents that only answer one question have no program of their own; their answers are checked by code.
+The step agent.work has its own side of the pipe in agent_graph.py. Agents that only answer one question have no program of their own; their answers are checked by code.
 
 What this does not do: it can't stop a fault in Linux itself, because the rooms share this server's kernel. For work of
 strangers use a room with its own kernel (gVisor or a small virtual machine). See skills/secure-runtime.
@@ -32,6 +31,7 @@ import ctypes
 import ctypes.util
 import json
 import os
+import re
 import shutil
 import signal
 import sys
@@ -40,6 +40,7 @@ import tempfile
 import threading
 import time
 from dataclasses import dataclass, field
+from importlib import metadata
 from pathlib import Path
 from typing import Any
 
@@ -148,7 +149,7 @@ def _python() -> tuple[str, list[str]]:
     return program, list(dict.fromkeys(kept))
 
 
-def command(program: Path, size: Size, folders: dict[str, Path], filter_fd: int) -> list[str]:
+def command(program: Path, size: Size, folders: dict[str, Path], filter_fd: int, packages: list[Path] = ()) -> list[str]:
     """How the room is built. Every path in it is ours: nothing the agent or a stranger wrote decides where something goes."""
     wall = shutil.which("bwrap", path="/usr/bin:/bin:/usr/local/bin")
     if not wall:
@@ -167,6 +168,7 @@ def command(program: Path, size: Size, folders: dict[str, Path], filter_fd: int)
         if not name.isidentifier():
             raise PermanentError("a folder in a room needs a plain name")
         seen += ["--ro-bind", str(Path(folder).resolve(strict=True)), f"/room/{name}"]
+    seen += [x for p in packages for x in ("--ro-bind", str(p), f"/room/packages/{p.name}")]
     return [wall, "--unshare-all", "--unshare-user", "--disable-userns", "--die-with-parent", "--new-session", "--cap-drop", "ALL",
             "--uid", "1000", "--gid", "1000", "--hostname", "room", "--clearenv", "--setenv", "PATH", "/usr/bin:/bin", "--setenv", "HOME", "/tmp",
             "--setenv", "LANG", "C.UTF-8", "--setenv", "OPENBLAS_NUM_THREADS", "1", "--setenv", "OMP_NUM_THREADS", "1",
@@ -362,6 +364,9 @@ class Broker:
         if self.tries > SECOND_TRIES:
             raise DataError("the agent's answer has the wrong shape", problems=[wrong])
 
+    def close(self) -> None:
+        self._end_round()
+
     def _end_round(self) -> None:
         if self.line:
             if self.calls:
@@ -430,62 +435,93 @@ def _not_deep(value: Any, left: int = 40) -> None:
 
 
 async def work(system: str, question: str, looks: list[Look], schema: dict, run: Run, model: str, limits: Limits, *, program: Path = STANDARD,
-               inside: list[Look] = (), size: Size = Size(), folders: dict[str, Path] | None = None, claude: Any = None) -> None:
+               inside: list[Look] = (), size: Size = Size(), folders: dict[str, Path] | None = None, packages: tuple[str, ...] = (), claude: Any = None) -> None:
     """Opens a room, answers what comes out of it, and closes it, whatever happens. The answer is in `run.answer`.
 
-    `program` is one Python file with `def main(door, task)`; `folders` are shown to it read-only as /room/<name>, and
-    /room/packages is where it may import from. `claude` is another model with the same three functions as agent_loop.Claude."""
+    `program` is one Python file with `def main(door, task)`; `folders` are shown to it read-only as /room/<name>, and `packages`
+    are the names of installed ones that it may import. `claude` is another model with the same three functions as agent_loop.Claude."""
     if len({k.name for k in (*looks, *inside)}) != len(looks) + len(inside):
         raise PermanentError("two looks have the same name")
-    if stopped():
-        raise PermanentError("agents are switched off here")
-    if sys.platform != "linux":
-        raise PermanentError("no room can be built here: it needs Linux")
-    if _free_mb() < 1.5 * (size.memory_mb + size.scratch_mb):  # the guard looks ten times a second, and much can be taken in between
-        raise TransientError(f"this server has too little free memory for a room of {size.memory_mb} MB")
-    root = os.geteuid() == 0
+    check()  # before anything is asked of the model
     try:
         async with asyncio.timeout(limits.seconds):
-            await _work(question, looks, schema, run, limits, program, inside, size, folders or {}, root, claude or
-                        Claude(model, system, [*looks, *inside], schema, limits.seconds))
+            async with claude or Claude(model, system, [*looks, *inside], schema, limits.seconds) as claude:
+                broker = Broker(claude, question, {k.name: k for k in looks}, {k.name: k for k in inside}, schema, run, limits)
+                await serve(broker, {"question": question, "limits": {"turns": limits.turns, "seconds": limits.seconds}}, limits.seconds, run._hide,
+                            program=program, size=size, folders=folders, packages=packages)
     except TimeoutError as e:
         raise TransientError(f"no answer within {limits.seconds:g} seconds") from e
 
 
-async def _work(question, looks, schema, run, limits, program, inside, size, folders, root, model) -> None:
-    async with model as claude:
-        broker = Broker(claude, question, {k.name: k for k in looks}, {k.name: k for k in inside}, schema, run, limits)
-        with _filter() as calls:
-            line = command(Path(program), size, folders, calls.fileno())
-            as_nobody = {"user": NOBODY, "group": NOBODY, "extra_groups": []} if root else {}
-            process = await asyncio.create_subprocess_exec(*line, stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
-                                                           limit=LONGEST_LINE, pass_fds=(calls.fileno(),), env={}, cwd="/", **as_nobody)
-        guard = Guard(process.pid, size, limits.seconds + 1)
-        guard.start()
-        last_words: list[bytes] = [b""]
-        listener = asyncio.create_task(_listen(process.stderr, last_words))
+def check() -> None:
+    if stopped():
+        raise PermanentError("agents are switched off here")
+    if sys.platform != "linux":
+        raise PermanentError("no room can be built here: it needs Linux")
+
+
+async def serve(broker: Any, task: dict, seconds: float, hide: Any, *, program: Path, size: Size = Size(), folders: dict[str, Path] | None = None,
+                packages: tuple[str, ...] = ()) -> None:
+    """One room from beginning to end. `broker` has answer_to(message), done and close(). `task` is all that the program is told at the start."""
+    check()
+    if _free_mb() < 1.5 * (size.memory_mb + size.scratch_mb):  # the guard looks ten times a second, and much can be taken in between
+        raise TransientError(f"this server has too little free memory for a room of {size.memory_mb} MB")
+    with _filter() as calls:
+        line = command(Path(program), size, folders or {}, calls.fileno(), _installed(packages))
+        as_nobody = {"user": NOBODY, "group": NOBODY, "extra_groups": []} if os.geteuid() == 0 else {}
+        process = await asyncio.create_subprocess_exec(*line, stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
+                                                       limit=LONGEST_LINE, pass_fds=(calls.fileno(),), env={}, cwd="/", **as_nobody)
+    guard = Guard(process.pid, size, seconds + 1)
+    guard.start()
+    last_words: list[bytes] = [b""]
+    listener = asyncio.create_task(_listen(process.stderr, last_words))
+    try:
+        if await process.stdout.readline() != b"ready\n":
+            raise EOFError
+        _first_to_go(process.pid)
+        await _serve(process, broker, task)
+    except (DataError, TransientError, PermanentError):
+        raise _closed(guard) or sys.exception() from None
+    except (OSError, EOFError):
+        await asyncio.wait([listener], timeout=1)
         try:
-            if await process.stdout.readline() != b"ready\n":
-                raise EOFError
-            _first_to_go(process.pid)
-            await _serve(process, broker, question)
-        except (DataError, TransientError, PermanentError):
-            raise _closed(guard) or sys.exception() from None
-        except (OSError, EOFError):
-            await asyncio.wait([listener], timeout=1)
-            said = _last(run, last_words)
-            if said.startswith("bwrap: "):  # the program never began
-                raise PermanentError("no room can be built here: this server doesn't allow it", its_last_words=said) from None
-            raise _closed(guard) or DataError("the agent's program ended without an answer", its_last_words=said) from None
-        finally:
-            guard.over.set()
-            guard.close()
-            listener.cancel()
-            await process.wait()
-            guard.join()
-            if guard.handle is not None:
-                os.close(guard.handle)
-            broker._end_round()
+            code = await asyncio.wait_for(process.wait(), 1)
+        except TimeoutError:
+            code = 0  # it only let go of the pipe
+        said = _last(hide, last_words)
+        if said.startswith("bwrap: "):  # the program never began
+            raise PermanentError("no room can be built here: this server doesn't allow it", its_last_words=said) from None
+        if not guard.why and code in (-signal.SIGKILL, 128 + signal.SIGKILL):
+            raise TransientError("the agent's room was closed from outside") from None
+        raise _closed(guard) or DataError("the agent's program ended without an answer", its_last_words=said) from None
+    finally:
+        guard.over.set()
+        guard.close()
+        listener.cancel()
+        await process.wait()
+        guard.join()
+        if guard.handle is not None:
+            os.close(guard.handle)
+        broker.close()
+
+
+def _installed(packages: tuple[str, ...]) -> list[Path]:
+    """The files of these installed packages and of all they need, and nothing else of what is installed here."""
+    found: dict[str, Any] = {}
+    todo = list(packages)
+    while todo:
+        name = re.sub(r"[-_.]+", "-", todo.pop()).lower()
+        if name in found:
+            continue
+        try:
+            found[name] = metadata.distribution(name)
+        except metadata.PackageNotFoundError as e:
+            if name in packages:
+                raise PermanentError(f"the package {name} is not installed") from e
+            continue  # one that is only needed on another system
+        todo += [re.match(r"[\w.-]+", need)[0] for need in found[name].requires or () if "extra ==" not in need]
+    tops = {(Path(d.locate_file("")), f.parts[0]) for d in found.values() for f in d.files or () if f.parts[0] not in ("..", "__pycache__")}
+    return sorted(folder / top for folder, top in tops if (folder / top).exists())
 
 
 def _closed(guard: Guard) -> DataError | None:
@@ -497,13 +533,13 @@ async def _listen(stream, last: list[bytes]) -> None:
         last[0] = (last[0] + piece)[-2000:]
 
 
-def _last(run: Run, last: list[bytes]) -> str:
+def _last(hide: Any, last: list[bytes]) -> str:
     """For whoever builds the program. Never shown as it came: it could hold signs that change a terminal."""
-    return run._hide("".join(c if c.isprintable() or c == "\n" else "?" for c in last[0].decode("utf-8", "replace")).strip())
+    return hide("".join(c if c.isprintable() or c == "\n" else "?" for c in last[0].decode("utf-8", "replace")).strip())
 
 
-async def _serve(process, broker: Broker, question: str) -> None:
-    await _send(process, {"question": question, "limits": {"turns": broker.limits.turns, "seconds": broker.limits.seconds}})
+async def _serve(process, broker: Any, task: dict) -> None:
+    await _send(process, task)
     for _ in range(MOST_MESSAGES):
         try:
             line = await process.stdout.readline()
