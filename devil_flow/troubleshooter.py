@@ -192,7 +192,7 @@ class Troubleshooter:
         about = {"flow": self.case["flow_id"], "what_it_does": self.flow.name, "steps_in_order": list(self.flow.steps), "stopped": known["steps"]}
         question = "Why did this work stop, and what should a person do?\n\n" + json.dumps(masker.mask(about), ensure_ascii=False)
         self._note("asked an AI model why this stopped")
-        run, how = Run(masker), "no answer"
+        run, how = Run(masker, on_round=lambda line: self._note("the AI model's round", **line)), "no answer"
         try:
             agent_run.ask(instructions("troubleshooter"), question, self.looks(), ANSWER, run,
                           model=os.environ.get("DEVIL_TROUBLESHOOTER_MODEL") or None, limits=limits)

@@ -1,18 +1,19 @@
 """What an agent that looks around needs, whatever runs the loop: its looks, one Masker for the whole run, and the limits.
 
-``ask`` hands these to a runner. Today that is the Claude Agent SDK (agent_sdk.py). Another one, such as a loop of our own,
-needs only the same ``talk``: call the model, answer its tool calls with ``Run.show``, set ``run.answer``, turns and cost.
+``ask`` hands these to a runner: the Claude Agent SDK (agent_sdk.py), or our own loop (agent_loop.py) with DEVIL_AGENT_RUNNER=own.
+A runner is one function, ``talk``: call the model, answer its tool calls with ``Run.show``, set ``run.answer``, turns and cost.
 """
 from __future__ import annotations
 
 import asyncio
 import json
+import os
 from dataclasses import dataclass, field
 from typing import Any, Callable
 
 from .discovery.llm import DEFAULT_MODEL, STAND_INS
 from .discovery.schema import problems
-from .errors import DataError, StepError, TransientError
+from .errors import DataError, PermanentError, StepError, TransientError
 from .privacy import Masker
 
 MOST_LETTERS = 60_000  # of one look
@@ -61,6 +62,11 @@ class Run:
     asked: bool = False  # did anything go to the model
     turns: int = 0
     cost_usd: float | None = None
+    on_round: Callable[[dict], None] | None = None  # told after each round, without what was said; the SDK can't do this
+
+    def note(self, line: dict) -> None:
+        if self.on_round:
+            self.on_round(line)
 
     def _hide(self, obj: Any) -> Any:
         """What the model handed back as a stand-in must not come out in clear, also in an error or under another field's name."""
@@ -81,11 +87,21 @@ class Run:
         return text, True
 
 
+def runner() -> Callable:
+    name = os.environ.get("DEVIL_AGENT_RUNNER") or "sdk"
+    if name == "sdk":
+        from .agent_sdk import talk
+    elif name == "own":
+        from .agent_loop import talk
+    else:
+        raise PermanentError("DEVIL_AGENT_RUNNER must be sdk or own")
+    return talk
+
+
 def ask(system: str, question: str, looks: list[Look], schema: dict, run: Run, *, model: str | None = None,
         limits: Limits = Limits(), talk=None) -> dict:
     """Let the agent look around until it answers in the given shape. `run` tells the cost also when this fails."""
-    if talk is None:
-        from .agent_sdk import talk
+    talk = talk or runner()
     hide = run.masker.text
     try:
         asyncio.run(asyncio.wait_for(talk(hide(system) + STAND_INS, hide(question), looks, schema, run, model or DEFAULT_MODEL, limits), limits.seconds))
