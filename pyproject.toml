@@ -11,7 +11,8 @@ reader = ["pymupdf>=1.24", "pytesseract>=0.3", "pillow>=10", "numpy>=1.26"]
 ai = ["anthropic>=2.24"]
 architect = ["anthropic>=2.24"]
 files = ["deltalake>=1.6,<2", "pyarrow>=17"]
-dev = ["pytest>=8", "anthropic>=2.24", "devil-flow[files]", "moto[server]>=5"]
+website = ["playwright>=1.50"]
+dev = ["pytest>=8", "devil-flow[website]", "anthropic>=2.24", "devil-flow[files]", "moto[server]>=5"]
 
 [project.scripts]
 devil-flow = "devil_flow.cli:main"
