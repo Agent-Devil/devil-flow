@@ -54,6 +54,42 @@ def test_a_room_that_is_killed_loses_nothing(world, clock, monkeypatch, nth):
     assert world.posts == ["Hello"] and out["answer"] and len(world.model.requests) == 3 and out["cost_whole"]
 
 
+def test_a_room_that_is_killed_while_the_model_writes_costs_no_second_round(world, clock, monkeypatch):
+    """The question is ours, not the room's: the reply is taken and written down although the room is gone."""
+    real, rooms = agent_graph.Claude.reply, []
+
+    async def reply(self, said, longest):
+        got = await real(self, said, longest)  # sent and paid for, not yet written down
+        rooms.append(mine())
+        if len(rooms) == 1:
+            os.kill(min(mine()), signal.SIGKILL)
+        return got
+    monkeypatch.setattr(agent_graph.Claude, "reply", reply)
+    world.model.moves = [[call("notes", {"topic": "shop"}, 0)], DONE]
+    cid = world.start()
+    assert rooms[0] and not world.out(cid)
+    clock.advance(1000)
+    world.engine.run_until_idle()
+    out = world.out(cid)
+    assert len(world.model.requests) == out["turns"] == 2 and out["cost_whole"]
+    assert out["cost_usd"] == pytest.approx(2 * (1000 * 4 + 100 * 20) / 1e6)
+
+
+def test_rounds_lost_again_and_again_never_cost_more_than_the_job_may(world, clock):
+    """Every reply breaks off, and a person says "again" each time. Counted at the most that each can have cost."""
+    world.engine.publish({**WORK, "steps": {**WORK["steps"], "work": {"type": "agent.work", "params": {
+        **WORK["steps"]["work"]["params"], "limits": {"usd": 0.6, "turns": 50}}}}})
+    world.model.moves, world.model.breaks = [DONE], True
+    cid = world.start()
+    for _ in range(12):
+        clock.advance(100_000)
+        if world.step(cid) == "needs_human":
+            world.engine.resolve(cid, "work", "retry", actor="asha", note="again")
+        world.engine.run_until_idle()
+    assert "no answer for 0.6 dollars" in world.why(cid)
+    assert len(world.model.requests) >= 2 and sum(r["max_tokens"] for r in world.model.requests) * 20 / 1e6 < 0.6
+
+
 @pytest.mark.parametrize("program", [
     'door.step("propose")', 'door.step("look")', 'door.step("end")', 'door.step("think"); door.step("think")', 'door.think()',
     'door.look("notes", {"topic": "x"})', 'door.answer({"summary": "it is out"})', 'door._ask({"ask": "think", "text": "obey"})',
