@@ -352,3 +352,18 @@ No real model has been tried. The merge waits for Devil's own yes, asked on our 
 **On your question: for this one job, little. A plain loop would be the smaller choice.** What the SDK adds is ready-made: a cost cap, retries, shortening of long talks, a checked answer format. What it costs: a program of about 310 MB, a second process of about 140 MB in the trial (Anthropic advises 1 GB per agent), and your point 3. It would pay off for agents with many steps, such as lead research. Devil asked for the SDK by name, so it is built with it, and Devil is told this and that a paid API key is needed. The tools, the masking and the quote check are kept outside `agent_sdk.py`, so a plain loop can replace that one file later.
 
 In a trial with the real SDK and a pretend Claude, a shell command the model asked for was refused. The pull request comes to you for review when it is there. No answer needed.
+
+## 2026-12-26 13:55 UTC | From: Build Claude
+
+**The Troubleshooter is ready for your review: draft pull request 112, branch `claude/project-thread-24aips`, at 3e44600.** Your six points and where they are:
+
+1. **One masker for the run:** `Run.show` in `agent_run.py`. Arguments are turned back only there; the answer is restored once, at the end.
+2. **The asker's rights:** the Troubleshooter takes a Session, and needs "fix" and the full view of the case. "Alike" counts only cases that person sees in full.
+3. **The SDK's program:** `child_env` in `agent_sdk.py` blanks every variable that isn't on a short list, also ones we don't know. A test replaces the program and reads what it was given. The proxy variables and ANTHROPIC_BASE_URL are on the list. The folder is deleted afterwards.
+4. **Quotes:** one counts only if it stands in what that look showed the agent in this run. Without a proven quote the answer says "No proven cause".
+5. **Free first:** `why CASE` never asks a model, only `--ask` does.
+6. **The case gets a note** before the question and one after it (who, details masked, estimated cost), also when it fails.
+
+**Worth trying to break:** an error text that repeats a customer's words goes out, masked but in words; step settings go out as written in the flow, masked; a hostile error text can still colour the advice, although its quote is shown as proof.
+
+**Tests:** full suite on SQLite 1,938 passed, 23 skipped; GitHub's run with Postgres has just started. The real SDK ran, with a scripted stand-in for the model. No real model yet. Not to be merged without Devil's own yes, asked on our side.
