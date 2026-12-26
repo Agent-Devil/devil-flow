@@ -192,7 +192,8 @@ _SARVAM = """
       try {
         const r = await fetch(location.href, {method: 'POST', headers: {Accept: 'application/json', 'Content-Type': 'audio/wav'}, body});
         const a = await r.json();
-        if (r.ok) return a.heard;
+        if (r.ok) return typeof a.heard === 'string' && a.heard.trim() ? a.heard : null;
+        if (r.status === 422) return null;
         if (r.status === 429) { over = a.problem; return null; }
       } catch (e) { /* try once more */ }
       await new Promise(ok => setTimeout(ok, 500));

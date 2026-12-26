@@ -113,6 +113,13 @@ def test_only_real_clips_get_through(call, world):  # noqa: F811
     assert world.world.sarvam["clips"] == []
 
 
+def test_empty_transcribed_piece_needs_a_repeat(call, sarvam, monkeypatch):
+    post(call, "")
+    monkeypatch.setattr(sarvam, "hear", lambda *args: "   ")
+    code, response = post(call, clip(), "audio/wav")
+    assert code == 422 and "heard" not in response
+
+
 def test_a_link_cannot_run_up_a_bill(call, engine, world):  # noqa: F811
     post(call, "")
     desk = Booking(engine, "kaveri")

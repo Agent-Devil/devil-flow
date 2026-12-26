@@ -5,3 +5,8 @@ description: When two descriptions are the same work, the same step or a contrad
 - Work that one person hands to another is two operations joined by a handoff, not the same operation.
 - The same step is the same action. A step that hands work over is never the step that receives it.
 - A contradiction is two places where both cannot be true. Different detail is not a contradiction.
+- Match the trigger and finish before matching the name. "Log complaint" and "open support ticket" may describe
+  the same work. "Send refund request" and "approve refund" are opposite sides of a handoff.
+- Check scope and period first. "I handle 10 a day" and "the team handles 40" can both be true. Two different
+  limits for the same returns policy, product and date conflict. If the scope is missing, use "unsure" where
+  offered, otherwise leave out the uncertain match. Ask "Which returns does this limit cover?"

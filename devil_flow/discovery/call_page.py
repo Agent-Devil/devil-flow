@@ -18,14 +18,13 @@ import os
 import urllib.parse
 
 from ..errors import StepError
-from . import sarvam
+from . import replies, sarvam
 from .booking import find_link
 from .call_script import script
 from .interviewer import InterviewClosed
 from .service import Discovery
 
-LANGUAGES = {"english": "en-IN", "hindi": "hi-IN", "telugu": "te-IN", "tamil": "ta-IN", "kannada": "kn-IN",
-             "malayalam": "ml-IN", "marathi": "mr-IN", "bengali": "bn-IN", "gujarati": "gu-IN", "punjabi": "pa-IN"}
+LANGUAGES = replies.LANGUAGES
 
 HEADERS = {"Cache-Control": "no-store", "Referrer-Policy": "no-referrer", "X-Robots-Tag": "noindex",
            "X-Frame-Options": "DENY", "X-Content-Type-Options": "nosniff"}
@@ -57,7 +56,7 @@ def handle(engine, method: str, token: str, raw: bytes, wants_json: bool, model,
     d = Discovery(desk.store, desk.tenant, model, desk.clock)
     person = desk._person(b["person_id"])
     session = b["state"].get("session")
-    lang = LANGUAGES.get(person.get("language", "English").lower(), "en-IN")
+    lang = replies.locale(person.get("language") or "English")
     voice = desk.settings.get("voice")
     if voice == "sarvam" and speech is None:
         voice = None  # no key: the page still works by typing
@@ -108,7 +107,10 @@ def _hear(desk, booking_id: str, speech, clip: bytes, lang: str) -> tuple[int, s
     if not desk.use_voice(booking_id, "heard", seconds, _limits(desk)["heard"]):
         return _json(429, problem="This call has run out of listening time, so please type.")
     try:
-        return _json(200, heard=speech.hear(clip, lang))
+        heard = speech.hear(clip, lang)
+        if not isinstance(heard, str) or not heard.strip():
+            return _json(422, problem="I missed part of that. Please repeat it or type.")
+        return _json(200, heard=heard)
     except sarvam.VoiceError as e:
         print(f"interview call: {e}", flush=True)
         return _json(503, problem="I could not hear that.")
@@ -161,4 +163,3 @@ border-radius:.5rem;background:transparent;color:inherit}}
 button{{font:inherit;font-weight:600;margin-top:.8rem;min-height:3rem;padding:.6rem 1.6rem;border:0;border-radius:.5rem;
 background:var(--gold);color:#000}}button:disabled{{opacity:.6}}:focus-visible{{outline:3px solid var(--gold);outline-offset:3px}}</style>
 <h1>{e(title)}</h1>{talk}</html>"""
-

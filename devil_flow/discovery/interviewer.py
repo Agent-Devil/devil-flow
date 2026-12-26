@@ -11,13 +11,13 @@ import re
 from typing import Any
 
 from .. import tech
-from . import prompts
+from . import prompts, replies, sarvam
 from .guard import clean, numbers_said, remove_secrets
 from .llm import Model
+from .openings import OPENINGS
 from .schema import RECORD, STRS, _list, _obj
 
 TECH_HEARD = _obj(named=STRS, answered=_list({"type": "string", "enum": ["data", "connections", "costs"]}))
-STOP_WORDS = {"stop", "quit", "end", "/stop"}
 SAFE_QUESTION = "Could you tell me a bit more about how that step works, without sharing any passwords or codes?"
 _ASKS_FOR_SECRET = re.compile(
     r"\b(share|send|tell|give|type|what(?:'s| is))\b[^.?!]{0,40}\b(password|otp|pin|cvv|aadhaar|pan number|card number|account number)\b",
@@ -85,8 +85,9 @@ class Interview:
         if self.state["status"] != "not_started":
             raise InterviewClosed("this interview has already started")
         c, p = self.setup["company"], self.setup["person"]
-        opening = prompts.OPENING.format(first_name=p["name"].split()[0], nominated_by=c["nominated_by"],
-                                         minutes=self.setup.get("minutes", 40), company=c["name"])
+        template = OPENINGS.get(replies.locale(p.get("language") or "English"), prompts.OPENING)
+        opening = template.format(first_name=p["name"].split()[0], nominated_by=c["nominated_by"],
+                                  minutes=self.setup.get("minutes", 40), company=c["name"])
         self.messages.append({"role": "assistant", "content": opening})
         self.state["status"] = "open"
         return opening
@@ -103,8 +104,12 @@ class Interview:
         if not text:
             return self.messages[-1]["content"]
         said = {"role": "user", "content": text}
-        if text.lower().strip(" .!") in STOP_WORDS:
+        usual = replies.locale(self.setup["person"].get("language") or "English")
+        first = not any(m["role"] == "user" for m in self.messages)
+        if replies.wants_stop(text) or (first and replies.invitation(text) in ("no", "later")):
             bye = "Of course, we'll stop here. Thank you for your time. The map is reviewed before anything changes."
+            language = sarvam.language_of(text, usual)
+            bye = replies.fixed(usual if language == "en-IN" else language, "stop", bye)
             self.messages.extend([said, {"role": "assistant", "content": bye}])
             # stopping during the last questions does not undo a main talk that was finished
             self._close(self.state.get("main_ended_by") or "person")
@@ -115,7 +120,8 @@ class Interview:
         limit = self.setup.get("max_answers", 50)
         note = None
         if turns >= limit:
-            note = f"The planned time is over. Send your closing message now and end it with {prompts.END}."
+            note = (f"The planned time is over. Send your closing message now and end it with {prompts.END}, "
+                    f"unless they ask to stop: then use {prompts.STOP} instead.")
         elif turns >= limit - 3:
             note = "Time is nearly over. Finish this step, then close."
         history = self._for_model() + [said]
@@ -129,13 +135,21 @@ class Interview:
                 self.state["warnings"].append(f"message {len(self.messages) + 1}: {'; '.join(still)}")
                 if any("never allowed" in s or "empty" in s for s in still):
                     answer = SAFE_QUESTION
-        stopped, ended = prompts.STOP in answer, prompts.END in answer
+        stopped, ended = answer.rstrip().endswith(prompts.STOP), answer.rstrip().endswith(prompts.END)
         answer = _unmarked(answer).strip()
+        if stopped and "?" in answer:
+            answer = replies.fixed(usual, "stop", "Thank you. We'll stop here.")
         if (ended or turns >= limit) and not stopped:
+            # Follow the language of the closing message when it contains a native script.
+            language = sarvam.language_of(answer, usual)
+            if language == "en-IN":
+                language = usual
+            self.state["tool_language"] = language
             if "?" in answer:  # it would run into the first set question and never be answered
-                answer = "Thank you, that covers your work."
+                answer = "Thank you, that covers your work." if language == "en-IN" else ""
             heard = self.model.ask("tech_heard", prompts.TECH_HEARD, {"chat": self._chat([said])}, TECH_HEARD)
-            answer = f"{answer}\n\n{tech.intro(heard['named'])}".strip()
+            intro = replies.fixed(language, "tools", tech.intro(heard["named"]))
+            answer = f"{answer}\n\n{intro}".strip()
             self.state["main_ended_by"] = "interviewer" if ended else "limit"
             self.state["to_ask"] = [t for t in tech.TOPICS if t not in heard["answered"]]
             self.state["tech_asked"] = list(heard["answered"])
@@ -146,9 +160,15 @@ class Interview:
 
     def _next_set_question(self, said: dict) -> str:
         """The person has answered the first topic in ``to_ask``: ask the next one, or say goodbye."""
-        self.state["tech_asked"].append(self.state["to_ask"].pop(0))
+        topic = self.state["to_ask"].pop(0)
+        if replies.unanswered(said["content"]):
+            self.state.setdefault("tech_unanswered", []).append(topic)
+        else:
+            self.state["tech_asked"].append(topic)
         left = self.state["to_ask"]
-        answer = tech.ASK_STAFF[left[0]] if left else prompts.GOODBYE
+        language = self.state.get("tool_language") or replies.locale(self.setup["person"].get("language") or "English")
+        answer = (replies.fixed(language, left[0], tech.ASK_STAFF[left[0]]) if left
+                  else replies.fixed(language, "goodbye", prompts.GOODBYE))
         self.messages.extend([said, {"role": "assistant", "content": answer}])
         if not left:
             self._close(self.state["main_ended_by"])

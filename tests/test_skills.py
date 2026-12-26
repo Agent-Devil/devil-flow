@@ -44,6 +44,20 @@ def test_classify_rules_picks_a_label_and_flags_unsure():
     assert none["label"] is None and none["needs_human"]
 
 
+@pytest.mark.parametrize("message", ["I do not want a refund. Where is my parcel?", "I don't need a refund.",
+                                     "Please don’t refund this.", "No refund please."])
+def test_keyword_match_cannot_override_an_explicit_negative_request(message):
+    result = ClassifyStep().run(Ctx(), {"item": message, "labels": ["refund", "tracking"], "min_confidence": 0})
+    assert result["label"] is None and result["needs_human"]
+
+
+@pytest.mark.parametrize("message", ["Please refund this.", "No tracking update. I want a refund.",
+                                     "My parcel has not arrived. Please refund me."])
+def test_unrelated_negative_or_plain_request_still_allows_a_match(message):
+    result = ClassifyStep().run(Ctx(), {"item": message, "labels": ["refund", "replacement"]})
+    assert result["label"] == "refund" and not result["needs_human"]
+
+
 def test_classify_with_claude_stand_in(engine, world):
     engine.secrets.put("t", "anthropic_api_key", "practice-key")
     doc = {"flow": "c", "case_key": "=trigger.id", "steps": {"sort": {"type": "classify.item", "params": {

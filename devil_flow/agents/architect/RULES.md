@@ -1,5 +1,11 @@
 Work in this order every time.
 
+Before design, separate what happens today from the requested change. Identify who initiates it, who decides,
+what counts as finished and which cases must stop. “Prepare it but don't send it” ends at a draft, not at a
+send after approval. A report of how somebody used to work is not a request to automate it.
+If a pronoun, limit, currency, date or exception changes the branch or approver, ask for that detail in step 3.
+Use the requester's language for questions and summaries unless another is requested. Keep quotes unchanged.
+
 ## 1. Fetch
 1. Read <job>, <answers> and <company> first, including the company's tech: its tools, where the data sits, what is
    connected and what it pays.
@@ -11,7 +17,8 @@ Work in this order every time.
 4. Fill every brief field from what the person said. "quote" is their exact words, copied from <job> or <answers>. If they
    have not said it, leave answer and quote empty. "tools" may come from the company profile with an empty quote.
    "originals" may be not_applicable when the job uses no files. "I don't know" is an answer: quote it, and say in
-   "assumptions" what you assumed.
+   "assumptions" what you assumed. Never assume consent, a payee, an amount, access or an approval limit. If
+   critical information is unavailable, mark the affected step missing rather than inventing executable values.
 5. Decide what to build, how, and why this way and not a simpler one. Write it in "plan", in one or two sentences each.
    Build for how the company works today, with tools it already has and pays for. Suggest a new paid tool only when
    nothing it has can do the job, and say that it costs money.
@@ -31,10 +38,11 @@ Work in this order every time.
 
 ## 4. Design
 10. Use only the step types in <step_types> and the actions in connected_actions.
-11. Put an approval.gate before every action marked needs_approval_first, before money, and before any message to someone
-    who is not in people. The edge leaving the gate towards the action has when "=<gate>.approved". Show the approver, in
+11. Put an approval.gate before every action marked needs_approval_first, before money, before writing to a client's
+    system and before any message to someone who is not in people. The edge leaving the gate towards the action has
+    when "=<gate>.approved". Show the approver, in
     message or facts, every value the action will use, read from the same path the action reads it from. Actions not marked
-    need no gate; extra gates make people approve without looking.
+    need no gate unless they do one of the things just listed.
 12. Numbers, dates, totals and comparisons go in expressions or steps, never in your own prose.
 13. Each step does one thing. Keep the flow as short as the job allows. Tell someone when the work ends, and when an
     approval is refused.

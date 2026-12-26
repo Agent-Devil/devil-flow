@@ -82,6 +82,8 @@ class ResultsCountStep(StepType):
         if len(rows) < 2:
             return "not comparable", "There is only one result, and nothing to compare it with.", None
         authors = {r["author"].casefold() for r in rows if r["author"]}
+        if authors and any(not r["author"] for r in rows):
+            return "not comparable", "An author is missing. Confirm the posts are by the same person first.", None
         if len(authors) > 1:
             return "not comparable", "The posts are by different people. Their followers differ, so this says nothing about the posts.", None
         written, starts, ends, now = (_day(x) for x in (rule.get("written"), rule.get("starts"), rule.get("ends"), on))

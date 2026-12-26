@@ -47,13 +47,29 @@ def test_confidence_is_counted_and_a_topic_nobody_spoke_of_is_dropped():
 
 def test_a_voice_needs_enough_texts_and_real_lines():
     trait = {"trait": "Direct", "means": "price first", "does_not_mean": "rude", "sample": 2, "line": "It costs 400."}
-    m = Says({"traits": [trait, {**trait, "sample": 1}, {**trait, "sample": 40}, {**trait, "line": "Cheap!"}]})
-    texts = ["Hello."] + ["It costs 400. Come by."] * 9
-    assert marketer.voice(m, texts) == {"traits": [trait], "samples": 10}
+    traits = [trait, dict(trait, trait="Brief greeting", means="one word", sample=1, line="Hello."),
+              dict(trait, trait="Invitation", means="ends with a visit", sample=2, line="Come by.")]
+    m = Says({"traits": [*traits, {**trait, "trait": "Wrong text", "sample": 1},
+                         {**trait, "trait": "Bad index", "sample": 40}, {**trait, "trait": "Invented", "line": "Cheap!"}]})
+    texts = ["Hello.", "It costs 400. Come by."] + [f"Visit on day {i}." for i in range(8)]
+    assert marketer.voice(m, texts) == {"traits": traits, "samples": 10}
     with pytest.raises(ValueError, match="too few"):
         marketer.voice(m, texts[:9] + [" "])
     with pytest.raises(DataError):
         marketer.voice(Says({"traits": []}), texts)
+
+
+def test_voice_rejects_copies_and_too_many_before_calling_model():
+    for texts in (["Hi!", " HI!  "] * 5, [f"Text {i}" for i in range(21)]):
+        with pytest.raises(ValueError):
+            marketer.voice(Says({"traits": []}), texts)
+
+
+@pytest.mark.parametrize("names", [["A"], ["A", "B", " a "], list("ABCDEFG"), ["A", "B", ""]])
+def test_voice_requires_three_to_six_distinct_supported_traits(names):
+    traits = [dict(trait=n, means="one word", does_not_mean="abrupt", sample=1, line="Hello.") for n in names]
+    with pytest.raises(DataError):
+        marketer.voice(Says({"traits": traits}), ["Hello."] + [str(i) for i in range(9)])
 
 
 def test_a_refusal_offers_only_honest_topics():

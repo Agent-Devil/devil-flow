@@ -81,7 +81,9 @@ class Sarvam:
             words = json.loads(self._post("/speech-to-text", body, f"multipart/form-data; boundary={edge}"))["transcript"]
         except (ValueError, KeyError, TypeError):
             raise VoiceError("Sarvam speech-to-text: an answer we can't read") from None
-        return (words or "").strip()
+        if not isinstance(words, str):
+            raise VoiceError("Sarvam speech-to-text: missing transcript")
+        return words.strip()
 
     def speak(self, text: str, usual: str) -> bytes:
         """MP3."""

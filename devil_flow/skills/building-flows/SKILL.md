@@ -15,6 +15,9 @@ in person_enters. Fields read from a system's answer must appear in its sample_a
 Step ids are lowercase letters, digits and _. approval.gate policy looks like
 {"bands": [{"up_to": null, "approvers": ["<person id>"], "quorum": 1}]}.
 
+- Trace every path to a payment, outside message or change to a client's records. Require a person's approval of
+  the exact action and values on every path. A join "any" must not let a branch bypass that decision.
+  Rejection or no answer must not reach the action. If the recipient, amount or content changes, get fresh approval.
 - Repeated triggers: set case_key to the field that identifies the thing (a lead id, a post id, an hour). Use
   core.claim_keys when the same thing can arrive under different ids.
 - Work that runs by the clock ("every hour", "each morning") is started by a timer. A timer gives exactly four fields,

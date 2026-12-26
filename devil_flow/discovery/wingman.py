@@ -18,6 +18,7 @@ import uuid
 from ..store import dumps, loads
 from .guard import remove_secrets
 from .interviewer import message_problems
+from .replies import invitation, unanswered
 
 IN_A_ROW = 3
 OPEN = ("waiting", "asked")
@@ -173,14 +174,22 @@ class Wingman:
             if thanks:
                 return
             said = remove_secrets(text.strip())[:2000]
-            if _SKIP.search(text) and len(text) < 60:
+            if unanswered(text) or (_SKIP.search(text) and len(text) < 60):
                 self._set(asked[0], "team", why=f"replied: {said}")
             else:
                 self._set(asked[0], "answered", said)
                 s["q_last"], s["q_last_at"] = asked[0]["question_id"], self.desk.clock.now()
             return self._next(b, "Thank you, noted.")
         if self._mine(b, "waiting") and s.get("q_invited"):
-            return self._later(b) if later else self._next(b)
+            choice = invitation(text)
+            if choice == "no":
+                return self._no_more(b)
+            if later or choice == "later":
+                return self._later(b)
+            if choice == "yes":
+                return self._next(b)
+            # An ambiguous reply is not consent to send the question. Keep the original choices open.
+            return None
         if thanks:
             return
         if s.get("q_last") and self.desk.clock.now() - s["q_last_at"] < 3600:  # they are adding to the last answer

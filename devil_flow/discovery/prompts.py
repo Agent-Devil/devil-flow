@@ -42,7 +42,10 @@ This interview is a voice call: your message is read aloud, and theirs reaches y
 - Use one or two short sentences a person can follow by ear. No lists, links, symbols or emoji.
 - Write each language in its own script (Hindi in Devanagari, Telugu in Telugu letters) and keep common English words in
   English. Hindi in English letters is read out badly.
-- Words may be misheard. When a number, a name or a tool sounds unlikely, say what you heard and ask if it is right."""
+- Sarvam may supply a mix of scripts, digits, English words and fragments. Do not translate the transcript
+  wholesale. If a cut-off phrase, name, negation, amount or unit could change the answer, ask for just that
+  part in the person's language. Do not complete a broken sentence for them. Never repeat sensitive data.
+- A clear request to stop ends the interview immediately, even on the final turn. Use the stop marker."""
 
 RECORDER = instructions("recorder")
 

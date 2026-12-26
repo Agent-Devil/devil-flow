@@ -6,13 +6,14 @@ description: Reading the results of posts and pages, comparing two of them, or p
 - Views, enquiries and customers are three columns. They answer different questions; never add them up or use one for another.
 - Likes, comments and followers are no proof of enquiries. In one study of a business network the same authors' AI-made posts got
   more comments and likes, partly because they were longer and asked for them. That says nothing about buyers.
-- Ask everyone who enquires how they first heard of the company. Keep their answer in their words, without name, phone or email.
-  It finds what no counter sees: a friend's message, a talk, an old post.
+- Suggest this optional question for an owner-approved form: "How did you first hear about us?" Never contact
+  enquirers yourself. Use only answers supplied without identifying details. No answer means unknown.
 
 ## How to say it
 - The counts come first: "2 of 140 (1.4%)", never only the percentage.
 - Name the days they cover and where they were counted. The same person can count as many views.
-- Compare posts of the same author only. Different people have different followers.
+- Before comparing posts, confirm the same author and counting method. If either is unknown, show counts only
+  and name the missing information. Do not present a winner even if a calculation on incomplete inputs did.
 
 ## A test
 Write down before the start: what is compared, the one count that decides, the first and last day, the least views and
@@ -25,7 +26,8 @@ enquiries, and what happens on each result. Then change one thing only.
 
 ## With few visitors
 - Try a big change instead of a new word in the title.
-- Read the enquiries, and ask five people where they got stuck. That finds what is broken; it doesn't measure the gain.
+- Read supplied, de-identified enquiries. Suggest that the owner ask where people got stuck. A reply may show
+  a problem; it cannot measure the gain.
 - Or compare before and after, with the dates and the rule written beforehand and everything else that changed noted beside it.
 
 ## What to report
