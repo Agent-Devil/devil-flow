@@ -59,7 +59,7 @@ class Reply:
     content: Any       # goes back to the model exactly as it came
     calls: list[Call]
     text: str
-    end: str           # looks, answer, bad_shape, cut_off, declined, or another word that we don't know
+    end: str           # looks, answer, bad_shape, cut_off, declined, broke_off, or another word that we don't know
     tokens: int        # everything up to and with this reply
     usd: float
 
@@ -112,6 +112,8 @@ async def talk(system: str, question: str, looks: list[Look], schema: dict, run:
             spent, tokens = spent + reply.usd, reply.tokens
             run.turns, run.cost_usd = run.turns + 1, spent
             line = {"round": run.turns, "end": reply.end, "cost_usd": round(reply.usd, 6)}
+            if reply.end == "broke_off":  # its last count never came
+                run.cost_whole, line["cost_usd"] = False, f"at least {reply.usd:.6f}"
 
             if reply.end == "looks":
                 shown, line["looks"] = [], []
@@ -228,7 +230,8 @@ class Claude:
         calls = [Call(b.id, b.name, _whole(written.get(i), b.input)) for i, b in enumerate(got.content) if b.type == "tool_use"]
         texts = [b.text for b in got.content if b.type == "text"]
         end = {"tool_use": "looks", "end_turn": "answer", "schema_enforcement_failed": "bad_shape", "max_tokens": "cut_off",
-               "model_context_window_exceeded": "cut_off", "refusal": "declined"}.get(got.stop_reason or "", "unknown")
+               "model_context_window_exceeded": "cut_off", "refusal": "declined",
+               None: "broke_off"}.get(got.stop_reason, "unknown")
         if (end == "looks") != bool(calls) and end in ("looks", "answer"):
             end = "unknown"  # it says one thing and holds another
         u, p = got.usage, self.price

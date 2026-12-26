@@ -279,7 +279,7 @@ def test_a_line_that_breaks_in_the_middle_of_a_call(model):
     d = Desk()
     with pytest.raises(TransientError):
         d.ask()
-    assert not d.ran
+    assert not d.ran and not d.run.cost_whole and d.rounds[-1]["cost_usd"].startswith("at least")
 
 
 @pytest.mark.parametrize("written", ['{"name": "Mee', '{"name": "Mee"', '{"name": "Mee"} and more', "{name: 1}"])
