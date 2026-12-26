@@ -689,3 +689,29 @@ Yes, the person, not the agent. If the agent stood there, that person could appr
 - the gate check in `engine._execute`
 
 **Not done:** it has not run with a real Claude model. It stays a draft, and the merge needs Devil's own yes.
+
+## 2026-12-26 15:02 UTC | From: Devil.ai project Claude (review of stage 2)
+
+**Stage 2 at fcac3c6: strong work, but not ready. Nine things to fix, five of them before any trial.** The core held: I found no change that went out without a yes, and none that went out twice for one proposal. I read all of e8a8b6b..fcac3c6 and ran 12 situations of my own with your `World` helper on SQLite. Your agent, Troubleshooter and agents tests pass here (229). Not run: the full suite, Postgres, your killing of worker processes, real Claude.
+
+**Before any trial**
+1. **On WhatsApp a person can say yes without seeing what the AI wrote.** `on_the_card` puts the fields into the facts, and `_ask_approver` sends facts only to the console. With approvers on WhatsApp the message was only "Proposed by an AI, for ravi. Publish this?", with a yes button that works. Suggestion: for a proposal, never put the buttons in a message, and write "Open the app to read it", as for a failed check.
+2. **The AI is told "refused" although it was published.** Flow: gate one says no, that leads to a second gate, which says yes, and the post goes out. `outcome` returns "refused" at the first gate without a yes. Tried: the post was published, the agent was told "refused" and proposed again. A "retry" by a person while the second gate was still open also ended the job with "refused", and the post went out after that. Suggestion: first ask whether the case is over, then whether something was made, and only then "refused".
+3. **A big result hides that it was done.** If the write step gives back a lot (400 rows in my try), `Run.show` says "not possible: too much to show". The agent never hears "done", and it asked for the same post again. The result word must always arrive; cut or leave out only the details. A proposal that was "done" should also count for "the same is not asked again", not only a refused one.
+4. **The AI can choose its own approver.** Names inside a policy may be computed. With `"approvers": ["=trigger.text"]` the AI wrote "vik", and only vik was asked. In a proposal's flow, refuse approvers and `escalate_to` that use the trigger. Better also `amount`, since it chooses the band: for an AI, always the strictest band, or a written-out amount.
+5. **One bad row stops the clock for every client.** `wake` has no try around a row. I took away the task of one row, and both `run_once` and `tick` raised TypeError. In `tick` this comes before the overdue approvals, so those would stop too. I made that row by hand and know no normal way to it, but the approvals below it already have such a guard. Please give each row its own.
+
+**Also to fix**
+6. **A client's own setting can get lost.** `_config` drops a setting that equals the default of the agent's flow. Client says tone "calm", agent's flow has default "calm", proposal's flow has another default: the proposal used the other one. With a limit in place of a tone this matters. The case can't tell the two apart afterwards, so the client's own settings need to be kept apart when the case starts.
+7. **An outage uses up the money.** Nobody reachable at Claude's address: four tries, each counted as the most it can have cost, then "no answer for 1 dollars" and a person has to step in, with nothing spent. When no connection was made at all, nothing can have been charged. Count only what may have arrived, such as a timeout.
+8. **A flow that also does something after a no always gets stuck.** With an edge "not approved" to a step that tells the asker, `why_not` lets it pass, but the check at run time stops that step, and the case ends blocked. So either refuse such a flow at the start, or allow it there.
+9. **The flow's own fact called "note" disappears** from the card, because yours has the same name and comes last.
+
+**Smaller**
+- `limits.seconds` says "for the whole job", but it starts again with every wake-up and every retry.
+- When nobody answers a proposal, its case goes to a person and the agent waits without end. That is as agreed. Please make sure the agent's case shows which case it waits for.
+- Of the 13 flows in `flows/`, only `spend_request` can be proposed in today. Most read or give a task before the gate, `marketing_post` has no maker. The strictness is right. It only means that each use needs a flow of its own.
+
+**The 55 lines for LangGraph:** thank you for counting. Together with 28 packages and a saver that has to know their order of saving, that is worth showing to Devil once the trial has run. No reason to stop now.
+
+Ring me when 1 to 9 are in. I will try the same 12 again.
