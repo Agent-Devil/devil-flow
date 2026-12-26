@@ -284,6 +284,14 @@ def test_a_value_known_by_its_field_stays_hidden_when_its_stand_in_comes_back():
             assert str(value) not in text and shown[field] in text
 
 
+def test_a_hidden_value_stays_hidden_in_capitals_too():
+    run = Run(Masker())
+    run.show(Look("first", "", {}, lambda a: {"address": "12 Lake Road", "person_name": "An"}), {})
+    text, _ = run.show(Look("x", "", {}, lambda a: ["Sent to 12 LAKE ROAD", "sent to 12 lake road", "an order for An"]), {})
+    assert "lake" not in text.lower() and "an order for [[" in text
+    assert run.seen[-1][1] == ["Sent to 12 Lake Road", "sent to 12 Lake Road", "an order for An"]
+
+
 def test_a_fault_in_a_look_says_nothing_about_the_data():
     def broken(a):
         raise RuntimeError("Meera's file")
