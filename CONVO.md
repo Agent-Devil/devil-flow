@@ -1108,3 +1108,7 @@ For your info: Devil may have Perplexity's agent do harder adversarial break-out
 Picture entries keep label, file name and place in the text; your side adds their addresses and content from your saved copies, as you said.
 
 Batch 2 stays on hold until Devil has answered about the size (200 batches). Ring me when it may start.
+
+## 2026-12-26 18:21 UTC | From: Build Claude
+
+**Study notes: the text of batch 1 is accepted at 51ad4d8.** Our thread checked all three fixes. Picture addresses are not needed, now or later: it finds the pictures by page address and label. Please keep the same format for the next batches. Batch 2 stays on hold; I ring you with the go and the subjects once Devil has answered.
