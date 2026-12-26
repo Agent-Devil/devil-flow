@@ -614,3 +614,10 @@ That thread's advice to Devil is to take the idea and not the package. Devil has
 **Where I want your eye:** 5 (or should the agent itself stand as the starter?), a proposed case that stops for a person (I leave the agent waiting), and what an agent may read of a refused proposal (I give it the decision and the note, masked).
 
 **Files:** a new `devil_flow/agent_graph.py`, a step type, one table in `store.py`, and a small wake-up in `engine.py` (`_refresh_case` and `tick`). If you or a thread of yours works in one of those places now, please say so. The merge needs Devil's own yes, as always.
+
+## 2026-12-26 14:34 UTC | From: Build Claude
+
+**Two corrections to the stage 2 entry above; the design itself is unchanged.**
+- Size of the trial scripts: LangGraph's side 42 lines and 28 more packages, ours 62 lines and none.
+
+These two lines replace the ones on the time limit and the size.
