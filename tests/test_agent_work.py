@@ -464,6 +464,8 @@ SECOND = {**GATE, "params": {**GATE["params"], "message": "Really not?"}}
 TWO_GATES = {"flow": "publish_post", "steps": {**POST["steps"], "second": SECOND}, "edges": [
     {"from": "gate", "to": "second", "when": "=not gate.approved"}, {"from": "second", "to": "post", "when": "=second.approved"}]}
 
+YES_THEN = {**TWO_GATES, "edges": [{"from": "gate", "to": "second", "when": "=gate.approved"}, TWO_GATES["edges"][1]]}
+
 
 @pytest.mark.parametrize("doc, why", [
     (changed(edges=[]), "without an approval"),
@@ -482,6 +484,12 @@ TWO_GATES = {"flow": "publish_post", "steps": {**POST["steps"], "second": SECOND
     (gate(policy=bands(["=trigger.text"])), "who may say yes"),
     (gate(policy=bands(["=config.bosses[trigger.text]"])), "who may say yes"),
     (gate(escalate_to=["{{ trigger.text }}"]), "who may say yes"),
+    (changed(case_key="=trigger.text", steps=gate(policy=bands(["=case.key"]))["steps"]), "who may say yes"),
+    (changed(case_key="=trigger.text", steps=gate(policy=bands(["asha"], ["vik"]), amount="=case.key")["steps"]), "between the bands"),
+    (gate(policy=bands(["=if(config.a, case['key'], 'vik')"])), "who may say yes"),
+    ({**YES_THEN, "edges": [YES_THEN["edges"][0], {"from": "second", "to": "post", "when": "=not second.approved"}]}, "'post' can be reached"),
+    ({**YES_THEN, "steps": {**YES_THEN["steps"], "tell": {"type": "x.publish", "params": {"text": "no"}}},
+      "edges": [*YES_THEN["edges"], {"from": "second", "to": "tell", "when": "=not second.approved"}]}, "'tell' can be reached"),
     (gate(maker="=trigger.text"), "the maker"),
     (gate(channel="=trigger.text"), "the channel"),
     (gate(policy=bands(["asha"], ["vik"]), amount="=trigger.text"), "between the bands"),
@@ -535,6 +543,25 @@ def test_two_times_no_is_refused(world):
     world.says("reject")
     world.says("reject")
     assert world.told() == [{"result": "refused"}] and not world.posts
+
+
+def test_yes_and_then_no_is_refused(world):
+    world.engine.publish(YES_THEN)
+    world.model.moves = [wants(), DONE]
+    world.start()
+    world.says()
+    world.says("reject", note="too loud")
+    assert world.told() == [{"result": "refused", "what_the_person_wrote": "too loud"}] and not world.posts
+
+
+def test_something_was_made_before_the_last_no(world):
+    world.engine.publish({**YES_THEN, "steps": {**YES_THEN["steps"], "draft": {"type": "x.publish", "params": {"text": "draft"}}},
+                          "edges": [*YES_THEN["edges"], {"from": "gate", "to": "draft", "when": "=gate.approved"}]})
+    world.model.moves = [wants(), DONE]
+    world.start()
+    world.says()
+    world.says("reject")
+    assert world.told() == [{"result": "partly done", "steps": {"draft": {"id": 1}}}] and world.posts == ["draft"]
 
 
 def test_a_big_result_still_says_that_it_was_done(world):
@@ -829,3 +856,15 @@ def test_nothing_is_sent_to_langsmith_whatever_the_server_says(world, monkeypatc
     outside = {str(w) for w in went} - {"127.0.0.1", "localhost", "None"}
     assert world.out(cid)["answer"] and not {w for w in outside if "langchain" in w or "smith" in w}, outside
     assert not any(m.startswith("langgraph_api") for m in sys.modules)
+
+
+def test_the_trial_job(world):
+    """examples/agent_trial.py, with a script in place of Claude."""
+    import importlib.util
+    from pathlib import Path
+    spec = importlib.util.spec_from_file_location("agent_trial", Path(__file__).parent.parent / "examples" / "agent_trial.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    world.model.moves = [[call("notes", {"topic": "shop"}, 0)], wants("We open on 9 January!"), wants("Open from 8 to 20, closed on Mondays.", 2), DONE]
+    got = mod.trial("sk-ant-practice-key", world.config["claude"]["api_base"])
+    assert all(got["checks"].values()) and got["posts"] == ["Open from 8 to 20, closed on Mondays."] and len(got["asked"]) == 2

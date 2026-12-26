@@ -9,6 +9,7 @@ decide and the engine makes the change once. The agent's step (steps/agent.py) w
 """
 from __future__ import annotations
 
+import dataclasses
 import hashlib
 from typing import Any
 
@@ -40,7 +41,7 @@ def why_not(flow: Flow, registry) -> str | None:
         chosen = {"who may say yes": [[b["approvers"] for b in bands], p.get("escalate_to")], "the maker": p["maker"],
                   "the channel": p.get("channel"), **({"the amount that chooses between the bands": p.get("amount")} if len(bands) > 1 else {})}
         for what, value in chosen.items():
-            if any(expr.roots(e) - {"config", "case"} for e in expr.expressions_in(value)):
+            if not all(_only_ours(expr.parse(e)) for e in expr.expressions_in(value)):
                 return f"in the approval '{sid}', {what} would depend on what the AI wrote"
     unasked, changes = _without_a_yes(flow, gates), False
     for sid, step in flow.steps.items():
@@ -55,9 +56,20 @@ def why_not(flow: Flow, registry) -> str | None:
     return None if changes else "nothing in it changes anything"
 
 
+def _only_ours(node) -> bool:
+    """Does it read only the client's settings, and of the case only what the trigger has no part in? The case's key has."""
+    if isinstance(node, expr.Attr) and node.obj == expr.Name("case"):
+        return node.name in ("started_by", "tenant")
+    if isinstance(node, expr.Name):
+        return node.name == "config"
+    if isinstance(node, (list, tuple)):
+        return all(map(_only_ours, node))
+    return not dataclasses.is_dataclass(node) or all(_only_ours(getattr(node, f.name)) for f in dataclasses.fields(node))
+
+
 def _without_a_yes(flow: Flow, gates: set[str]) -> set[str]:
-    """The steps that can come up although no approval on the way said yes."""
-    found, todo = set(), list(flow.roots())
+    """The steps that can come up although the last approval on the way didn't say yes, or there was none."""
+    found, todo = set(), [*flow.roots(), *gates]
     while todo:
         sid = todo.pop()
         if sid not in found:
@@ -137,13 +149,13 @@ def outcome(engine, child: str) -> dict | None:
     if status != "completed":
         return None
     done, missing = _outside(engine, flow, state, child)
-    if not done:
-        for sid, step in flow.steps.items():
-            said = state.outputs.get(sid) or {}
-            if step.type == "approval.gate" and state.status.get(sid) == "done" and said.get("approved") is not True:
-                return {"result": "refused", **({"what_the_person_wrote": str(said["note"])[:LONGEST_NOTE]} if said.get("note") else {})}
+    said = {sid: state.outputs[sid] for sid, s in flow.steps.items() if s.type == "approval.gate" and state.status.get(sid) == "done"}
+    yes = {sid for sid, a in said.items() if a.get("approved") is True}
+    no = next((a for sid, a in said.items() if sid not in yes and not any(sid in flow.ancestors(y) for y in yes)), None)  # and no yes came after it
+    if not done and no is None:
         return {"result": "not done"}
-    return {"result": "partly done", "steps": done, "not_made": missing} if missing else {"result": "done", "steps": done}
+    return {"result": "refused" if not done else "partly done" if missing or no is not None else "done", **({"steps": done} if done else {}),
+            **({"not_made": missing} if missing and done else {}), **({"what_the_person_wrote": str(no["note"])[:LONGEST_NOTE]} if no and no.get("note") else {})}
 
 
 def _outside(engine, flow: Flow, state, child: str) -> tuple[dict[str, Any], list[str]]:
