@@ -177,7 +177,8 @@ def test_the_case_says_who_asked_and_what_it_cost(engine, stopped, model):
 
 
 @pytest.mark.parametrize("quote, look", [("the moon was full that night", "history"), ("401", "history"), ("", "history"),
-                                         ("step_failed", "settings")])
+                                         ("step_failed", "settings"), ("step_failed", "history"), ('"what": "', "history"), ("2026-01-01 00:00:00 UTC", "history"),
+                                         ("a number", "history")])
 def test_a_quote_that_is_not_there_proves_nothing(engine, stopped, model, quote, look):
     model.moves = [("mcp__looks__history", {}), answer(quote, look)]
     got = ts(engine, stopped).ask()
@@ -215,6 +216,33 @@ def test_nothing_private_leaves_and_words_from_outside_stay_here(engine, stopped
     for private in ("Lakshmi", "98450", "practice-shop_token", "wedding", "sk-ant-practice"):
         assert private not in sent, private
     assert "[[PERSON_1_" in sent and "customer_wrote" in sent
+
+
+@pytest.mark.parametrize("before", range(985, 1000))
+def test_a_cut_never_leaves_half_a_private_detail(before):
+    run = Run(Masker(["Lakshmi Narayan"], ["practice-key-0123456789"]))
+    for private in ("practice-key-0123456789", "9845012345", "Lakshmi Narayan"):
+        text, ok = run.show(Look("x", "", {}, lambda a: ["x" * (before - 1) + " " + private + " and more"]), {})
+        assert ok and not any(private[:n] in text for n in range(4, len(private))) and text.count("[[") == text.count("]]")
+
+
+@pytest.mark.parametrize("before", range(190, 200))
+def test_what_was_cut_before_it_was_saved_leaves_no_half_number(before):
+    from devil_flow.troubleshooter import _whole_words
+    for number in ("9845012345", "98450 12345"):
+        assert "984" not in _whole_words(f'HTTP 400: it says "{("x" * (before - 1) + " " + number)[:200].ljust(200, "0")}"')
+
+
+def test_what_people_typed_is_described(engine, stopped, model):
+    with engine.store.tx():
+        for kind in ("cannot_do", "new_date", "step_waiting", "point_ticked", "step_resolved", "case_cancelled", "approval_given", "a_new_kind"):
+            engine._append(stopped, kind, "load", {"note": "wedding of a cousin", "reason": "wedding of a cousin", "message": "wedding of a cousin"})
+        engine._append(stopped, "step_succeeded", "fetch", {"output": {"Meera Joshi, 12 Lake Road": 3, "98450 12345": 1, "rooms": 2}})
+    model.moves = [("mcp__looks__history", {}), answer("x", found=False)]
+    ts(engine, stopped).ask()
+    assert "a_new_kind" in model.sent() and "a key 2" in model.sent() and "rooms" in model.sent()
+    for private in ("wedding", "Meera", "Lake Road", "98450"):
+        assert private not in model.sent(), private
 
 
 def test_one_person_keeps_one_stand_in_and_comes_back_in_the_answer(engine, stopped, model):
@@ -283,7 +311,7 @@ def test_another_clients_case_does_not_exist_and_never_counts(engine, world, sto
     engine.start_case("data_sync", HOUR, tenant="other", config=config(world))
     engine.run_until_idle()
     t = ts(engine, stopped)
-    assert t.alike()["other_cases_by_status"] == {} and t.known()["steps"][0]["same_reason"] == 0
+    assert t.alike()["other_cases"] == [] and t.known()["steps"][0]["same_reason"] == 0
 
 
 def test_the_model_is_asked_only_when_everybody_agreed(engine, world, stopped, model, monkeypatch):
@@ -320,6 +348,8 @@ def test_it_stops_at_a_time(engine, stopped, model):
     model.moves = [("mcp__looks__history", {})]
     with pytest.raises(TransientError, match="within"):
         ts(engine, stopped).ask(Limits(seconds=0.05))
+    done = [e for e in engine.journal(stopped) if e["kind"] == "note"][-1]["data"]
+    assert done["cost_usd"] == done["turns"] == "not known"
 
 
 def test_a_refused_key_is_said_plainly(engine, stopped, model):
@@ -339,9 +369,10 @@ def test_values_are_described_not_shown():
 def test_settings_say_what_is_missing(engine, world, stopped):
     t = ts(engine, stopped)
     s = t.settings("load")
-    assert s["its_key_is_stored"] is True and s["changes_something_outside"] is True
-    assert s["reads"]["config.warehouse.ingest_url"].startswith("text")
-    assert t.settings("fetch")["reads"]["config.shop.next_page"] == "missing"
+    assert s["its_key"] == "the key called warehouse_token is stored" and s["changes_something_outside"] is True
+    assert any(r.startswith("config.warehouse.ingest_url is text") for r in s["reads"])
+    assert "config.shop.next_page is missing" in t.settings("fetch")["reads"]
+    assert proven("settings", "config.shop.next_page is missing", [("settings", t.settings("fetch"))])
     with pytest.raises(ValueError, match="The steps are"):
         t.settings("nope")
 
@@ -349,7 +380,7 @@ def test_settings_say_what_is_missing(engine, world, stopped):
 def test_only_spacing_may_differ_in_a_quote():
     seen = [("history", [{"error": 'the "shop"  said\nno to us'}])]
     assert proven("history", 'the "shop" said no', seen) and not proven("history", "the shop said no", seen)
-    assert not proven("alike", 'the "shop" said no', seen)
+    assert not proven("alike", 'the "shop" said no', seen) and not proven("history", "the shop", seen)
 
 
 def test_the_command(engine, stopped, monkeypatch, capsys):

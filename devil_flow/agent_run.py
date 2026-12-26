@@ -16,6 +16,21 @@ from .errors import DataError, StepError, TransientError
 from .privacy import Masker
 
 MOST_LETTERS = 60_000  # of one look
+LONGEST_TEXT = 1000  # letters of one text in it
+
+
+def shorter(obj: Any) -> Any:
+    """Cuts long texts, after masking and never inside a stand-in."""
+    if isinstance(obj, str) and len(obj) > LONGEST_TEXT:
+        cut = obj[:LONGEST_TEXT]
+        if cut.rfind("[[") > cut.rfind("]]"):
+            cut = cut[:cut.rfind("[[")]
+        return cut.removesuffix("[") + "…"
+    if isinstance(obj, dict):
+        return {k: shorter(v) for k, v in obj.items()}
+    if isinstance(obj, (list, tuple)):
+        return [shorter(v) for v in obj]
+    return obj
 
 
 @dataclass
@@ -35,7 +50,7 @@ class Look:
 class Limits:
     turns: int = 12
     usd: float = 0.5  # by the runner's own estimate, so a run can end a little above it
-    seconds: float = 300
+    seconds: float = 300  # a look that is running is not interrupted, so it can end later
 
 
 @dataclass
@@ -43,13 +58,14 @@ class Run:
     masker: Masker
     answer: dict | None = None
     seen: list[tuple[str, Any]] = field(default_factory=list)  # (look, what it showed), with the private details in place
+    asked: bool = False  # did anything go to the model
     turns: int = 0
     cost_usd: float | None = None
 
     def show(self, look: Look, args: dict) -> tuple[str, bool]:
         """(text for the model, did it work). A stand-in in the arguments is turned back only here, and what is shown is masked."""
         try:
-            shown = self.masker.mask(look.run(self.masker.unmask(args)))
+            shown = shorter(self.masker.mask(look.run(self.masker.unmask(args))))  # in this order: half a key is not recognised any more
         except (KeyError, ValueError, StepError) as e:
             return self.masker.text(f"not possible: {e}"), False
         except Exception as e:  # noqa: BLE001  the words could hold anything, so only the kind of fault goes out

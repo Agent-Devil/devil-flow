@@ -7,8 +7,9 @@ It works through a Session (access.py), so it shows no more than the person who 
 thing written is a note in the case: who asked, how many private details were hidden, and what it cost.
 
 The agent is asked only if the server has DEVIL_FLOW_TROUBLESHOOTER=on and a Claude key, and the client agreed
-(config ai.troubleshoot). What leaves is masked (privacy.py). Error texts go out in words. What came in with the case and
-what its steps gave go out as a description only ("text, 12 letters"), because a customer may have written it.
+(config ai.troubleshoot). What leaves is masked (privacy.py). The client has to know what it agrees to: error texts go out in
+words, and they can repeat what an outside system answered; so do the step settings as written in the flow. What came in with
+the case, what its steps gave and what people typed go out as a description only ("text, 12 letters").
 
 NOT RUN AGAINST REAL CLAUDE YET: the tests use the real SDK with a stand-in for the model, which proves the plumbing only.
 """
@@ -26,10 +27,15 @@ from .errors import AccessDenied, StepError
 from .expr import expressions_in
 from .privacy import Masker
 
-IN_WORDS = {"error", "kind", "attempt", "reason", "message", "action", "note", "delay_s", "type"}  # of an event; the rest is described
+# What goes out in words, by the kind of event: only what our own code writes. A new kind of event is described until it is added here.
+IN_WORDS = {"step_failed": {"error", "kind", "attempt"}, "step_retry_scheduled": {"error", "kind", "attempt", "delay_s"},
+            "step_started": {"type", "attempt"}, "step_scheduled": {"type"}, "step_resolved": {"action"}, "case_status": {"status"},
+            "effect_abandoned": {"error"}, "clock_failed": {"error"}, "note": {"message"}}
 STOPPED = ("needs_human", "blocked")
 MOST_EVENTS = 60
-SHORTEST_QUOTE = 8  # letters; a shorter one stands in almost any text
+FEWEST_WORDS = 3  # of a quote, unless it is the whole text; fewer stand in almost any text
+NO_PROOF = {"when", "what", "step", "type", "does", "kind", "action", "status", "this_step", "since"}  # names and times
+_ONLY_LIKE = re.compile(r"text, \d+ letters|a number|\d+ fields")
 
 _STR = {"type": "string"}
 ANSWER = {
@@ -56,10 +62,25 @@ def describe(value, depth: int = 0):
     if isinstance(value, dict):
         if depth >= 3:
             return f"{len(value)} fields"
-        return {str(k): v if k == "status" and isinstance(v, int) and 100 <= v < 600 else describe(v, depth + 1) for k, v in list(value.items())[:30]}
+        out: dict = {}
+        for k, v in list(value.items())[:30]:
+            out[_field(k, out)] = v if k == "status" and isinstance(v, int) and 100 <= v < 600 else describe(v, depth + 1)
+        return out
     if isinstance(value, (list, tuple)):
         return {"list of": len(value), "the first": describe(value[0], depth + 1)} if value else "list of 0"
     return type(value).__name__
+
+
+def _field(key, others) -> str:
+    """The key if it looks like a field's name. Some answers have people or addresses as keys."""
+    if re.fullmatch(r"[a-z_][a-z0-9_]{0,40}", str(key)):
+        return str(key)
+    return f"a key {1 + sum(o.startswith('a key ') for o in others)}"
+
+
+def _whole_words(error: str) -> str:
+    """What an outside system said is saved up to its 200th letter. Half a number at that end is not recognised as private."""
+    return re.sub(r'(it says ")(.{200})"', lambda m: m[1] + re.sub(r"[\d\s()+-]+$", "", re.sub(r"\S+$", "", m[2])) + '…"', error, flags=re.S)
 
 
 def _when(ts: float) -> str:
@@ -79,10 +100,10 @@ class Troubleshooter:
     def known(self) -> dict:
         """{status, steps: [{step, error, same_reason}], away: [system]} without asking a model."""
         stopped = {t["step_id"] for t in self.engine.tasks(self.case_id) if t["status"] in STOPPED}
-        errors = {e["step_id"]: e["data"].get("error") or e["kind"] for e in self.engine.journal(self.case_id)
+        errors = {e["step_id"]: _whole_words(e["data"].get("error") or e["kind"]) for e in self.engine.journal(self.case_id)
                   if e["kind"] in ("step_failed", "approval_timed_out") and e["step_id"] in stopped}
         same = {step: g["count"] - 1 for g in self.session.stopped_steps() for case, step in g["steps"] if case == self.case_id}
-        return {"status": self.case["status"], "away": [s["system"] for s in self.systems() if s["waiting_until"]],
+        return {"status": self.case["status"], "away": self._away(),
                 "steps": [{"step": s, "error": errors.get(s, "no reason on record"), "same_reason": same.get(s, 0)} for s in sorted(stopped)]}
 
     # ------------------------------------------------------------------ what the agent may look at
@@ -90,8 +111,13 @@ class Troubleshooter:
     def history(self) -> list[dict]:
         rows = self.engine.journal(self.case_id)
         kept = rows if len(rows) <= MOST_EVENTS else rows[:5] + rows[5 - MOST_EVENTS:]
-        return [{"event": e["n"], "when": _when(e["ts"]), "what": e["kind"], "step": e["step_id"],
-                 **{k: str(v)[:1000] if k in IN_WORDS else describe(v) for k, v in (e["data"] or {}).items()}} for e in kept]
+        return [{**self._told(e["kind"], e["data"] or {}),
+                 "event": e["n"], "when": _when(e["ts"]), "what": e["kind"], "step": e["step_id"]} for e in kept]
+
+    @staticmethod
+    def _told(kind: str, data: dict) -> dict:
+        words = IN_WORDS.get(kind, ())
+        return {**describe({k: v for k, v in data.items() if k not in words}), **{k: _whole_words(str(v)) for k, v in data.items() if k in words}}
 
     def settings(self, step: str) -> dict:
         if step not in self.flow.steps:
@@ -99,22 +125,28 @@ class Troubleshooter:
         s = self.flow.steps[step]
         st = self.engine.registry.get(s.type)
         env = self.engine._env(self.case, self.engine.state(self.case_id))
-        reads = {}
+        reads = []
         for ref in sorted({m for x in expressions_in(s.params) for m in re.findall(r"[a-z_]\w*(?:\.\w+)+", x)}):
             value = env
             for part in ref.split("."):
                 value = value.get(part) if isinstance(value, dict) else None
-            reads[ref] = "missing" if value is None else describe(value)
+            like = describe(value)
+            reads.append(f"{ref} is " + ("missing" if value is None else like if isinstance(like, str) else json.dumps(like, ensure_ascii=False)))
         key = s.params.get("auth_secret")
-        return {"step": step, "type": s.type, "does": st.description if st else "not installed on this server",
+        stored = isinstance(key, str) and not key.startswith("=") and key in self.engine.secrets.names(self.engine.tenant)
+        return {"this_step": step, "type": s.type, "does": st.description if st else "not installed on this server",
                 "changes_something_outside": bool(st and st.side_effect in ("write", "money")), "as_written": s.params, "reads": reads,
                 "runs_after": [f"{e.src} when {e.when}" if e.when else e.src for e in self.flow.edges if e.dst == step],
-                **({"its_key_is_stored": key in self.engine.secrets.names(self.engine.tenant)} if isinstance(key, str) and not key.startswith("=") else {})}
+                **({"its_key": f"the key called {key} is {'' if stored else 'not '}stored"} if isinstance(key, str) and not key.startswith("=") else {})}
 
-    def systems(self) -> list[dict]:
+    def _away(self) -> list[str]:
         now = self.engine.clock.now()
-        return [{"system": b["connector"], "failures_in_a_row": b["failures"],
-                 "waiting_until": _when(b["open_until"]) if b["open_until"] > now else None} for b in self.engine.breakers()]
+        return [b["connector"] for b in self.engine.breakers() if b["open_until"] > now]
+
+    def systems(self) -> list[str]:
+        away = self._away()
+        return [f"{b['connector']}: {b['failures']} failures in a row, " + (f"the engine waits until {_when(b['open_until'])}" if b["connector"] in away
+                else "the engine is not waiting for it") for b in self.engine.breakers()]
 
     def alike(self) -> dict:
         """Other cases of this flow, as far as the person who asks sees them in full."""
@@ -124,8 +156,8 @@ class Troubleshooter:
         for c in rows:
             if c["case_id"] in full:
                 ends[c["status"]] = ends.get(c["status"], 0) + 1
-        return {"other_cases_by_status": ends,
-                "stopped_in_this_flow": [{"step": g["step"], "error": g["error"][:500], "cases": g["count"], "since": _when(g["since"]),
+        return {"other_cases": [f"{n} other cases of this flow are {status}" for status, n in sorted(ends.items())],
+                "stopped_in_this_flow": [{"step": g["step"], "error": _whole_words(g["error"]), "cases": g["count"], "since": _when(g["since"]),
                                           "this_case_too": any(c == self.case_id for c, _ in g["steps"])}
                                          for g in self.session.stopped_steps() if g["flow"] == self.case["flow_id"]][:10]}
 
@@ -169,7 +201,8 @@ class Troubleshooter:
             how = e.message
             raise
         finally:
-            self._note("the AI model is done", result=how, masked=dict(masker.counts), turns=run.turns, cost_usd=run.cost_usd)
+            self._note("the AI model is done", result=how, masked=dict(masker.counts), turns=run.turns or ("not known" if run.asked else 0),
+                       cost_usd=run.cost_usd if run.cost_usd is not None else "not known" if run.asked else 0)
         evidence = [{**e, "proven": proven(e["look"], e["quote"], run.seen)} for e in run.answer["evidence"]]
         found = run.answer["found"] and any(e["proven"] for e in evidence)
         return {**run.answer, "found": found, "evidence": evidence, "cost_usd": run.cost_usd, "turns": run.turns}
@@ -180,12 +213,12 @@ class Troubleshooter:
 
 
 def _texts(value) -> list[str]:
-    """Every way the agent may have read this: as JSON, and each text on its own."""
+    """The texts that can prove something: not names, times, and descriptions like "a number"."""
     if isinstance(value, dict):
-        return [t for v in value.values() for t in _texts(v)]
+        return [t for k, v in value.items() if k not in NO_PROOF for t in _texts(v)]
     if isinstance(value, (list, tuple)):
         return [t for v in value for t in _texts(v)]
-    return [value] if isinstance(value, str) else []
+    return [_flat(value)] if isinstance(value, str) and not _ONLY_LIKE.fullmatch(value) else []
 
 
 def _flat(text: str) -> str:
@@ -193,11 +226,10 @@ def _flat(text: str) -> str:
 
 
 def proven(look: str, quote: str, seen: list[tuple[str, object]]) -> bool:
-    """Does the quote stand in what this look showed the agent? Only spacing may differ."""
+    """Does the quote stand inside one text that this look showed the agent? Only spacing may differ."""
     quote = _flat(quote)
-    return len(quote) >= SHORTEST_QUOTE and any(
-        quote in _flat(text) for name, shown in seen if name == look
-        for text in (json.dumps(shown, ensure_ascii=False, default=str), *_texts(shown)))
+    enough = len(re.findall(r"\w+", quote)) >= FEWEST_WORDS
+    return bool(quote) and any(quote == text or enough and quote in text for name, shown in seen if name == look for text in _texts(shown))
 
 
 def in_words(known: dict, answer: dict | None = None) -> str:

@@ -48,7 +48,7 @@ async def talk(system: str, question: str, looks: list[Look], schema: dict, run:
             mcp_servers={"looks": sdk.create_sdk_mcp_server("looks", tools=[_tool(sdk, k, run) for k in looks])},
             strict_mcp_config=True, setting_sources=[], cwd=folder, env=child_env(folder), cli_path=PROGRAM,
             max_turns=limits.turns, max_budget_usd=limits.usd)
-        end = None
+        end, run.asked = None, True
         try:
             async for message in sdk.query(prompt=question, options=options):
                 if isinstance(message, sdk.ResultMessage):
