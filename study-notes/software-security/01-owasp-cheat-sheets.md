@@ -75,7 +75,7 @@ An intact entry has only not changed. It may have been bad from the start.
 - Clean secrets out before writing, by value as well as by field name.
 - Alert on bursts of calls, repeated failures, injection attempts, odd data access, rising cost and drift in approvals. A policy violation stops the tool automatically (C9.3.8); every use of the kill switch is logged (C12.4.3). Alerts come late, so hard limits stay necessary.
 
-*Several agents (section 7)*: each instance has its own cryptographic identity (C9.4.1); the receiver checks the sender's rights (a valid signature isn't permission); delegation follows a policy (C9.5.5) and never exceeds the delegator's present rights (C9.5.7). Sign sender, recipient, type, payload, creation, expiry and a unique id. Refuse a repeated id, recorded atomically, shared by all receivers and kept for the whole window. Keep transport encryption, and use circuit breakers.
+*Several agents (section 7)*: each instance has its own cryptographic identity (C9.4.1); the receiver checks the sender's rights (a valid signature isn't permission); delegation follows a policy (C9.5.5) and never exceeds the delegator's present rights (C9.5.7). Sign sender, recipient, type, payload, creation, expiry and a unique id. Refuse a repeated id, recorded atomically, shared by all receivers and kept for the whole window; if that shared record can't be reached, refuse the message. Keep transport encryption, and use circuit breakers.
 
 *Data (section 8)*
 
@@ -93,7 +93,7 @@ Unlabelled internal data counts as Restricted. If a task needs a restricted valu
 
 *Skills from others (section 10)*
 - Installing a skill is installing software. Read every file before an agent can load it, since some agents run commands as soon as it loads. Look for hidden characters and base64. Install its dependencies in a sandbox and pin them.
-- Packages shipped inside a skill are unreviewed code, even under a trusted name. In December 2026 a campaign called LeaderboardCoup hid a Windows password thief in packages bundled with thousands of skills; the payload then replaced its own loader with a clean copy.
+- Packages shipped inside a skill are unreviewed code, even under a trusted name. Read them, or replace them with checked copies from the official registry; if neither is possible, don't use the skill. In December 2026 a campaign called LeaderboardCoup hid a Windows password thief in packages bundled with thousands of skills; the payload then replaced its own loader with a clean copy.
 - Pin to a content hash, check it at each load, keep skills read-only, no hot reload in production. What a skill fetches at run time is part of it: copy it in, or allow only named hosts and compare what arrives. Never pipe a download into a shell.
 - Keep an inventory (source, hash, outside addresses) and rescan. A matching hash says "unchanged", not "safe".
 
@@ -238,7 +238,7 @@ Source: https://github.com/OWASP/CheatSheetSeries/blob/e26f3cfd2131f36621a594f62
 | Between HTML tags | HTML entity encoding of `& < > " '` |
 | Ordinary attribute | Attribute encoder, always in quotes, fixed attribute name |
 | Script string | Encoder made for a JavaScript string inside an HTML script, always within quotes; never untrusted code or names |
-| CSS | Don't build CSS from input; use `style.setProperty()` with a fixed property and an allowlisted value |
+| CSS | Don't build CSS from input; use `style.setProperty()` with a fixed property and an allowlisted value. Properties that load something, such as `background-image`, also need a check of the address |
 | URL parameter | Percent-encoding of the value only (`encodeURIComponent()`) |
 | Whole URL in `href`/`src` | Validate, allow only http and https, then attribute-encode |
 
@@ -296,7 +296,7 @@ Source: https://github.com/OWASP/CheatSheetSeries/blob/e26f3cfd2131f36621a594f62
 
 *In the network*
 - Caching, and static files on another domain.
-- Rate limits: a minimum incoming speed (too high rejects honest slow clients, so measure first), an absolute connection timeout, a maximum speed, a total bandwidth limit, and a cap on users at once per resource.
+- Rate limits can go by address, block list or location, among others. Further limits: a minimum incoming speed (too high rejects honest slow clients, so measure first), an absolute connection timeout, a maximum speed, a total bandwidth limit, and a cap on users at once per resource.
 - Provider level: filter false sender addresses at the edge (RFC 2267); ask your provider about bandwidth, several access points and special hardware.
 - Large attacks: a commercial filtering service. Judge its capacity against your needs, and mind privacy law, since traffic may pass through other countries.
 
@@ -327,7 +327,7 @@ Source: https://github.com/OWASP/CheatSheetSeries/blob/e26f3cfd2131f36621a594f62
 | 8 | `--read-only`, with `--tmpfs` for temporary files; mount volumes with `:ro` where possible |
 | 9 | Lint Dockerfiles and scan images in CI, in the registry and in production |
 | 10 | Keep the daemon's log level at `info`, not `debug` |
-| 11 | Rootless mode: the daemon itself has no host root. `userns-remap` leaves the daemon as root |
+| 11 | Rootless mode: the daemon itself has no host root. It doesn't protect for certain against holes in the shared kernel. `userns-remap` leaves the daemon as root |
 | 12 | Docker Secrets for sensitive data |
 | 13 | Supply chain: provenance, SBOM, signed images, trusted registry, continuous checks |
 
@@ -443,7 +443,8 @@ Source: https://github.com/OWASP/CheatSheetSeries/blob/e26f3cfd2131f36621a594f62
 *Actions made by others*
 - Use few. Check origin, activity, several maintainers and requested rights.
 - Pin to a full commit hash and check that the commit really belongs to that repository, since GitHub also resolves commits from forks (Zizmor rule `impostor-commit`).
-- Or use a lockfile: `gh actions-lock` writes `.github/workflows/actions.lock`, including indirect actions. It doesn't cover reusable workflow calls, inputs, secrets or the runner image, and doesn't say whether an action is safe. A "Require lockfile" policy can enforce it.
+- Or use a lockfile: `gh actions-lock` writes `.github/workflows/actions.lock`, including indirect actions. It doesn't cover reusable workflow calls, inputs, secrets or the runner image, and doesn't say whether an action is safe. A "Require lockfile" policy can enforce it. At run time GitHub refuses a locked commit that exists only in a fork.
+- For several repositories, keep reviewed workflows and actions in one central repository and reuse them.
 - Dependabot or Renovate for updates, with a delay of a few days (`cooldown`, `minimumReleaseAge`).
 
 *Inside a workflow*
@@ -502,7 +503,7 @@ Source: https://github.com/OWASP/CheatSheetSeries/blob/e26f3cfd2131f36621a594f62
 
 **Related**: http-headers, csp, hsts, cors, clickjacking, caching, cookies
 
-**Conflicts**: none found. Its strict `X-Frame-Options: DENY` differs from the `SAMEORIGIN` used in its own Express example.
+**Conflicts**: one. The recommended `X-Frame-Options: DENY` differs from the `SAMEORIGIN` used in its own Express example.
 
 ## 10. LLM Prompt Injection Prevention
 Source: https://github.com/OWASP/CheatSheetSeries/blob/e26f3cfd2131f36621a594f626fcba6ab6babfe3/cheatsheets/LLM_Prompt_Injection_Prevention_Cheat_Sheet.md · Licence: CC BY-SA 4.0 · OWASP Foundation, Cheat Sheet Series · Page date: not shown
@@ -535,7 +536,7 @@ Source: https://github.com/OWASP/CheatSheetSeries/blob/e26f3cfd2131f36621a594f62
 *Input checks*
 - They flag known phrases for logging or review. They are not a security boundary.
 - Single words such as "delete" block honest users, so match phrases and measure false alarms. Rewording, other languages and encoding slip through.
-- Normalize a copy for the check. NFKC doesn't remove zero-width characters or map look-alike letters; "confusable skeletons" (UTS #39) are only for comparing. Unicode tag characters (U+E0000 to U+E007F) can hide orders. Pass on the same cleaned text that you checked; otherwise the hidden part still reaches the model. Decode Base64 only to inspect it. Limit the length first.
+- Normalize a copy for the check. NFKC doesn't remove zero-width characters or map look-alike letters; "confusable skeletons" (UTS #39) are only for comparing. Unicode tag characters (U+E0000 to U+E007F) can hide orders. Screening a cleaned copy doesn't clean what the model gets, so send unexpected invisible characters to review. Don't rewrite the user's text; remove characters from it only under a rule made for the app that keeps the text it supports (some flag emoji need tag characters). Decode Base64 only to inspect it. Limit the length first.
 
 *Structure*: separate instructions from data, but labels enforce nothing. The research design StruQ needs reserved tokens, a filter and a specially trained model.
 
@@ -548,13 +549,14 @@ Source: https://github.com/OWASP/CheatSheetSeries/blob/e26f3cfd2131f36621a594f62
 *On the server*
 - Browser checks are only advice (CWE-602).
 - A conversation history sent by the client is untrusted, including who said what. Keep the real one on the server, accept only an ID and check ownership. If the client must send it, rebuild it from your copy. Tool output never becomes a system instruction.
+- Use database accounts that can only read, where possible.
 - Check permission again at every action; an approval in the chat doesn't carry over.
 
 *Guard models* (Llama Guard, ShieldGemma, Granite Guardian, Prompt Guard; NeMo Guardrails to organize them)
 - Three places: input, output, and each proposed action.
 - They are models too and can be fooled. Prefer a trained classifier from another family, use heavy checks only on risky paths, log every decision and watch for sudden changes.
 
-*CaMeL* (Google DeepMind), built on Simon Willison's two-model idea: a planner model writes the steps as code and never sees untrusted text; a second model without tools reads that text; an interpreter follows where data came from and blocks calls against policy. It doesn't stop misleading summaries, and the code is research that nobody maintains.
+*CaMeL* (Google DeepMind), built on Simon Willison's two-model idea: a planner model writes the steps as code and never sees untrusted text; a second model without tools reads that text; an interpreter follows where data came from and blocks calls against policy. It assumes that the user's own prompt can be trusted and the memory is clean. It doesn't stop misleading summaries, and the code is research that nobody maintains.
 
 *Safe pipeline*: mark untrusted content from every channel; check arguments and rights in code; approval per risky action; treat output as untrusted wherever it goes; test with harmless data. Framework hooks (OpenAI, LangChain) need to be set up for every sensitive tool.
 
