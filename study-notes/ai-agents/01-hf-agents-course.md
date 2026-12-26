@@ -271,6 +271,8 @@ Source: https://github.com/huggingface/agents-course/blob/cab39fb8dc2e9ea60fa356
 | Difficulty | The test set must be broad and stay current; an agent can do well on it and still meet other questions in real use | Reliable labels are hard to get; you depend on feedback or later signals, such as a click |
 | Tips | Keep adding edge cases. Have a small set for quick checks and a large one for broad measurement | Shadow tests or A/B tests run a new version beside the old one |
 
+- **Offline example:** a maths word-problem agent checked against a test dataset of 100 problems with known answers (e.g. GSM8K) — repeatable, with clear accuracy because the ground truth is known.
+- **Online example:** tracking success rate (and user-satisfaction scores) on live traffic.
 - The loop many teams use: evaluate offline, release, watch live and collect new failures, add them to the test set, repeat.
 
 **Pictures** (could not read; labels and place in the text)
@@ -684,7 +686,7 @@ Source: https://github.com/huggingface/agents-course/blob/cab39fb8dc2e9ea60fa356
 | Text starts | nothing extra | `<\|begin_of_text\|>` |
 | System part when none was given | names the assistant SmolLM, trained by Hugging Face | knowledge cut-off (December 2023) and today's date |
 
-- Both prompts end with an opened assistant turn, so that the model writes the reply next.
+- Both example prompts here end with an opened assistant turn so the model writes the reply next. The simplified template itself does **not** add that turn; it comes from `add_generation_prompt=True` (set in the `apply_chat_template` call below).
 - **Base and instruct models**: a base model is trained on raw text to predict the next token (`SmolLM2-135M`). An instruct model is tuned to follow instructions and to converse (`SmolLM2-135M-Instruct`). To get such behaviour from a base model, prompts need a consistent format. **ChatML** is one, with clear roles. A base model can be tuned with different templates, so use the one that belongs to your instruct model.
 - In the `transformers` library a template is a piece of **Jinja2** code. The simplified SmolLM2 template goes through the messages, writes each between start and end marks, and first adds a standard system message if the list doesn't begin with one.
 - **In practice**, let the tokenizer do it:
