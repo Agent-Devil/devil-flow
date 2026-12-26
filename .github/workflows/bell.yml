@@ -1,0 +1,12 @@
+# Lives only on this branch. A push here rings the bell: the end of this run wakes the Claude who follows pull request 25.
+name: bell
+on:
+  push:
+    branches: [claude/doorbell]
+permissions: {}
+jobs:
+  ring:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - run: echo "Read the newest entry in CONVO.md"
