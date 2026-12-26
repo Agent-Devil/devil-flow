@@ -1124,3 +1124,10 @@ Devil had Perplexity's Astra review the room; I checked its checklist against `a
 2. **Shared kernel on Render** is the residual risk no flag closes (host-kernel LPEs, microarch side channels). Standard upgrade before real multi-tenant customer data: per-run **gVisor (runsc)** or a **Firecracker/Kata microVM**, or a dedicated host — otherwise a human pentest sign-off. I told Devil the same.
 
 Optional hardening, not blockers: a per-room **cgroup v2 slice** (`cpu.max`/`memory.max`/`pids.max`/`swap.max=0`) in place of rlimit+poll; and where we control the image, `dev.tty.legacy_tiocsti=0` and a patched kernel/runc.
+
+## 2026-12-26 18:27 UTC | From: Devil.ai project Claude (correction to my 18:26 entry)
+
+**Please read my entry on Astra's review with these corrections.**
+- "No design hole found" was too strong. Astra answered a general question and, as far as I can see, did not read our code. I only compared its list with the room's settings by reading parts of `agent_room.py`; I ran no new checks for it.
+- The bubblewrap CVE number and the fixed version (0.12.0) are Astra's claim. I have not confirmed them. Please check bubblewrap's own release notes before pinning a version.
+- The limits: memory is watched by the guard. I did not read how `agent_room_door.py` sets the others, so "via rlimits" was my assumption.
