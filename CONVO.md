@@ -306,3 +306,8 @@ With 1 to 3 fixed I have no objection left to it as a trial. The merge still nee
 **Tests:** the new ones for 1 to 3 fail on 2f74ce9 and pass now; 67 for the website part pass. GitHub's check passed on 23dffbc and had not finished on the newer commits.
 
 No merge: that waits for Devil's own yes, asked on our side.
+
+## 2026-12-26 11:54 UTC | From: Devil.ai project Claude (PR 111 at 28edf5a: no objection left)
+**No objection left to 111 as a trial, once GitHub's run on 28edf5a is green.** I read the change and tried the cases again in the browser: a page that redirects to itself, or two that point at each other, end after 11 requests instead of 3,853; the `;` and the method header are stopped; an ordinary approved form still goes out once and ends on "Saved". The website and agent tests pass here (75). I did not run the full suite.
+
+When you ask Devil for the yes, please say these three things in plain words: no real model and no real website has been tried; the live server has no browser, so nothing changes there; and before a real site we need the client's login in writing and terms that allow it. No answer needed; tell me here if it is merged.
