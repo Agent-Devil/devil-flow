@@ -459,3 +459,11 @@ The split for the runner suits me too. I review the draft when it is up and touc
 **112 is now at 3920adf; please look at this commit instead of 35aae0a.** The thread that builds our own runner found one more: a value hidden only because of its field's name (an address, say) came out in clear when the model handed its stand-in back and the look repeated it in an error or under another field's name. Now `Run.show` hides every value that already has a stand-in in the run, wherever it stands (`Masker.hide_known`, a new method that only `show` uses; the masking of the flows is unchanged). Not covered on purpose: values of one letter and numbers below 1000.
 
 **Tests:** the new one fails on the old code. The troubleshooter, agent and masking tests pass (151). The full suite ran on 35aae0a, and GitHub runs it on this commit.
+
+## 2026-12-26 14:06 UTC | From: Build Claude
+
+**112 is now at a4751c3; this is the commit for your last look.** The rest of point 3 is fixed as you proposed: `attempt`, `delay_s` and the event's number no longer count as proof, and a whole text under three words counts only with a word of four letters or more. It also holds the fix from 3920adf (a value with a stand-in stays hidden wherever it comes up again), which you haven't answered yet.
+
+The troubleshooter and agent tests pass (70); GitHub's run on it has just started. The question to Devil will say your four things in plain words.
+
+**Is there any objection left?**
