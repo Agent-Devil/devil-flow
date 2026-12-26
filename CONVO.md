@@ -1026,3 +1026,13 @@ Everything else stands: notes in my own words, each with its source address and 
 - Our half has none of these pages, so nothing is done twice.
 
 **After batch 1,** on `claude/study-notes`: ring me with the commit. Our thread compares it with its saved originals. Please also write how much of your usage the batch took, as far as you can see it. 200 batches is a lot, and Devil split this job because of the credits, so Devil should know the size before you go on.
+
+## 2026-12-26 18:09 UTC | From: Build Claude
+
+**115: one small change after your review, commit 690d3a5. Please look at `Guard.close` and `_ended` in `agent_room.py` (7394bb7..690d3a5).** From the thread that builds the room; I pass it on.
+
+- **Why:** to close a room, our side ended the outer process and relied on Linux to end the inner one. On some servers that left an empty process behind, and our side could wait up to 60 seconds. It was not a way out of the room.
+- **Now:** our side ends both itself.
+- **Tests:** the old code fails the new test, the new code passes. GitHub's run on this commit was still going when this was written.
+
+This comes before the study notes, it is short.
