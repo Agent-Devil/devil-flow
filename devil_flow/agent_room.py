@@ -185,23 +185,26 @@ def stopped() -> bool:
     return bool(name) and os.path.exists(name)
 
 
-def _tree(root: int) -> dict[int, int]:
-    """{process: bytes it holds} for a process and everything it started."""
-    page, parents, sizes = os.sysconf("SC_PAGE_SIZE"), {}, {}
-    for p in os.listdir("/proc"):
-        if not p.isdigit():
-            continue
+def _processes() -> dict[int, tuple[bytes, int, int]]:
+    """{process: (state, parent, bytes it holds)} for all that can be seen here."""
+    page, found = os.sysconf("SC_PAGE_SIZE"), {}
+    for p in filter(str.isdigit, os.listdir("/proc")):
         try:
             with open(f"/proc/{p}/stat", "rb") as f:
                 rest = f.read().rpartition(b")")[2].split()
         except OSError:
             continue  # it is gone
-        parents[int(p)], sizes[int(p)] = int(rest[1]), int(rest[21]) * page
-    inside, more = {root}, True
+        found[int(p)] = rest[0], int(rest[1]), int(rest[21]) * page
+    return found
+
+
+def _tree(root: int) -> dict[int, int]:
+    """{process: bytes it holds} for a process and everything it started."""
+    all_, inside, more = _processes(), {root}, True
     while more:
-        new = {p for p, parent in parents.items() if parent in inside} - inside
+        new = {p for p, (_, parent, _) in all_.items() if parent in inside} - inside
         inside, more = inside | new, bool(new)
-    return {p: sizes[p] for p in inside if p in sizes}
+    return {p: all_[p][2] for p in inside if p in all_}
 
 
 def _free_mb() -> float:
@@ -253,10 +256,22 @@ class Guard(threading.Thread):
                 return self.close()
 
     def close(self) -> None:
-        """All of it: bubblewrap is the first process, and when it dies the kernel ends every other one in the room."""
+        """All of it. Bubblewrap is the first process and has one child, the first one inside: when that dies, the kernel ends every
+        other one in the room. The child should die with bubblewrap, but one that has only just been started may not yet do so. So
+        bubblewrap is held still, which keeps the number of its child from going to another process, and both are ended."""
+        if self.handle is None:
+            return
         try:
-            if self.handle is not None:
-                signal.pidfd_send_signal(self.handle, signal.SIGKILL)
+            signal.pidfd_send_signal(self.handle, signal.SIGSTOP)
+            for _ in range(100):
+                found = _processes()
+                if self.pid not in found or found[self.pid][0] in b"TtZX":
+                    break
+                time.sleep(0.01)
+            for p, (_, parent, _) in _processes().items():  # looked up again: the list from before may be older than its child
+                if parent == self.pid:
+                    os.kill(p, signal.SIGKILL)
+            signal.pidfd_send_signal(self.handle, signal.SIGKILL)
         except ProcessLookupError:
             pass
 
@@ -498,11 +513,21 @@ async def serve(broker: Any, task: dict, seconds: float, hide: Any, *, program: 
         guard.over.set()
         guard.close()
         listener.cancel()
-        await process.wait()
+        await _ended(process)
         guard.join()
         if guard.handle is not None:
             os.close(guard.handle)
         broker.close()
+
+
+async def _ended(process: Any) -> None:
+    """Until the process is gone. `wait` alone can also wait for the pipes, up to Python 3.12, and something else may still hold those."""
+    while process.returncode is None:
+        await asyncio.sleep(0.01)
+    try:
+        await asyncio.wait_for(process.wait(), 1)
+    except TimeoutError:
+        pass
 
 
 def _installed(packages: tuple[str, ...]) -> list[Path]:

@@ -1,12 +1,13 @@
 """Everything test_agent_work.py asks, asked again with LangGraph in a closed room, which is the usual way. And what only a room can get wrong."""
 import os
 import signal
+import time
 
 import pytest
 
 from devil_flow import agent_room as room
 from devil_flow import agent_graph
-from test_agent_room import Path, mine, walls  # noqa: F401
+from test_agent_room import Path, mine, rooms, walls  # noqa: F401
 from test_agent_work import *  # noqa: F401,F403
 from test_agent_work import world as _world
 
@@ -33,6 +34,15 @@ def test_no_room_is_open_while_people_decide(world):
     assert world.posts == ["Hello"] and not mine()
 
 
+def end_the_room():
+    """As the kernel does when memory runs out. On a busy computer the last process inside goes on for a moment, so this waits for it."""
+    inside, until = mine(), time.monotonic() + 10
+    os.kill(min(inside), signal.SIGKILL)
+    while set(inside) & set(rooms()):
+        assert time.monotonic() < until
+        time.sleep(0.01)
+
+
 @pytest.mark.parametrize("nth", [1, 2, 3])
 def test_a_room_that_is_killed_loses_nothing(world, clock, monkeypatch, nth):
     """Ended from outside in the middle of a step, as the kernel does when memory runs out."""
@@ -42,7 +52,7 @@ def test_a_room_that_is_killed_loses_nothing(world, clock, monkeypatch, nth):
     async def answer_to(self, message):
         seen.append(message)
         if len(seen) == nth:
-            os.kill(min(mine()), signal.SIGKILL)
+            end_the_room()
         return await real(self, message)
     monkeypatch.setattr(agent_graph.Job, "answer_to", answer_to)
     cid = world.start()
@@ -62,7 +72,7 @@ def test_a_room_that_is_killed_while_the_model_writes_costs_no_second_round(worl
         got = await real(self, said, longest)  # sent and paid for, not yet written down
         rooms.append(mine())
         if len(rooms) == 1:
-            os.kill(min(mine()), signal.SIGKILL)
+            end_the_room()
         return got
     monkeypatch.setattr(agent_graph.Claude, "reply", reply)
     world.model.moves = [[call("notes", {"topic": "shop"}, 0)], DONE]

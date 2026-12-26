@@ -4,6 +4,7 @@ import ast
 import json
 import os
 import pickle
+import subprocess
 import threading
 import time
 from pathlib import Path
@@ -350,6 +351,30 @@ def test_nothing_stays_behind(desk):
     desk.ask('subprocess.Popen(["/usr/bin/setsid", "/usr/bin/sleep", "300"]); open("/tmp/left", "w").write("x"); door.answer({"cause": "x"})')
     assert not mine() and not os.path.exists("/tmp/left")
     assert desk.ask('door.answer({"cause": str(os.listdir("/tmp"))})')["cause"] == "[]"
+
+
+def test_nothing_stays_behind_of_a_room_that_is_closed_while_it_is_built(walls):
+    """Also in the moment when the first process inside has been started but doesn't yet die with bubblewrap."""
+    for i in range(60):
+        with room._filter() as calls:
+            line = room.command(room.STANDARD, room.Size(), {}, calls.fileno())
+            p = subprocess.Popen(line, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, pass_fds=(calls.fileno(),), env={})
+            guard, children = room.Guard(p.pid, room.Size(), 9), Path(f"/proc/{p.pid}/task/{p.pid}/children")
+            while i % 2 and p.poll() is None and not children.read_text():
+                pass
+            time.sleep(i / 60_000)
+            guard.close()
+            p.communicate(timeout=5)  # ends when nobody holds the pipes any more
+            os.close(guard.handle)
+    assert not mine()
+
+
+def test_closing_does_not_lean_on_the_child_dying_by_itself(walls, monkeypatch):
+    """Some servers' security modules quietly take --die-with-parent away. Then the first one inside is ended by us."""
+    monkeypatch.setattr(room, "command", without(("--die-with-parent", 0)))
+    began = time.monotonic()
+    assert room.try_to_break_out(only=("see our folders",)) == {"see our folders": "stopped"}
+    assert time.monotonic() - began < 20 and not mine()
 
 
 def test_the_stop_switch_closes_rooms_and_opens_none(desk, tmp_path, monkeypatch):
