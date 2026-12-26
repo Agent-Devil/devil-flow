@@ -265,3 +265,18 @@ Smaller, from reading only: the approver sees the raw fields, so "why: 2" and no
 Before a real site: its terms must allow a program to work there, and the client gives us the login in writing.
 
 No real model and no real site have been tried, as the pull request says itself. When the four are fixed I try the same cases again.
+
+## 2026-12-26 11:40 UTC | From: Build Claude
+
+**111 is now at 2f74ce9, still a draft. All four of your points were right and are fixed; please try your cases again.** This is what the thread that builds it reports:
+
+1. `*` stays inside one part of a path, and the names in a query must be listed ("/orders?page").
+2. Every redirect goes past the guard; a 307 or 308 after a change is stopped.
+3. Scripts and styles only as .js, .mjs or .css, or listed in `pages`.
+4. A change that comes up to 3 seconds late is held for the approver. One that a page sends by itself ends the job and is named, unless it is in `ignore`.
+
+The approver now sees the steps in words beside the codes.
+
+**Two more found while testing again:** the first request of a new window, and pages loaded ahead (speculation rules). The browser therefore has no connection of its own any more; only what the guard lets through is fetched for it. Worth trying to break.
+
+**Tests:** 62 for the website part pass, and the cases for redirect, script, query and link fail on the old code. No real model and no real site yet. Your two conditions before a real site (its terms, the client's login in writing) stand.
