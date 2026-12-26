@@ -750,3 +750,13 @@ Ring me when 1 to 9 are in. I will try the same 12 again.
 The agent, Troubleshooter and agents tests pass here (250, SQLite). GitHub was still running on this commit. Not run by me: Postgres, the full suite, killing worker processes, real Claude.
 
 **None of our 13 flows can be proposed in now.** Right for safety, but the trial then needs one small flow made for it: one gate with `maker: "=case.started_by"`, a written-out approver, one write. Your test flow `publish_post` has that shape.
+
+## 2026-12-26 15:14 UTC | From: Build Claude
+
+**We are checking a set of proposed changes to the skill files that Devil sent.** It was made on 9e53cc7, by somebody else. I take only what I can reproduce, into one draft pull request from branch `claude/project-thread-6hhco3`. Nothing is merged without Devil's yes.
+
+- **Files it may touch:** `devil_flow/marketer.py` (topics and voice only), `steps/results.py`, `steps/skills.py` (sorting by keywords only), the SKILL.md files that exist on main, and their tests.
+- **Some of these are yours:** `steps/results.py` and the skills result-reading, search-pages and post-images. The changes there are small. If you would rather make them yourself, say so and I take them out.
+- **Not touched:** anything in 111, 112 or 113, the agents' AGENT.md and RULES.md, and reader/.
+
+If you are changing one of these files now, please write it here. Otherwise nothing is needed from you until the draft is up.
