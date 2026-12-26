@@ -17,7 +17,7 @@ from . import audit, backup, delivery, insights, ready, schedule
 from .channels import Dispatcher
 from .discovery import booking, handover
 from .engine import Engine
-from .errors import ApprovalError, FlowInvalid
+from .errors import AccessDenied, ApprovalError, FlowInvalid, StepError
 from .flow import advice, parse_flow
 from .security import new_master_key
 from .storage import MB
@@ -201,6 +201,26 @@ def cmd_stopped(args):
         return
     for g in together.groups(eng):
         print(f"{g['group']}  {g['count']:>5}  {g['flow']}/{g['step']}: {g['error'][:120]}")
+
+
+def cmd_why(args):
+    from .access import Users
+    from .troubleshooter import Troubleshooter, in_words
+    token = os.environ.get("DEVIL_FLOW_TOKEN")
+    if not token:
+        import getpass
+        token = getpass.getpass("your access key: ")
+    session = Users(_engine(args)).login(token)
+    if session is None:
+        sys.exit("this access key is not valid")
+    try:
+        t = Troubleshooter(session, args.case)
+        known = t.known()
+        print(in_words(known, t.ask() if args.ask else None))
+    except KeyError:
+        sys.exit("no such case")
+    except (AccessDenied, StepError, ValueError) as e:
+        sys.exit(f"not possible: {e}")
 
 
 def cmd_cancel(args):
@@ -509,6 +529,9 @@ def main(argv=None):
     sp.add_argument("--retry", metavar="GROUP")
     sp.add_argument("--actor", default="ops")
     sp.add_argument("--note")
+    sp = add("why", cmd_why, "why a case stopped; --ask lets the Troubleshooter agent look further, which costs money")
+    sp.add_argument("case")
+    sp.add_argument("--ask", action="store_true")
     sp = add("cancel", cmd_cancel, "cancel a case")
     sp.add_argument("case")
     sp.add_argument("--actor", required=True)
