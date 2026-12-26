@@ -268,6 +268,22 @@ def test_a_stand_in_is_turned_back_only_inside_our_code():
     assert ok and asked == ["Meera Rao"] and "Meera" not in text and token in text
 
 
+def test_a_value_known_by_its_field_stays_hidden_when_its_stand_in_comes_back():
+    run = Run(Masker())
+    values = {"address": "12 Lake Road", "person_name": "O'Neil (Jr.)", "account_number": 445566}
+    text, _ = run.show(Look("first", "", {}, lambda a: {**values, "remark": "lives at 12 Lake Road"}), {})
+    shown = json.loads(text)
+    assert "Lake" not in text
+
+    def refuse(a):
+        raise ValueError(f"no step '{a['v']}'")
+
+    for field, value in values.items():
+        for look in (refuse, lambda a: {"found": a["v"]}, lambda a: [f"it is {a['v']}."], lambda a: {str(a["v"]): 1}):
+            text, _ = run.show(Look("x", "", {}, look), {"v": shown[field]})
+            assert str(value) not in text and shown[field] in text
+
+
 def test_a_fault_in_a_look_says_nothing_about_the_data():
     def broken(a):
         raise RuntimeError("Meera's file")

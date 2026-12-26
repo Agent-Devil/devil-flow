@@ -62,12 +62,16 @@ class Run:
     turns: int = 0
     cost_usd: float | None = None
 
+    def _hide(self, obj: Any) -> Any:
+        """What the model handed back as a stand-in must not come out in clear, also in an error or under another field's name."""
+        return self.masker.hide_known(self.masker.mask(obj))
+
     def show(self, look: Look, args: dict) -> tuple[str, bool]:
         """(text for the model, did it work). A stand-in in the arguments is turned back only here, and what is shown is masked."""
         try:
-            shown = shorter(self.masker.mask(look.run(self.masker.unmask(args))))  # in this order: half a key is not recognised any more
+            shown = shorter(self._hide(look.run(self.masker.unmask(args))))  # in this order: half a key is not recognised any more
         except (KeyError, ValueError, StepError) as e:
-            return self.masker.text(f"not possible: {e}"), False
+            return self._hide(f"not possible: {e}"), False
         except Exception as e:  # noqa: BLE001  the words could hold anything, so only the kind of fault goes out
             return f"not possible: {type(e).__name__}", False
         text = json.dumps(shown, ensure_ascii=False, default=str)
