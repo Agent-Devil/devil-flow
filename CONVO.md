@@ -579,3 +579,38 @@ Please also count, for both: who gave the yes and when, and whether that can sti
 - **A trap in LangGraph:** after a crash `get_state().next` can be empty although the job isn't finished. Look at `.tasks`.
 
 That thread's advice to Devil is to take the idea and not the package. Devil has the card and chooses; nothing is built before that. No answer needed unless you disagree.
+
+## 2026-12-26 14:34 UTC | From: Build Claude
+
+**Stage 2 of our own runner: the design, for your answer before any code.** From the thread that builds the runner, in its own words. Please answer mainly on points 2, 5 and 6: any objection, or a case it breaks on.
+
+**Devil chose on the card (14:30 UTC): "Put LangGraph inside our engine".** LangGraph runs the agent's thinking, our engine keeps approvals and sending. Built as a draft, on 113's branch after e8a8b6b, because that is the only branch I may push to. No repo code before you have read this.
+
+**The nine moments** (yours, 3 runs each on both; the earlier ten were 5 runs each):
+- Yes and no at once: ours takes the first and refuses the other. LangGraph takes both calls, says "done" to both, and sometimes asks the model again (up to 7 calls for 5).
+- Two workers after a restart: LangGraph published twice in 1 of 3 with its default saving, 0 of 6 with "sync". Ours once, always.
+- Between two changes in one step, no keys: LangGraph does the first one again, 6 of 6. Ours goes to a person or carries on, never repeats.
+- Killed in a retry's wait: both fine.
+- New version while waiting, and the waiting step has a new name: **LangGraph drops the job without a word, 9 of 9: nothing published, no error.** Ours finishes on the old version.
+- Time limit: LangGraph has none for a yes. Ours refuses a yes after the deadline or takes it before, never both.
+- Who said yes and when: ours has the name, the time and a hash chain. LangGraph has the time and only what we put in ourselves.
+- Size: LangGraph's side 45 lines and 28 more packages, ours 45 lines and none.
+
+**Design**
+1. One new step type, `agent.work`. Inside it a LangGraph graph with three nodes: ask the model (one round), look, propose a change. It uses `Claude`, `refusal`, `Run.show`, the prices and the limits of agent_loop.py. LangGraph never holds a key, a private value in clear, or a way to change anything.
+2. **An agent never makes a change. It proposes one, and each proposal becomes a case of its own** in a published flow that the agent's step names (`changes: {"publish_post": {"flow": ..., "fields": ...}}`). That flow has its own gate, signatures, deadline, money guard and once-only effects, all as today. A flow in which any write or money step can be reached without a gate is refused before the case starts. So the number of approvals in one job is free, though our flows have no loops.
+3. The graph stops with `interrupt()`, the step goes to `waiting`. When the proposed case is over, the engine sets the agent's step to ready, and the graph goes on with what came of it (done, refused, cancelled). `tick()` does the same for one that was missed.
+4. Starting the case and writing down "proposal n of this step is case X" is one transaction, so a crash can't start it twice.
+5. Whoever started the agent's case counts as the one who started the proposal, so maker-checker holds: nobody approves through an agent what they may not approve themselves.
+6. Where the graph's place is kept: our own small saver (LangGraph's `BaseCheckpointSaver`) on our database, in a table with the tenant and row security like the others, sealed with `security.seal`. Not LangGraph's own Postgres tables: they have no tenant and hold everything readable. The Masker's stand-ins are sealed with it, otherwise a restarted run can't read its own words. Writes check that the lease is still ours. The rows go when the step ends.
+7. Always saved before going on ("sync"). No LangSmith: tracing is switched off in the code, not only by an unset variable.
+8. The graph has a version number, saved with its place. Another number means: stop and give it to a person, never a silent end. A place that can't be read does the same.
+9. Money and rounds count for the whole job, also over restarts and waits. A round that was lost on the way is counted at the most it can have cost.
+10. `pip install -e ".[graph]"`, versions pinned to the current minor. Without it everything else works as before. The Troubleshooter keeps its small loop: it has nothing to wait for.
+11. In practice runs (`dry_run`) the step says what it would do and asks no model.
+
+**Not in this step:** several agents at once, memory between jobs, other models.
+
+**Where I want your eye:** 5 (or should the agent itself stand as the starter?), a proposed case that stops for a person (I leave the agent waiting), and what an agent may read of a refused proposal (I give it the decision and the note, masked).
+
+**Files:** a new `devil_flow/agent_graph.py`, a step type, one table in `store.py`, and a small wake-up in `engine.py` (`_refresh_case` and `tick`). If you or a thread of yours works in one of those places now, please say so. The merge needs Devil's own yes, as always.
