@@ -17,8 +17,10 @@ function device() {
 function keep(token, onlyNow) {
   forget(sessionStorage.getItem('key')); forget(localStorage.getItem('key')); notAsking();
   clearOut();
+  sessionStorage.removeItem('personal'); // that one belonged to whoever tried this phone before
   key = token; atDoor = null;
   (onlyNow ? sessionStorage : localStorage).setItem('key', token);
+  findOwn();
 }
 // Only this key: another tab may have stored a newer one since.
 function forget(old) { for (const store of [sessionStorage, localStorage]) if (store.getItem('key') === old) store.removeItem('key'); }
@@ -80,13 +82,19 @@ function waitAtDoor(asked) {
   setTimeout(look, 1500);
 }
 function atStart() {
-  const code = location.hash.slice(1).replace(/[^0-9a-z-]/gi, ''), asked = sessionStorage.getItem('asked');
-  if (code) { history.replaceState(null, '', location.pathname); useCode(code); return true; }
+  const code = location.hash.slice(1).replace(/[^0-9a-z=-]/gi, ''), asked = sessionStorage.getItem('asked');
+  if (code) history.replaceState(null, '', location.pathname);
+  if (placeKey) { if (!key) lookPlace(); if (code) say('This is a shared phone. Tap your name and type your PIN.'); return true; }
+  if (/^place=/.test(code)) { openPlace(code.slice(6)); return true; }
+  const own_ = code.match(/^(personal|friend)-(.+)/);
+  if (own_) { if (key) load(); ownLink(own_[1], own_[2]); return true; }
+  if (code) { useCode(code); return true; }
   if (asked && !key) { waitAtDoor(JSON.parse(asked)); return true; }
   return false;
 }
 // A sign-in code has twelve letters and digits. Anything else that is typed is an access key.
 function typed(text) {
+  if (/^place\b/i.test(text)) return openPlace(text.replace(/^place[\s=:-]*/i, ''));
   if (text.replace(/[^0-9a-z]/gi, '').length === 12 && text.length < 20) return useCode(text);
   keep(text, true);
   return load();

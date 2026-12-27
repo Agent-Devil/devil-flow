@@ -265,6 +265,28 @@ def validate(doc: dict, registry) -> Flow:
     return flow
 
 
+def no_amount(flow: Flow) -> list[str]:
+    """Approval steps that are not told an amount from the request, so no limit for amounts can count for them."""
+    return [sid for sid, s in flow.steps.items() if s.type == "approval.gate" and not isinstance(s.params.get("amount"), str)]
+
+
+def advice(flow: Flow, registry) -> list[str]:
+    """What is allowed, but probably not meant. For whoever publishes the flow; nothing is refused because of it."""
+    pays = [sid for sid, s in flow.steps.items() if (st := registry.get(s.type)) and st.side_effect == "money"]
+    before = {a for sid in pays for a in flow.ancestors(sid)}
+    out = [f"step '{sid}' asks for a yes before money moves, but is not given the amount as `amount`, so the "
+           "owner's limit for the phone's lock doesn't count here" for sid in no_amount(flow) if sid in before]
+    for sid in flow.steps:
+        cases = [_IS_ONE_OF.fullmatch(e.when) if isinstance(e.when, str) else None for e in flow.outgoing(sid)]
+        if len(cases) > 1 and all(cases) and len({m[1] for m in cases}) == 1 and len({m[2] for m in cases}) == len(cases) and not {m[2] for m in cases} >= {"true", "false"}:
+            out.append(f"after step '{sid}' nothing happens when {cases[0][1]} is none of {', '.join(m[2] for m in cases)}: the request "
+                       "ends and nobody is asked. Add a way for everything else")
+    return out
+
+
+_IS_ONE_OF = re.compile(r"=\s*([\w.]+)\s*==\s*('[^']*'|\"[^\"]*\"|[\w.]+)\s*")
+
+
 def topo_order(flow: Flow) -> list[str] | None:
     indeg = {s: 0 for s in flow.steps}
     for e in flow.edges:

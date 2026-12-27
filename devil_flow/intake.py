@@ -39,6 +39,7 @@ from datetime import date
 from .away import Away
 from .errors import AccessDenied
 from .expr import render
+from .flow import no_amount
 from .sight import person
 from .store import check_tenant, dumps, loads
 
@@ -230,6 +231,14 @@ class Doors:
             self.store.run("INSERT INTO doors (tenant, door, doc, key_hash, created_at) VALUES (?, ?, ?, ?, ?)",
                            (tenant, door, dumps(doc), _hash(key) if key else None, self.engine.clock.now()))
         return key
+
+    def advice(self, tenant: str, door: str) -> list[str]:
+        """What is allowed, but probably not meant: a form that asks for money, and a yes that is not told how much."""
+        doc = next(d["doc"] for d in self.list(tenant) if d["door"] == door)
+        money = [f["name"] for f in doc["fields"] if f["kind"] == "money"]
+        gates = no_amount(self.engine.for_tenant(tenant).flow(doc["flow"])) if money else []
+        return [f"the form asks for money ({', '.join(money)}), but step '{sid}' of {doc['flow']} is not given it as `amount`, so the owner's "
+                "limit for the phone's lock doesn't count here" for sid in gates]
 
     def new_key(self, tenant: str, door: str) -> str:
         """Replace a web door's key. The old one stops working at once."""

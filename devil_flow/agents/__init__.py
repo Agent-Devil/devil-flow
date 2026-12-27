@@ -6,7 +6,8 @@
 
 ``instructions("mapper")`` joins them into the text a model is given. An agent's own skills are listed at the top of its
 AGENT.md and always come with it. The other skills are about one field of work (content, for example): the Architect
-sees their names and reads one only when the job calls for it. See agents/README.md.
+sees their names and reads one only when the job calls for it. A skill with ``for: <agent>`` at the top belongs to that
+agent alone; one it does not always carry is a guide its code picks by the kind of job (``guides``). See agents/README.md.
 """
 from __future__ import annotations
 
@@ -33,12 +34,12 @@ def names() -> tuple[str, ...]:
 
 @lru_cache(maxsize=None)
 def skill(name: str) -> dict:
-    """{name, description, text}"""
+    """{name, description, text, for}. ``for`` names the one agent the skill belongs to, if any."""
     path = SKILLS / name / "SKILL.md"
     if name not in {p.parent.name for p in SKILLS.glob("*/SKILL.md")}:
         raise KeyError(f"there is no skill called '{name}'")
     top, body = _read(path)
-    return {"name": name, "description": top["description"], "text": body}
+    return {"name": name, "description": top["description"], "text": body, "for": top.get("for", "")}
 
 
 @lru_cache(maxsize=None)
@@ -48,17 +49,30 @@ def own_skills(agent: str) -> tuple[str, ...]:
 
 
 @lru_cache(maxsize=None)
-def instructions(agent: str) -> str:
-    """The agent, then its protocol, then the skills it always has."""
+def instructions(agent: str, guide: str | None = None) -> str:
+    """The agent, then its protocol, then the skills it always has, then the one guide this job needs."""
     _, who = _read(HERE / agent / "AGENT.md")
     _, rules = _read(HERE / agent / "RULES.md")
+    if guide is not None and guide not in guides(agent):
+        raise KeyError(f"'{guide}' is not a skill for the agent '{agent}'")
     parts = [f"<agent>\n{who}\n</agent>", f"<rules>\n{rules}\n</rules>"]
-    parts += [f'<skill name="{s}">\n{skill(s)["text"]}\n</skill>' for s in own_skills(agent)]
+    parts += [f'<skill name="{s}">\n{skill(s)["text"]}\n</skill>' for s in (*own_skills(agent), *([guide] if guide else []))]
     return "\n\n".join(parts)
+
+
+def _loose() -> list[dict]:
+    """Every skill that no agent always carries."""
+    carried = {s for a in names() for s in own_skills(a)}
+    return [skill(p.parent.name) for p in sorted(SKILLS.glob("*/SKILL.md")) if p.parent.name not in carried]
 
 
 @lru_cache(maxsize=None)
 def field_skills() -> dict[str, dict]:
-    """Skills about one field of work: every skill that no agent always carries."""
-    carried = {s for a in names() for s in own_skills(a)}
-    return {p.parent.name: skill(p.parent.name) for p in sorted(SKILLS.glob("*/SKILL.md")) if p.parent.name not in carried}
+    """Skills about one field of work, which the Architect may read."""
+    return {s["name"]: s for s in _loose() if not s["for"]}
+
+
+@lru_cache(maxsize=None)
+def guides(agent: str) -> dict[str, dict]:
+    """Skills that belong to one agent but are only given to it for the kind of job they are about."""
+    return {s["name"]: s for s in _loose() if s["for"] == agent}

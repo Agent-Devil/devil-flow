@@ -24,6 +24,7 @@ Example (see examples/architect/company.json for a full one)::
 ``url`` is a path inside ``config``, never the address itself. ``needs_approval`` defaults to true for
 anything that changes another system; set it to false only for safe writes such as adding a CRM contact.
 ``returns`` is a sample answer: practice runs use it, and drafts may only read fields that are in it.
+``secret_as`` says how that system wants its key, when it is not as a Bearer key: "X-Shopify-Access-Token: {key}".
 A connected step type that is not plain HTTP is listed the same way with its own ``step``.
 
 Two optional parts help the Architect start from facts:
@@ -136,6 +137,7 @@ class Company:
                 name: {"system": a["system"], "does": a.get("does", ""), "step_type": a["step"],
                        **({"url_param": f"=config.{a['url']}"} if a.get("url") else {}),
                        **({"auth_secret": a["secret"]} if a.get("secret") else {}),
+                       **({"auth_as": a["secret_as"]} if a.get("secret_as") else {}),
                        **({"accepts_fields": a["sends"]} if a.get("sends") else {}),
                        **({"sample_answer": masker.mask(a["returns"])} if a.get("returns") is not None else {}),
                        "needs_approval_first": a["needs_approval"]}

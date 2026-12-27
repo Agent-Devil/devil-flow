@@ -17,8 +17,10 @@ Step ids are lowercase letters, digits and _. approval.gate policy looks like
 
 - Repeated triggers: set case_key to the field that identifies the thing (a lead id, a post id, an hour). Use
   core.claim_keys when the same thing can arrive under different ids.
-- Work that runs by the clock ("every hour", "each morning") is started by a timer. A timer gives exactly three fields,
-  all text: window (which period this is), since and until (its start and end, like "2026-12-22T01:30Z"). List in
+- Work that runs by the clock ("every hour", "each morning") is started by a timer. A timer gives exactly four fields,
+  all text: window (which period this is), since and until (its start and end, like "2026-12-22T01:30:00Z"), and early
+  (two minutes before since: ask a system from there when seeing the same thing twice does no harm, because some systems
+  leave out what happened exactly at the moment asked for). List in
   trigger_fields only the ones the flow reads, under these names, and use "=trigger.window" as case_key. With any other
   field, such as a date, no timer can start the flow. The times are in UTC, so their date part can be a day off from the
   company's own day: show the times, or ask a system for "since" to "until", but do not cut a date out of them. How often

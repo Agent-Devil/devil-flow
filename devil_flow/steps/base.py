@@ -12,9 +12,11 @@ class StepType:
     name         unique type name, e.g. "tally.voucher"
     version      bumped when behaviour changes; old flows keep the version they were published with
     side_effect  pure (no outside effect), read (reads outside systems), write (changes them), money (moves money)
-    connector    name used for the circuit breaker, e.g. "tally"; None for pure steps
+    connector    name of the outside system, for the circuit breaker, e.g. "tally"; None for pure steps. If it
+                 depends on the params, override line()
     params       {name: {"type": string|number|bool|object|list|any, "required": bool, "choices": [...]}}
     open_params  True to allow params not listed above
+    usual_empty  params most clients leave empty: the check before going live (ready.py) does not bring them up
     """
 
     name = ""
@@ -23,11 +25,21 @@ class StepType:
     connector: str | None = None
     params: dict[str, dict] = {}
     open_params = False
+    usual_empty: tuple = ()
     description = ""
 
     def run(self, ctx, p: dict) -> dict:
         """Do the work. Return a dict (the step's data). Raise errors from devil_flow.errors."""
         raise NotImplementedError
+
+    def line(self, p: dict) -> str | None:
+        """The system that a run with these params calls. While it is away only the steps that need it wait."""
+        return self.connector
+
+    def settles(self, params: dict) -> bool:
+        """After a call without a clear answer, can the step go on without a person: by asking what happened, or by simply
+        calling again? `params` are as written in the flow, so they can hold expressions; when in doubt, False."""
+        return self.side_effect not in ("write", "money") or type(self).reconcile is not StepType.reconcile
 
     def simulate(self, ctx, p: dict) -> dict:
         """Dry runs call this instead of run() for write and money steps."""
@@ -69,6 +81,10 @@ class Registry:
     def names(self) -> list[str]:
         return sorted(self._types)
 
+    def found_later(self) -> set[str]:
+        """Connectors that say little about the system: which one it is comes from the params (StepType.line)."""
+        return {t.connector for t in self._types.values() if type(t).line is not StepType.line and t.connector}
+
     def describe(self) -> list[dict]:
         return [
             {"type": t.name, "version": t.version, "side_effect": t.side_effect, "connector": t.connector,
@@ -93,6 +109,9 @@ class FunctionStep(StepType):
 
     def run(self, ctx, p):
         return self.fn(ctx, p)
+
+    def settles(self, params):
+        return self.side_effect not in ("write", "money") or bool(self._reconcile)
 
     def reconcile(self, ctx, idem_key, effect):
         return self._reconcile(ctx, idem_key, effect) if self._reconcile else None

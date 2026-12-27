@@ -12,7 +12,7 @@ from devil_flow import Engine, FunctionStep, SQLiteStore, TenantBreach, default_
 from devil_flow.api import bridge_jobs, bridge_report
 from devil_flow.channels import Dispatcher
 from devil_flow.security import sign
-from devil_flow.store import CLIENT_TABLES, SCHEMA, dumps
+from devil_flow.store import CLIENT_TABLES, PERSONAL_TABLES, SCHEMA, dumps
 
 A, B = "kaveri", "lotus"
 PEOPLE = {"owner": {"address": "+91 90000 00001", "channel": "console"}}
@@ -194,7 +194,7 @@ def test_cannot_queue_work_for_another_clients_bridge(engine):
 
 def test_whatsapp_uses_the_message_owners_token(engine, monkeypatch):
     used = []
-    monkeypatch.setattr("devil_flow.channels.WhatsAppCloud.send", lambda self, to, body: used.append(self.token))
+    monkeypatch.setattr("devil_flow.channels.WhatsAppCloud.send", lambda self, to, body, ref=None: used.append(self.token))
     engine.publish(one_step("core.set", {}, "n"))
     for t in (A, B):
         engine.secrets.put(t, "whatsapp_token", f"wa-{t}")
@@ -220,7 +220,7 @@ def test_every_table_with_client_data_is_protected():
 def test_postgres_policies_cover_every_table(store, postgres_only):
     rows = store.all("SELECT c.relname, c.relrowsecurity FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace "
                      "WHERE n.nspname = 'public' AND c.relkind = 'r'")
-    assert {r["relname"] for r in rows if r["relrowsecurity"]} == {r["relname"] for r in rows} == set(CLIENT_TABLES)
+    assert {r["relname"] for r in rows if r["relrowsecurity"]} == {r["relname"] for r in rows} == set(CLIENT_TABLES) | set(PERSONAL_TABLES)
 
 
 def test_queries_without_a_where_clause_stay_inside_one_client(two, postgres_only):

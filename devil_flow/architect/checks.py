@@ -10,7 +10,7 @@ import re
 
 from .. import expr
 from ..errors import FlowInvalid
-from ..flow import Flow, parse_flow, validate
+from ..flow import Flow, advice, parse_flow, validate
 from .company import Company, dig
 
 PLACEHOLDER = re.compile(r"\b(TODO|TBD|FIXME|lorem ipsum)\b|example\.(com|org)|<[a-z_ ]+>|your[_-](api|token|url)", re.I)
@@ -166,6 +166,7 @@ def check(doc: dict, company: Company, trigger: dict, person_enters: dict) -> Re
     _check_reads(flow, company, trigger, person_enters, r)
     for sid in sorted(r.gated):
         _check_gated(flow, sid, r)
+    r.unchecked += [a[0].upper() + a[1:] + "." for a in advice(flow, company.registry)]
     return r
 
 
@@ -208,6 +209,9 @@ def _check_action(step, act: dict, name: str, r: Report):
         if st_params.get("auth_secret") != act.get("secret"):
             want = f"must be '{act['secret']}'" if act.get("secret") else "must be left out"
             r.problems.append(f"step '{step.id}': auth_secret {want} for {name}")
+        if st_params.get("auth_as") != act.get("secret_as"):
+            want = f"must be '{act['secret_as']}'" if act.get("secret_as") else "must be left out"
+            r.problems.append(f"step '{step.id}': auth_as {want} for {name}")
         if st_params.get("headers"):
             r.problems.append(f"step '{step.id}': custom headers are not allowed in a draft")
         body, sends = st_params.get("json"), act.get("sends")

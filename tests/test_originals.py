@@ -213,6 +213,26 @@ def test_another_client_and_a_new_master_key(engine, team, cid, monkeypatch):  #
     assert "Erased" not in audit.report(engine, cid)
 
 
+def test_what_is_erased_during_a_change_of_the_master_key_stays_erased(engine, team, cid, monkeypatch):  # noqa: F811
+    import threading
+    import time
+
+    from devil_flow import originals
+    photo, really, workers = team["imran"].add_original(cid, "leg", b64(JPEG)), originals._bytes, []
+
+    def slowly(*a):
+        if not workers:
+            workers.append(threading.Thread(target=team["imran"].originals.erase, args=(photo,)))
+            workers[0].start()
+            time.sleep(0.7)
+        return really(*a)
+    monkeypatch.setattr(originals, "_bytes", slowly)
+    engine.secrets.rotate()
+    workers[0].join()
+    row = engine.store.one("SELECT words, content, erased_at FROM originals WHERE original_id = ?", (photo,))
+    assert row["erased_at"] and row["words"] is None and row["content"] is None
+
+
 def test_over_http(engine, team, cid, base):  # noqa: F811
     import urllib.request
     imran, boss = ({"Authorization": f"Bearer {Users(engine).add(A, w, r)}"} for w, r in (("imran", "member"), ("boss", "owner")))

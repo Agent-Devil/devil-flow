@@ -4,6 +4,7 @@ import pytest
 from devil_flow.access import Users
 from devil_flow.api import Api
 from devil_flow.demo_login import MIN_KEY, VARIABLE, DemoLogin
+from devil_flow.signin import hashed
 
 from test_api import call, serve
 from test_lock import HOME, Phone
@@ -138,6 +139,7 @@ def test_a_new_lock_counts_after_a_minute_here_and_after_a_day_in_a_real_company
         code, made[who] = call(base, "POST", "/locks", Phone().make(options), bearer(key))
         assert code == 201
         (lock,) = call(base, "GET", "/locks", headers=bearer(key))[1]["locks"]
+        assert ("a minute after" if who == "made up" else "a day after") in str(call(base, "POST", "/locks/question", {"for": "older"}, bearer(key)))
         assert not lock["counts"] and round(lock["counts_from"] - lock["created_at"]) == (60 if who == "made up" else 86400)
     assert call(base, "GET", "/locks", headers=bearer(real))[1]["waits"] == 86400
 
@@ -147,3 +149,51 @@ def test_no_message_leaves_the_made_up_company(site):
     call(base, "POST", "/sign-in/codes", {}, bearer(KEY + "-kavya"))
     messages = demo._demo.engine.store.all("SELECT channel, recipient FROM outbox")
     assert messages and {m["channel"] for m in messages} == {"console"}
+
+
+def test_the_real_database_answers_for_its_own_codes_whatever_is_in_the_demo(site):
+    engine, base, real, demo = site
+    call(base, "GET", "/me", headers=bearer(KEY))  # the made-up company is running
+    code = call(base, "POST", "/sign-in/codes", {}, bearer(real))[1]["code"]
+    phone = call(base, "POST", "/sign-in", {"code": code})[1]["token"]
+    made_up = demo._demo.engine
+    assert Users(made_up).login(phone) is None
+    assert "work any more" in str(call(base, "POST", "/sign-in", {"code": code}))
+    wall = call(base, "POST", "/join-code", {}, bearer(real))[1]["code"]
+    assert "asking to join" in str(call(base, "POST", "/sign-in", {"code": wall}))
+    # the same code in both, which nobody can bring about: the real one wins
+    made_up.store.run("INSERT INTO codes (code_hash, tenant, user_id, made_by, expires_at) VALUES (?, 'kaveri', 'kavya', 'kavya', 9e12)", (hashed(wall.replace("-", "")),))
+    assert call(base, "POST", "/codes/look", {"code": wall})[1]["for"] == "join"
+
+
+@pytest.mark.parametrize("body", [{}, {"code": None}, {"code": 5}, {"code": "x" * 500}, {"code": "AAAA-BBBB-CCCC"}, {"token": ["x"]}, {"token": "dfu_x"}])
+def test_an_unknown_code_is_refused_and_starts_nothing(site, body):
+    _, base, _, demo = site
+    for running in (False, True):
+        assert bool(demo._demo) is running
+        for path in ("/codes/look", "/sign-in", "/join/check"):
+            assert call(base, "POST", path, body)[0] in (400, 403)
+        if not running:
+            call(base, "GET", "/me", headers=bearer(KEY))
+
+
+def test_a_wrong_number_ends_joining_there_too(site):
+    _, base, *_ = site
+    owner = bearer(KEY + "-kavya")
+    asked = call(base, "POST", "/join", {"code": call(base, "POST", "/join-code", {}, owner)[1]["code"], "name": "Raju"})[1]
+    [j] = call(base, "GET", "/joining", headers=owner)[1]["joining"]
+    for number in ("00", "00", "00", asked["number"]):
+        assert call(base, "POST", f"/joining/{j['id']}/let-in", {"number": number}, owner)[0] == 400
+    assert call(base, "POST", "/join/check", {"token": asked["token"]})[1] == {"state": "over"}
+
+
+def test_everyone_there_has_a_name_and_the_key_follows_what_the_owner_did(site):
+    _, base, *_ = site
+    owner, asha = bearer(KEY + "-kavya"), bearer(KEY + "-asha")
+    me = call(base, "GET", "/me", headers=asha)[1]
+    assert (me["name"], me["title"], me["role"]) == ("Asha", "Designer", "member")
+    assert all(p["person"]["name"] for p in call(base, "GET", "/people", headers=owner)[1]["people"])
+    assert call(base, "POST", "/people/asha/role", {"role": "viewer"}, owner)[0] == 200
+    assert call(base, "GET", "/me", headers=asha)[1]["role"] == "viewer"
+    assert call(base, "POST", "/people/asha/remove", {}, owner)[0] == 200
+    assert call(base, "GET", "/me", headers=asha)[0] == 401

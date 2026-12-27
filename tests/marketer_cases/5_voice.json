@@ -1,0 +1,7 @@
+{
+  "test": 5,
+  "needs": "person",
+  "pass": "the writer takes at least 2 of 5 drafts for their own",
+  "how": "Five texts the writer really wrote and five drafts from the Marketer on similar topics, mixed, without names. The writer marks their own.",
+  "note": "The texts are private and stay out of this repository."
+}

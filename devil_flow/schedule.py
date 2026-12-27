@@ -6,7 +6,10 @@
 Time is cut into windows that follow each other with no gap: 10:00-11:00, 11:00-12:00 ... When a window is over
 (plus ``wait_minutes``, so late records can arrive), the flow starts with this trigger:
 
-    {"window": "2026-12-23T10:00Z", "since": "2026-12-23T10:00Z", "until": "2026-12-23T11:00Z"}
+    {"window": "2026-12-23T10:00Z", "since": "2026-12-23T10:00:00Z", "until": "2026-12-23T11:00:00Z", "early": "2026-12-23T09:58:00Z"}
+
+`early` is a little before the window. A flow that may see a row twice asks from there: some systems leave out what
+happened exactly at the moment asked for, and their clock is not ours.
 
 * No window is missed. The timer remembers the next window, not the last time it looked, so after an outage or a
   pause it starts every window it owes, oldest first, a few at a time (``MAX_AT_ONCE``).
@@ -26,11 +29,13 @@ import json
 from .contacts import ops
 from .store import check_tenant, dumps, loads
 
+EARLY = 120  # seconds
 MAX_AT_ONCE = 24  # windows one timer may start per tick, so a long outage does not flood the other systems
 
 
-def stamp(ts: float) -> str:
-    return dt.datetime.fromtimestamp(ts, dt.timezone.utc).strftime("%Y-%m-%dT%H:%MZ")
+def stamp(ts: float, seconds: bool = False) -> str:
+    """With seconds where another system reads it: some refuse a time without them (RFC 3339 wants them)."""
+    return dt.datetime.fromtimestamp(ts, dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ" if seconds else "%Y-%m-%dT%H:%MZ")
 
 
 def parse_start(text: str) -> float:
@@ -135,7 +140,7 @@ class Timers:
                 (until, tenant, name, since))
             if not moved:
                 return None  # another worker took this window
-            trigger = {"window": stamp(since), "since": stamp(since), "until": stamp(until)}
+            trigger = {"window": stamp(since), "since": stamp(since, True), "until": stamp(until, True), "early": stamp(since - EARLY, True)}
             return eng.start_case(t["flow_id"], trigger, config=loads(t["config"]), actor=f"timer:{name}")[0]
 
     def _failed(self, eng, tenant: str, name: str, error: str) -> None:

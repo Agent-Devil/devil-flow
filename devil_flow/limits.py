@@ -12,6 +12,6 @@ def own_limits(bands: list[dict]) -> dict[str, float | None]:
 
 
 def may_decide(who: str, amount: float, limits: dict) -> bool:
-    """Is this amount within the person's own limit? Without an amount there is no limit to keep."""
+    """Is this amount, given or taken back, within the person's own limit? Without one there is no limit to keep."""
     most = limits.get(who, 0)
-    return most is None or amount <= most
+    return most is None or abs(amount) <= most

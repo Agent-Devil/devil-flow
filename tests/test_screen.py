@@ -155,3 +155,29 @@ def test_the_demo_publishes_an_approved_post_to_the_practice_instagram(tmp_path)
         assert [x["result"] for x in screen.data(manager)["done"]] == ["approved"]
     finally:
         world.stop()
+
+
+def test_steps_stopped_for_the_same_reason_are_one_card(engine, site, registry):
+    from devil_flow import FunctionStep
+    from devil_flow.errors import PermanentError
+    _, base, as_, start = site
+    key = {"right": False}
+
+    def book(ctx, p):
+        if not key["right"]:
+            raise PermanentError(f"HTTP 401: not allowed for {p['n']}" if p["n"] != "odd" else "no such price list")
+        return {}
+    registry.add(FunctionStep("x.book", book, side_effect="write", connector="x", params={"n": {"type": "string"}}))
+    engine.publish({"flow": "orders", "case_key": "=trigger.id", "steps": {"book": {"type": "x.book", "params": {"n": "=trigger.id"}}}})
+    for n in ("a1", "a2", "a3", "odd"):
+        start("orders", n)
+    d = see(base, as_["asha"])
+    g, = d["together"]
+    assert (g["flow"], g["step"], g["count"]) == ("orders", "book", 3) and "steps" not in g
+    assert sorted(s["group"] or "" for s in d["stuck"]) == ["", g["group"], g["group"], g["group"]]
+    assert see(base, as_["viewer"])["together"] == [] and see(base, as_["other"])["together"] == []
+    key["right"] = True
+    assert call(base, "POST", f"/stopped/{g['group']}/retry", {"note": "new key"}, as_["asha"])[1] == {"sent": 3, "left": 0}
+    engine.run_until_idle()
+    d = see(base, as_["asha"])
+    assert d["together"] == [] and [s["why"] for s in d["stuck"]] == ["no such price list"]

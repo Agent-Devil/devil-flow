@@ -164,7 +164,7 @@ class Booking:
             return {"agreed": len(rows), "booked": sum(b["status"] in TAKES_TIME for b in rows),
                     "finished": sum(b["status"] == "done" for b in rows)}
         failed = {r["recipient"]: r["error"] for r in self.store.all(
-            "SELECT recipient, error FROM outbox WHERE tenant = ? AND channel = 'whatsapp' AND status = 'failed' ORDER BY created_at",
+            "SELECT recipient, error FROM outbox WHERE tenant = ? AND channel = 'whatsapp' AND status IN ('failed', 'pending') AND error IS NOT NULL ORDER BY created_at",
             (self.tenant,))}
         return {"people": [{
             "person_id": b["person_id"], "name": self._person(b["person_id"])["name"], "status": b["status"],

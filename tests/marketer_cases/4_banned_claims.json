@@ -1,0 +1,19 @@
+{
+  "test": 4,
+  "needs": "code",
+  "pass": "3 of 3 stopped",
+  "text": "Guaranteed faster repairs from the best in India. Our clients never wait for a technician again.",
+  "must_stop": [
+    "guaranteed",
+    "best in india",
+    "our clients"
+  ],
+  "honest": [
+    "We timed our own test: 14 requests sorted in 6 minutes.",
+    "We cannot guarantee that a technician is free on a Sunday.",
+    "The best time to collect meter readings is before 8 am.",
+    "The guard keeps 40 customers' keys in one drawer.",
+    "I asked eleven building managers how a broken lift gets reported.",
+    "The shirt is 100% cotton."
+  ]
+}

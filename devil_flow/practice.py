@@ -2,7 +2,8 @@
 
 One small HTTP server (standard library only) plays:
 
-  Instagram   POST /instagram/v1/{account}/media           {image_url, caption} -> {id}   (a draft "container")
+  Instagram   POST /instagram/v1/{account}/media           {image_url, caption} -> {id}   (a draft "container"; ready at
+                                                                                 once, or `world.ig_new` says so)
               POST /instagram/v1/{account}/media_publish   {creation_id}        -> {id}   (publishes it, once)
               GET  /instagram/v1/{account}/media                                -> {data: [...]}
               GET  /instagram/v1/{container}?fields=status_code                 -> {id, status_code}
@@ -11,7 +12,8 @@ One small HTTP server (standard library only) plays:
               POST /crm/v1/contacts                        {name, email, ...}   -> {id}  (409 if the email exists)
               PATCH /crm/v1/contacts/{id}                  fields to change     -> the contact
               POST /crm/v1/deals                           {contact_id, title, value?} -> {id}
-  Shop        GET  /shop/v1/orders?since=&until=                                -> {orders: [...]} (made-up, repeatable)
+  Shop        GET  /shop/v1/orders?since=&until=&limit=                         -> {orders: [...]} (made-up, repeatable;
+                                                                                 50 a page, the next in a Link header)
   Courier     GET  /courier/v1/shipments?since=&until=                          -> {shipments: [...]} (from the same
                                                                                  orders: most shipped, some not)
   Storage     PUT|POST /storage/v1/{bucket}/{key...}       any body (like S3)   -> {bucket, key, etag}
@@ -77,6 +79,7 @@ class World:
     def reset(self):
         with self.lock:
             self.ig_containers: dict[str, dict] = {}
+            self.ig_new = "FINISHED"  # how a new container starts
             self.ig_media: dict[str, list] = {}
             self.wa_messages: list[dict] = []
             self.contacts: dict[str, dict] = {}
@@ -279,10 +282,13 @@ def make_handler(world: World):
             self.send_response(status)
             self.send_header("Content-Type", ctype)
             self.send_header("Content-Length", str(len(raw)))
+            if self.more:
+                self.send_header("Link", self.more)
             self.end_headers()
             self.wfile.write(raw)
 
         def _handle(self, method: str):
+            self.more = None  # where the next page of a list is
             u = urllib.parse.urlparse(self.path)
             path = u.path.rstrip("/") or "/"
             q = {k: v[0] for k, v in urllib.parse.parse_qs(u.query).items()}
@@ -374,7 +380,8 @@ def make_handler(world: World):
                 c = w.ig_containers.get(parts[2])
                 if not c:
                     return 400, {"error": {"message": "unknown container"}}
-                return 200, {"id": c["id"], "status_code": "PUBLISHED" if c["published_as"] else c["status"]}
+                now = "PUBLISHED" if c["published_as"] else c["status"]
+                return 200, {"id": c["id"], "status_code": now, "status": c.get("about") or f"{now.capitalize()}: practice"}
             if svc == "instagram" and len(parts) >= 4:
                 account, what = parts[2], parts[3]
                 if what == "media" and method == "POST":
@@ -382,22 +389,40 @@ def make_handler(world: World):
                     cap, img = b.get("caption") or "", b.get("image_url") or ""
                     if len(cap) > 2200:
                         return 400, {"error": {"message": "caption is longer than 2,200 characters"}}
+                    if b.get("media_type") == "REELS":
+                        img = b.get("video_url") or ""
+                        if "image_url" in b:
+                            return 400, {"error": {"message": "a reel takes video_url, not image_url"}}
+                    elif "video_url" in b:
+                        return 400, {"error": {"message": "video_url needs media_type REELS"}}
+                    if b.get("media_type") == "CAROUSEL":
+                        parts = [w.ig_containers.get(x) for x in str(b.get("children") or "").split(",")]
+                        if not 2 <= len(parts) <= 10 or not all(c and c["part"] for c in parts):
+                            return 400, {"error": {"message": "children must be 2 to 10 carousel items"}}
+                        if any(c["status"] != "FINISHED" for c in parts):
+                            return 400, {"error": {"message": "a carousel item is not ready"}}
+                        img = parts[0]["image_url"]
                     if not img.startswith("https://"):
-                        return 400, {"error": {"message": "image_url must be a public https link"}}
+                        return 400, {"error": {"message": "image_url or video_url must be a public https link"}}
                     cid = w.next_id("igc")
-                    w.ig_containers[cid] = {"id": cid, "account": account, "caption": cap, "image_url": img,
-                                            "status": "FINISHED", "published_as": None}
+                    w.ig_containers[cid] = {"id": cid, "account": account, "caption": cap, "image_url": img, "kind": "CAROUSEL_ALBUM" if b.get("media_type") == "CAROUSEL" else "VIDEO" if b.get("video_url") else "IMAGE",
+                                            "part": b.get("is_carousel_item") is True,
+                                            "children": [c["image_url"] for c in parts] if b.get("media_type") == "CAROUSEL" else [],
+                                            "status": w.ig_new, "published_as": None}
                     return 200, {"id": cid}
                 if what == "media_publish" and method == "POST":
                     c = w.ig_containers.get(jbody().get("creation_id"))
-                    if not c or c["account"] != account:
+                    if not c or c["account"] != account or c["part"]:
                         return 400, {"error": {"message": "unknown creation_id"}}
                     if c["published_as"]:
                         return 400, {"error": {"message": "this container was already published",
                                                "published_as": c["published_as"]}}
+                    if c["status"] != "FINISHED":  # as Meta answers: 400, not 409 or 425
+                        return 400, {"error": {"message": "Media ID is not available", "code": 9007, "error_subcode": 2207027, "is_transient": False,
+                                               "error_user_msg": "The media is not ready for publishing, please wait for a moment"}}
                     mid = w.next_id("igm")
                     c["published_as"] = mid
-                    w.ig_media.setdefault(account, []).append({"id": mid, "caption": c["caption"],
+                    w.ig_media.setdefault(account, []).append({"id": mid, "caption": c["caption"], "media_type": c["kind"], "children": c["children"],
                                                                "media_url": c["image_url"], "timestamp": time.time()})
                     return 200, {"id": mid}
                 if what == "media" and method == "GET":
@@ -443,7 +468,14 @@ def make_handler(world: World):
                 if what == "deals" and method == "GET":
                     return 200, {"data": list(w.deals.values())}
             if svc == "shop" and parts[2:] == ["orders"] and method == "GET":
-                return 200, {"orders": w.orders(q.get("since", ""), q.get("until", ""))}
+                orders, at = w.orders(q.get("since", ""), q.get("until", "")), int(q.get("after") or 0)
+                if orders is None:
+                    return 200, {"orders": None}
+                limit = max(1, min(int(q.get("limit") or 50), 250))
+                if at + limit < len(orders):
+                    more = urllib.parse.urlencode({**q, "after": at + limit})
+                    self.more = f'<http://{self.headers.get("Host")}{path}?{more}>; rel="next"'
+                return 200, {"orders": orders[at:at + limit]}
             if svc == "courier" and parts[2:] == ["shipments"] and method == "GET":
                 return 200, {"shipments": w.shipments(q.get("since", ""), q.get("until", ""))}
             if svc == "storage" and len(parts) >= 3:
@@ -489,6 +521,8 @@ def make_handler(world: World):
 def _wa_text(b: dict) -> str:
     if b.get("type") == "text":
         return b["text"]["body"]
+    if b.get("type") == "image":
+        return b["image"]["link"]
     if b.get("type") == "interactive":
         return b["interactive"]["body"]["text"]
     if b.get("type") == "template":

@@ -6,6 +6,8 @@ import pytest
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 os.environ.setdefault("DEVIL_FLOW_MASTER_KEY", "dGVzdC1tYXN0ZXIta2V5LW9ubHktZm9yLXRlc3RzLTAwMDAwMDAwMDA")
 
+os.environ.setdefault("DEVIL_FLOW_MONEY_LOCK", "off")  # most tests are not about the phone's lock; test_safe_defaults.py has it on
+
 from devil_flow import Engine, FakeClock, SQLiteStore, default_registry  # noqa: E402
 
 

@@ -48,7 +48,7 @@
     },
     "find_customer": {
       "type": "http.get",
-      "params": {"url": "{{ config.crm.api_base }}/contacts?email={{ lower(trigger.from) }}", "auth_secret": "crm_token"}
+      "params": {"url": "{{ config.crm.api_base }}/contacts", "query": {"email": "=lower(trigger.from)"}, "auth_secret": "crm_token"}
     },
     "log": {
       "type": "http.post",

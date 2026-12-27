@@ -1,7 +1,7 @@
 {
   "flow": "lead_followup",
   "name": "Website lead: dedupe, add to CRM, assign a call",
-  "description": "One case per enquiry from the website form. The same person enquiring twice goes to a person instead of creating a second CRM record. An enquiry with no email and no phone goes to the salesperson, not the CRM. New leads are added to the CRM once, and a salesperson is asked to call. Phone numbers are put in one form first (+91 is assumed for ten digits; set config.country_code for another country), so a number typed differently still counts as the same person. If a CRM call fails unclearly it is sent again only for leads with an email, because the CRM must refuse a second contact with the same email; a phone-only lead goes to a person.",
+  "description": "One case per enquiry from the website form. The same person enquiring twice goes to a person instead of creating a second CRM record. An enquiry with no email and no phone goes to the salesperson, not the CRM. New leads are added to the CRM once, and a salesperson is asked to call within 2 hours (config.sales.call_within_hours). Without an answer by then they are reminded once, and as long after that ops hears. With config.work_hours only working hours count, and days in its list of holidays do not. Phone numbers are put in one form first (+91 is assumed for ten digits; set config.country_code for another country), so a number typed differently still counts as the same person. If a CRM call fails unclearly it is sent again only for leads with an email, because the CRM must refuse a second contact with the same email; a phone-only lead goes to a person. A CRM with other words for things needs only settings, not another flow: config.crm.names, always, shape, accepted and auth_as (README, 'A real CRM').",
   "case_key": "=trigger.lead_id",
   "steps": {
     "lead": {
@@ -34,6 +34,11 @@
       "params": {
         "url": "=config.crm.contacts_url",
         "auth_secret": "crm_token",
+        "auth_as": "=config.crm.auth_as",
+        "json_names": "=config.crm.names",
+        "json_always": "=config.crm.always",
+        "json_shape": "=config.crm.shape",
+        "accepted": "=config.crm.accepted",
         "json": {"name": "=lead.name", "email": "=lead.email", "phone": "=lead.phone",
                  "source": "=lead.source", "note": "=lead.message"},
         "safe_to_resend": "=lead.email != ''"
@@ -44,7 +49,9 @@
       "params": {
         "assignee": "=config.sales.owner",
         "title": "Call {{ lead.name }} ({{ coalesce(lead.phone, lead.email) }}) about: {{ lead.message }}",
-        "instructions": "Call {{ lead.name }} ({{ coalesce(lead.phone, lead.email) }}) within 2 hours about: {{ coalesce(lead.message, 'no message left') }}. Then enter the outcome.",
+        "instructions": "Call {{ lead.name }} ({{ coalesce(lead.phone, lead.email) }}) within {{ coalesce(config.sales.call_within_hours, 2) }} hours about: {{ coalesce(lead.message, 'no message left') }}. Then enter the outcome.",
+        "due_hours": "=coalesce(config.sales.call_within_hours, 2)",
+        "tell_after_hours": "=coalesce(config.sales.call_within_hours, 2)",
         "data": "=lead"
       }
     },

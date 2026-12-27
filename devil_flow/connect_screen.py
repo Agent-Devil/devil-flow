@@ -26,7 +26,7 @@ from .discovery.when import IST
 from .intake import KINDS, _doors
 from .schedule import Timers, parse_start
 
-WINDOW = {"window", "since", "until"}  # what a timer gives a flow (schedule.py)
+WINDOW = {"window", "since", "until", "early"}  # what a timer gives a flow (schedule.py)
 
 
 def data(session) -> list[dict]:

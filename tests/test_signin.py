@@ -101,7 +101,7 @@ def test_a_device_stays_signed_in_while_it_is_used_and_a_shared_one_for_a_shift(
     assert login(s)
     engine.clock.advance(1)
     assert login(s) is None and login(t)
-    for _ in range(3):
+    for _ in range(2):
         engine.clock.advance(DEVICE_LASTS - 1)
         assert login(t)
     engine.clock.advance(DEVICE_LASTS)

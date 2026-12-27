@@ -1,0 +1,33 @@
+---
+for: marketer
+description: Reading the results of posts and pages, comparing two of them, or planning a small test.
+---
+## What to count
+- Views, enquiries and customers are three columns. They answer different questions; never add them up or use one for another.
+- Likes, comments and followers are no proof of enquiries. In one study of a business network the same authors' AI-made posts got
+  more comments and likes, partly because they were longer and asked for them. That says nothing about buyers.
+- Ask everyone who enquires how they first heard of the company. Keep their answer in their words, without name, phone or email.
+  It finds what no counter sees: a friend's message, a talk, an old post.
+
+## How to say it
+- The counts come first: "2 of 140 (1.4%)", never only the percentage.
+- Name the days they cover and where they were counted. The same person can count as many views.
+- Compare posts of the same author only. Different people have different followers.
+
+## A test
+Write down before the start: what is compared, the one count that decides, the first and last day, the least views and
+enquiries, and what happens on each result. Then change one thing only.
+- Don't stop early because it looks good, and don't go on because it doesn't.
+- `results.count` applies the rule. Its verdict stands: "too little data" and "no difference shown" are results, and neither
+  proves that two versions are equally good.
+- To see a rise by a fifth in a page where 5 of 100 enquire takes about 8,000 visitors for each version. Most small companies
+  will never have that.
+
+## With few visitors
+- Try a big change instead of a new word in the title.
+- Read the enquiries, and ask five people where they got stuck. That finds what is broken; it doesn't measure the gain.
+- Or compare before and after, with the dates and the rule written beforehand and everything else that changed noted beside it.
+
+## What to report
+What happened, in counts. What it may mean, marked as a guess. The one next thing to try. When nothing can be concluded, say so in
+the first line.

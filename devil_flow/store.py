@@ -16,11 +16,15 @@ journal    append-only events per case, each carrying the hash of the one before
 effects    side effects with idempotency keys (intent -> committed)
 approvals  approval requests and decisions
 outbox     messages waiting to be sent (WhatsApp, email, alerts)
+deliveries how often each message was tried and when it is tried again (delivery.py)
 breakers   circuit breaker state per connector
 corrections  a person's fixes per client, used on the next similar case and as release tests
 savings_baselines  how long work took by hand, per client and flow (append-only)
 business_keys  keys like (vendor GSTIN, bill no.) claimed by a case, to catch duplicates across cases
 users      people who can log in to one client, with their role (see access.py)
+chat_*     servers, rooms, roles and messages; messages can be erased (see rooms.py)
+lessons*   what people are given to learn, and who finished it (see lessons.py)
+stories    headlines from outside, the same for every client, and the topics each person chose (see stories.py)
 doors      ways for work to come in from a website or a form, each for one flow (see intake.py)
 
 Keeping clients apart
@@ -35,6 +39,8 @@ Every table that holds client data has a ``tenant`` column and is listed in ``CL
 * SQLite has no row-level security. There the engine's own ownership checks do the work, and the scoped store
   refuses a result row that names another client. A careless raw query (a COUNT, or one that does not select
   the tenant column) is NOT stopped on SQLite. Use Postgres when more than one real client shares a database.
+
+People's personal side is in tables of its own (``PERSONAL_SCHEMA``) that no scoped store can reach.
 
 The plain, unscoped store sees everything. Only the worker's queue, the scheduler and Devil.ai's own
 operator tools use it.
@@ -62,6 +68,7 @@ CLIENT_TABLES = {
     "effects": "SELECT, INSERT, UPDATE, DELETE",
     "approvals": "SELECT, INSERT, UPDATE",
     "outbox": "SELECT, INSERT, UPDATE",
+    "deliveries": "SELECT",  # only the sender (delivery.py), which works for all clients, changes them
     "breakers": "SELECT, INSERT, UPDATE",
     "secrets": "SELECT, INSERT, UPDATE, DELETE",
     "business_keys": "SELECT, INSERT",
@@ -95,13 +102,101 @@ CLIENT_TABLES = {
     "locks": "SELECT",  # only Locks (lock.py) changes these three
     "lock_asks": "SELECT",
     "money_lock": "SELECT",
+    "chat_servers": "SELECT",  # only Servers (rooms.py) changes who reads what, for the owner
+    "chat_roles": "SELECT",
+    "chat_role_people": "SELECT",
+    "chat_rooms": "SELECT",
+    "chat_room_roles": "SELECT",
+    "chat_counts": "SELECT, UPDATE",
+    "chat_messages": "SELECT, INSERT, UPDATE",
+    "chat_read": "SELECT, INSERT, UPDATE",
+    "lessons": "SELECT, INSERT, DELETE",
+    "lessons_given": "SELECT, INSERT, DELETE",
+    "lessons_done": "SELECT, INSERT, DELETE",
+    "stories": "SELECT",  # the same for every client, under SHARED, so a client's own role finds none (stories.py)
+    "story_topics": "SELECT",
+    "repeats": "SELECT, INSERT, UPDATE",
+    "repeat_points": "SELECT, INSERT",
+    "mornings": "SELECT, INSERT, UPDATE",
+    "listener": "SELECT",  # the owner's switch for the AI and what it was used today (listening.py)
+    "looks": "SELECT",  # only Looks (looks.py) changes these two: the company's is the owner's
+    "logos": "SELECT",
     # signing in happens before we know the client, so only SignIn (signin.py) touches these three
     "devices": "SELECT",
     "codes": "SELECT",
     "joins": "SELECT",
+    "places": "SELECT",  # and only Counter (counter.py) these five: phones that several people use
+    "place_people": "SELECT",
+    "pins": "SELECT",
+    "pin_codes": "SELECT",
+    "turns": "SELECT",
     "users": "SELECT",  # only Users (access.py) changes people, after checking the role
     "doors": "SELECT",  # only Doors (intake.py) changes them: a door's settings decide who approves
 }
+
+# The personal side (personal.py) belongs to no client, so these have no tenant column. On Postgres the role that works
+# for a client has no right to them and no policy lets it in; the scoped store refuses them on both databases.
+PERSONAL_SCHEMA = """
+CREATE TABLE IF NOT EXISTS personal_people (
+    person_id     TEXT PRIMARY KEY,
+    name          TEXT NOT NULL,
+    recovery_hash TEXT NOT NULL,
+    made_at       DOUBLE PRECISION NOT NULL
+);
+CREATE INDEX IF NOT EXISTS personal_people_recovery ON personal_people (recovery_hash);
+CREATE TABLE IF NOT EXISTS personal_devices (
+    key_hash   TEXT PRIMARY KEY,
+    person_id  TEXT NOT NULL,
+    seen_at    DOUBLE PRECISION NOT NULL,
+    expires_at DOUBLE PRECISION NOT NULL
+);
+CREATE TABLE IF NOT EXISTS personal_codes (
+    code_hash  TEXT PRIMARY KEY,
+    person_id  TEXT NOT NULL,
+    what       TEXT NOT NULL,
+    expires_at DOUBLE PRECISION NOT NULL
+);
+CREATE TABLE IF NOT EXISTS personal_list (
+    item_id   TEXT PRIMARY KEY,
+    person_id TEXT NOT NULL,
+    words     TEXT NOT NULL,
+    day       TEXT,
+    done      INTEGER NOT NULL,
+    made_at   DOUBLE PRECISION NOT NULL
+);
+CREATE INDEX IF NOT EXISTS personal_list_of ON personal_list (person_id);
+CREATE TABLE IF NOT EXISTS personal_posts (
+    post_id   TEXT PRIMARY KEY,
+    person_id TEXT NOT NULL,
+    send_id   TEXT NOT NULL,
+    words     TEXT NOT NULL,
+    to_whom   TEXT NOT NULL,
+    until     DOUBLE PRECISION,
+    at        DOUBLE PRECISION NOT NULL,
+    UNIQUE (person_id, send_id)
+);
+CREATE INDEX IF NOT EXISTS personal_posts_of ON personal_posts (person_id, at);
+CREATE INDEX IF NOT EXISTS personal_posts_until ON personal_posts (until);
+CREATE TABLE IF NOT EXISTS personal_friends (
+    person_id   TEXT NOT NULL,
+    friend_id   TEXT NOT NULL,
+    state       TEXT NOT NULL,
+    since       DOUBLE PRECISION NOT NULL,
+    close_since DOUBLE PRECISION,
+    PRIMARY KEY (person_id, friend_id)
+);
+CREATE INDEX IF NOT EXISTS personal_friends_other ON personal_friends (friend_id);
+CREATE TABLE IF NOT EXISTS personal_starts (
+    company_day TEXT PRIMARY KEY,
+    day         INTEGER NOT NULL,
+    n           INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS personal_looks (
+    person_id TEXT PRIMARY KEY,
+    look      TEXT NOT NULL
+);
+"""
+PERSONAL_TABLES = tuple(re.findall(r"CREATE TABLE IF NOT EXISTS (\w+)", PERSONAL_SCHEMA))
 
 _TENANT_RE = re.compile(r"[a-z0-9][a-z0-9_-]{0,62}")
 
@@ -304,6 +399,17 @@ CREATE TABLE IF NOT EXISTS outbox (
     sent_at    DOUBLE PRECISION,
     error      TEXT
 );
+CREATE TABLE IF NOT EXISTS deliveries (
+    tenant     TEXT NOT NULL,
+    msg_id     TEXT PRIMARY KEY,
+    tries      INTEGER NOT NULL DEFAULT 0,
+    next_at    DOUBLE PRECISION NOT NULL DEFAULT 0,
+    heard      INTEGER NOT NULL DEFAULT 0,
+    before     INTEGER NOT NULL DEFAULT 0,
+    their_id   TEXT
+);
+CREATE INDEX IF NOT EXISTS deliveries_their_id ON deliveries (their_id);
+CREATE INDEX IF NOT EXISTS outbox_pending ON outbox (created_at) WHERE status = 'pending';
 CREATE TABLE IF NOT EXISTS breakers (
     tenant       TEXT NOT NULL,
     connector    TEXT NOT NULL,
@@ -433,6 +539,51 @@ CREATE TABLE IF NOT EXISTS codes (
     expires_at DOUBLE PRECISION NOT NULL
 );
 CREATE INDEX IF NOT EXISTS codes_of ON codes (tenant, user_id);
+CREATE TABLE IF NOT EXISTS places (
+    place_id   TEXT PRIMARY KEY,
+    tenant     TEXT NOT NULL,
+    name       TEXT NOT NULL,
+    created_at DOUBLE PRECISION NOT NULL,
+    code_hash  TEXT UNIQUE,
+    code_ends  DOUBLE PRECISION,
+    token_hash TEXT UNIQUE,
+    device     TEXT,
+    seen_at    DOUBLE PRECISION,
+    expires_at DOUBLE PRECISION
+);
+CREATE INDEX IF NOT EXISTS places_of ON places (tenant);
+CREATE TABLE IF NOT EXISTS place_people (
+    tenant   TEXT NOT NULL,
+    place_id TEXT NOT NULL,
+    user_id  TEXT NOT NULL,
+    PRIMARY KEY (place_id, user_id)
+);
+CREATE TABLE IF NOT EXISTS pins (
+    tenant      TEXT NOT NULL,
+    user_id     TEXT NOT NULL,
+    pin_hash    TEXT NOT NULL,
+    salt        TEXT NOT NULL,
+    set_at      DOUBLE PRECISION NOT NULL,
+    wrong       INTEGER NOT NULL DEFAULT 0,
+    rests_until DOUBLE PRECISION NOT NULL DEFAULT 0,
+    stopped     INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (tenant, user_id)
+);
+CREATE TABLE IF NOT EXISTS pin_codes (
+    code_hash  TEXT PRIMARY KEY,
+    tenant     TEXT NOT NULL,
+    user_id    TEXT NOT NULL,
+    expires_at DOUBLE PRECISION NOT NULL
+);
+CREATE TABLE IF NOT EXISTS turns (
+    token_hash TEXT PRIMARY KEY,
+    tenant     TEXT NOT NULL,
+    place_id   TEXT NOT NULL,
+    user_id    TEXT NOT NULL,
+    began_at   DOUBLE PRECISION NOT NULL,
+    seen_at    DOUBLE PRECISION NOT NULL
+);
+CREATE INDEX IF NOT EXISTS turns_at ON turns (place_id);
 CREATE TABLE IF NOT EXISTS joins (
     join_id    TEXT PRIMARY KEY,
     tenant     TEXT NOT NULL,
@@ -510,6 +661,171 @@ CREATE TABLE IF NOT EXISTS savings_baselines (
 );
 CREATE INDEX IF NOT EXISTS savings_baselines_lookup ON savings_baselines (tenant, flow_id, effective_from);
 CREATE INDEX IF NOT EXISTS journal_kind ON journal (kind, ts);
+CREATE TABLE IF NOT EXISTS chat_servers (
+    tenant    TEXT NOT NULL,
+    server_id TEXT PRIMARY KEY,
+    name      TEXT NOT NULL,
+    made_at   DOUBLE PRECISION NOT NULL
+);
+CREATE TABLE IF NOT EXISTS chat_roles (
+    tenant    TEXT NOT NULL,
+    role_id   TEXT PRIMARY KEY,
+    server_id TEXT NOT NULL,
+    name      TEXT NOT NULL,
+    everyone  INTEGER NOT NULL,
+    made_at   DOUBLE PRECISION NOT NULL
+);
+CREATE TABLE IF NOT EXISTS chat_role_people (
+    tenant  TEXT NOT NULL,
+    role_id TEXT NOT NULL,
+    user_id TEXT NOT NULL,
+    since   DOUBLE PRECISION NOT NULL,
+    PRIMARY KEY (tenant, role_id, user_id)
+);
+CREATE TABLE IF NOT EXISTS chat_rooms (
+    tenant    TEXT NOT NULL,
+    room_id   TEXT PRIMARY KEY,
+    server_id TEXT NOT NULL,
+    name      TEXT NOT NULL,
+    made_at   DOUBLE PRECISION NOT NULL
+);
+CREATE TABLE IF NOT EXISTS chat_room_roles (
+    tenant    TEXT NOT NULL,
+    room_id   TEXT NOT NULL,
+    role_id   TEXT NOT NULL,
+    may_write INTEGER NOT NULL,
+    since     DOUBLE PRECISION NOT NULL,
+    PRIMARY KEY (tenant, room_id, role_id)
+);
+CREATE TABLE IF NOT EXISTS chat_counts (
+    tenant  TEXT NOT NULL,
+    room_id TEXT PRIMARY KEY,
+    last    INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS chat_messages (
+    tenant     TEXT NOT NULL,
+    room_id    TEXT NOT NULL,
+    by_user    TEXT NOT NULL,
+    message_id TEXT PRIMARY KEY,
+    send_id    TEXT NOT NULL,
+    n          INTEGER NOT NULL,
+    v          INTEGER NOT NULL,
+    words      TEXT,
+    case_id    TEXT,
+    at         DOUBLE PRECISION NOT NULL,
+    edited     INTEGER NOT NULL DEFAULT 0,
+    erased     INTEGER NOT NULL DEFAULT 0,
+    UNIQUE (tenant, room_id, by_user, send_id)
+);
+CREATE INDEX IF NOT EXISTS chat_messages_n ON chat_messages (tenant, room_id, n);
+CREATE INDEX IF NOT EXISTS chat_messages_v ON chat_messages (tenant, room_id, v);
+CREATE INDEX IF NOT EXISTS chat_messages_by ON chat_messages (tenant, by_user, at);
+CREATE TABLE IF NOT EXISTS chat_read (
+    tenant  TEXT NOT NULL,
+    room_id TEXT NOT NULL,
+    user_id TEXT NOT NULL,
+    n       INTEGER NOT NULL,
+    PRIMARY KEY (tenant, room_id, user_id)
+);
+CREATE TABLE IF NOT EXISTS lessons (
+    tenant    TEXT NOT NULL,
+    lesson_id TEXT PRIMARY KEY,
+    title     TEXT NOT NULL,
+    kind      TEXT NOT NULL,
+    link      TEXT,
+    words     TEXT,
+    file_name TEXT,
+    content   TEXT,
+    size      INTEGER NOT NULL,
+    made_by   TEXT NOT NULL,
+    made_at   DOUBLE PRECISION NOT NULL
+);
+CREATE INDEX IF NOT EXISTS lessons_newest ON lessons (tenant, made_at);
+CREATE TABLE IF NOT EXISTS lessons_given (
+    tenant    TEXT NOT NULL,
+    lesson_id TEXT NOT NULL,
+    role_id   TEXT NOT NULL,
+    user_id   TEXT NOT NULL,
+    PRIMARY KEY (tenant, lesson_id, role_id, user_id)
+);
+CREATE TABLE IF NOT EXISTS lessons_done (
+    tenant    TEXT NOT NULL,
+    lesson_id TEXT NOT NULL,
+    user_id   TEXT NOT NULL,
+    at        DOUBLE PRECISION NOT NULL,
+    PRIMARY KEY (tenant, lesson_id, user_id)
+);
+CREATE TABLE IF NOT EXISTS stories (
+    tenant   TEXT NOT NULL,
+    story_id TEXT PRIMARY KEY,
+    title    TEXT NOT NULL,
+    source   TEXT NOT NULL,
+    link     TEXT NOT NULL,
+    at       DOUBLE PRECISION NOT NULL,
+    topic    TEXT,
+    found_at DOUBLE PRECISION NOT NULL
+);
+CREATE INDEX IF NOT EXISTS stories_newest ON stories (tenant, at);
+CREATE TABLE IF NOT EXISTS story_topics (
+    tenant  TEXT NOT NULL,
+    user_id TEXT NOT NULL,
+    topics  TEXT NOT NULL,
+    PRIMARY KEY (tenant, user_id)
+);
+CREATE TABLE IF NOT EXISTS looks (
+    tenant  TEXT NOT NULL,
+    user_id TEXT NOT NULL,
+    look    TEXT NOT NULL,
+    PRIMARY KEY (tenant, user_id)
+);
+CREATE TABLE IF NOT EXISTS repeats (
+    tenant    TEXT NOT NULL,
+    repeat_id TEXT NOT NULL,
+    by_user   TEXT NOT NULL,
+    send_id   TEXT NOT NULL,
+    who       TEXT NOT NULL,
+    what      TEXT NOT NULL,
+    often     TEXT NOT NULL,
+    minute    INTEGER,
+    next_day  TEXT NOT NULL,
+    next_at   DOUBLE PRECISION NOT NULL,
+    last_case TEXT,
+    stopped   TEXT,
+    made_at   DOUBLE PRECISION NOT NULL,
+    PRIMARY KEY (tenant, repeat_id),
+    UNIQUE (tenant, by_user, send_id)
+);
+CREATE TABLE IF NOT EXISTS repeat_points (
+    tenant    TEXT NOT NULL,
+    repeat_id TEXT NOT NULL,
+    points    TEXT NOT NULL,
+    photo     INTEGER NOT NULL,
+    PRIMARY KEY (tenant, repeat_id)
+);
+CREATE TABLE IF NOT EXISTS mornings (
+    tenant  TEXT NOT NULL,
+    user_id TEXT NOT NULL,
+    minute  INTEGER NOT NULL,
+    is_on   INTEGER NOT NULL,
+    week    TEXT NOT NULL,
+    next_at DOUBLE PRECISION NOT NULL,
+    last_day TEXT,
+    PRIMARY KEY (tenant, user_id)
+);
+CREATE TABLE IF NOT EXISTS listener (
+    tenant TEXT NOT NULL PRIMARY KEY,
+    is_on  INTEGER NOT NULL,
+    set_by TEXT NOT NULL,
+    set_at DOUBLE PRECISION NOT NULL,
+    day    TEXT NOT NULL DEFAULT '',
+    used   INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS logos (
+    tenant  TEXT NOT NULL,
+    logo_id TEXT NOT NULL,
+    content TEXT NOT NULL,
+    PRIMARY KEY (tenant)
+);
 CREATE TABLE IF NOT EXISTS architect_proposals (
     proposal_id TEXT PRIMARY KEY,
     tenant      TEXT NOT NULL,
@@ -554,10 +870,27 @@ CREATE TABLE IF NOT EXISTS discovery_questions (
 CREATE INDEX IF NOT EXISTS discovery_bookings_due ON discovery_bookings (next_at);
 CREATE INDEX IF NOT EXISTS discovery_bookings_phone ON discovery_bookings (phone);
 """
+ALL_TABLES = tuple(re.findall(r"CREATE TABLE IF NOT EXISTS (\w+)", SCHEMA + PERSONAL_SCHEMA))
+
+
+# What no database takes: a zero, and half an emoji (somebody's program cut a text in the middle of one).
+_HALF = re.compile("[\ud800-\udfff]")
+_ODD = re.compile("[\x00\ud800-\udfff]")
+
+
+def whole_letters(text: str) -> str:
+    """JSON text without half an emoji in it; a mark (\ufffd) stands in its place."""
+    if text.isascii() or not _HALF.search(text):
+        return text
+    return json.dumps(json.loads(_HALF.sub("\ufffd", text)), sort_keys=True, ensure_ascii=False)
+
+
+def _fit(params) -> tuple:
+    return tuple(_ODD.sub("\ufffd", v) if type(v) is str and not (v.isascii() and "\x00" not in v) else v for v in params)
 
 
 def dumps(obj: Any) -> str:
-    return json.dumps(obj, sort_keys=True, ensure_ascii=False, default=str)
+    return whole_letters(json.dumps(obj, sort_keys=True, ensure_ascii=False, default=str))
 
 
 def loads(s: str | None) -> Any:
@@ -601,7 +934,7 @@ class Store:
     def _create_tables(self, real: str) -> None:
         self._migrate()
         old = self.columns("cases") and not self.columns("case_people")
-        for stmt in SCHEMA.split(";"):
+        for stmt in (SCHEMA + PERSONAL_SCHEMA).split(";"):
             if stmt.strip() and not self._put_off(stmt):
                 self.run(stmt.replace("DOUBLE PRECISION", real))
         if old:
@@ -651,6 +984,15 @@ class Store:
     def all(self, sql: str, params: tuple = ()) -> list[dict]:
         raise NotImplementedError
 
+    @contextlib.contextmanager
+    def snapshot(self) -> Iterator["Store"]:
+        """Everything read inside is from one moment, while others go on writing. Only for reading."""
+        raise NotImplementedError
+
+    def each(self, sql: str) -> Iterator[dict]:
+        """The rows one after another, for a table that may not fit into memory. Inside tx() or snapshot()."""
+        raise NotImplementedError
+
     def claim_sql(self) -> str:
         """SQL to pick one ready task id. Postgres adds row locks that skip rows other workers hold."""
         return (
@@ -658,6 +1000,14 @@ class Store:
             "((status = 'ready' AND available_at <= ?) OR (status = 'running' AND lease_until < ?)) "
             "ORDER BY available_at LIMIT 1"
         )
+
+    def lock_row_sql(self, sql: str) -> str:
+        """The same SELECT, but the row stays held until the transaction ends. SQLite has one writer at a time anyway."""
+        return sql
+
+    def passing_over(self) -> str:
+        """The end of a SELECT that leaves out rows another worker holds, instead of waiting for them."""
+        return ""
 
     def lock_case_sql(self) -> str:
         return "SELECT tenant, last_n, last_hash FROM cases WHERE case_id = ?"
@@ -684,11 +1034,18 @@ class ScopedStore(Store):
         with self._base._as_tenant(self.tenant), self._base.tx():
             yield self
 
+    @staticmethod
+    def _not_personal(sql: str) -> None:
+        if "personal_" in sql:
+            raise TenantBreach("nothing that works for a client may touch the personal side")
+
     def run(self, sql, params=()):
+        self._not_personal(sql)
         with self._base._as_tenant(self.tenant):
             return self._base.run(sql, params)
 
     def all(self, sql, params=()):
+        self._not_personal(sql)
         with self._base._as_tenant(self.tenant):
             rows = self._base.all(sql, params)
         for r in rows:
@@ -705,6 +1062,12 @@ class ScopedStore(Store):
     def lock_case_sql(self):
         return self._base.lock_case_sql()
 
+    def lock_row_sql(self, sql):
+        return self._base.lock_row_sql(sql)
+
+    def passing_over(self):
+        return self._base.passing_over()
+
 
 class SQLiteStore(Store):
     kind = "sqlite"
@@ -713,7 +1076,7 @@ class SQLiteStore(Store):
         self.path = path
         self._scopes = threading.local()
         self._local = threading.local()
-        self._shared = None
+        self._shared, self._lock = None, contextlib.nullcontext()
         if path == ":memory:":
             # one shared connection so every thread sees the same in-memory database
             self._shared = sqlite3.connect(path, isolation_level=None, check_same_thread=False)
@@ -749,10 +1112,7 @@ class SQLiteStore(Store):
             finally:
                 self._depth.n -= 1
             return
-        lock = getattr(self, "_lock", None)
-        if lock:
-            lock.acquire()
-        try:
+        with self._lock:
             self.conn.execute("BEGIN IMMEDIATE")
             self._depth.n = 1
             try:
@@ -764,15 +1124,28 @@ class SQLiteStore(Store):
                 self.conn.execute("COMMIT")
             finally:
                 self._depth.n = 0
-        finally:
-            if lock:
-                lock.release()
 
+    # in memory all threads share one connection, so nobody may read or write in the middle of another's transaction
     def run(self, sql, params=()):
-        return self.conn.execute(sql, params).rowcount
+        with self._lock:
+            return self.conn.execute(sql, _fit(params)).rowcount
 
     def all(self, sql, params=()):
-        return [dict(r) for r in self.conn.execute(sql, params).fetchall()]
+        with self._lock:
+            return [dict(r) for r in self.conn.execute(sql, _fit(params)).fetchall()]
+
+    @contextlib.contextmanager
+    def snapshot(self):
+        with self._lock:
+            self.conn.execute("BEGIN")  # a plain one: with a file (WAL) nobody has to wait for it
+            try:
+                yield self
+            finally:
+                self.conn.execute("ROLLBACK")
+
+    def each(self, sql):
+        for r in self.conn.execute(sql):
+            yield dict(r)
 
     def close(self):
         c = getattr(self._local, "conn", None)
@@ -859,6 +1232,12 @@ class PostgresStore(Store):
             self.run(f"CREATE POLICY one_client ON {table} TO {PG_ROLE} USING ({readable}) WITH CHECK ({mine})")
             self.run(f"REVOKE ALL ON {table} FROM {PG_ROLE}")
             self.run(f"GRANT {rights} ON {table} TO {PG_ROLE}")
+        safe = {r["name"] for r in self.all("SELECT c.relname AS name FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace "
+                                            "WHERE n.nspname = current_schema() AND c.relkind = 'r' AND c.relrowsecurity")}
+        for table in PERSONAL_TABLES:
+            if table not in safe:
+                self.run(f"ALTER TABLE {table} ENABLE ROW LEVEL SECURITY")  # and no policy: no row for anyone but us
+                self.run(f"REVOKE ALL ON {table} FROM {PG_ROLE}")
 
     def _scope_changed(self):
         if getattr(self._local, "depth", 0):
@@ -912,16 +1291,34 @@ class PostgresStore(Store):
     # Outside tx() each statement is its own transaction, so it always runs with the right client set.
     def run(self, sql, params=()):
         with self.tx(), self.conn.cursor() as cur:
-            cur.execute(self._q(sql), params)
+            cur.execute(self._q(sql), _fit(params))
             return cur.rowcount
 
     def all(self, sql, params=()):
         with self.tx(), self.conn.cursor() as cur:
-            cur.execute(self._q(sql), params)
+            cur.execute(self._q(sql), _fit(params))
             return list(cur.fetchall()) if cur.description else []
+
+    @contextlib.contextmanager
+    def snapshot(self):
+        with self.tx():
+            self.run("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
+            yield self
+
+    def each(self, sql):
+        with self.conn.cursor(name="each") as cur:
+            cur.itersize = 20
+            cur.execute(sql)
+            yield from cur
 
     def claim_sql(self):
         return super().claim_sql() + " FOR UPDATE SKIP LOCKED"
+
+    def lock_row_sql(self, sql):
+        return sql + " FOR UPDATE"
+
+    def passing_over(self):
+        return " FOR UPDATE SKIP LOCKED"
 
     def lock_case_sql(self):
         return super().lock_case_sql() + " FOR UPDATE"

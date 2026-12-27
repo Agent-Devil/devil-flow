@@ -12,11 +12,12 @@ with a key that never leaves it (a passkey, the browser's WebAuthn). We check th
   older lock of theirs as proof it counts at once. Signing out all devices, for a lost phone, removes the locks too.
 
 When a yes needs it: when the approval step says ``"lock": true`` (a new payee, changed bank details), and for every
-amount from the one the owner has set for the company (``money_lock``). A no never needs it. Only a signed-in person
+amount from the one the owner has set for the company (``money_lock``). Until the owner has set one, that is every amount;
+DEVIL_FLOW_MONEY_LOCK changes this start for the whole server: an amount, or "off". A no never needs it. Only a signed-in person
 in the app can give such a yes, so not a button in WhatsApp, not a link, and not our own access to the server.
 
 The owner's amount is compared with the ``amount`` of the approval step. A flow that has money in its form but gives that
-step no amount is not covered by it.
+step no amount is not covered by it; whoever publishes the flow or opens the form is told so (advice() in flow.py).
 
 The keys belong to the address of the site (DEVIL_FLOW_ORIGIN). Moving to another address means new locks for everyone.
 """
@@ -50,7 +51,18 @@ def needs_lock(store, tenant: str, request: dict) -> bool:
 
 def money_lock(store, tenant: str) -> float | None:
     row = store.one("SELECT from_amount FROM money_lock WHERE tenant = ?", (tenant,))
-    return row and row["from_amount"]
+    return row["from_amount"] if row else _before_the_owner_chose()
+
+
+def _before_the_owner_chose() -> float | None:
+    said = (os.environ.get("DEVIL_FLOW_MONEY_LOCK") or "0").strip().lower()
+    if said == "off":
+        return None
+    try:
+        amount = float(said)
+    except ValueError:
+        return 0.0
+    return amount if 0 <= amount < 1e12 else 0.0  # what can't be read must not switch it off
 
 
 def _place() -> tuple[str | None, str]:
@@ -151,7 +163,7 @@ class Locks:
         keys = self._counting(tenant, user_id)
         if not keys:
             waiting = self.list(tenant, user_id)
-            raise AccessDenied("your phone's lock counts a day after you set it up" if waiting else "set up your phone's lock first")
+            raise AccessDenied(f"your phone's lock counts {'a day' if self.waits >= DAY else 'a minute'} after you set it up" if waiting else "set up your phone's lock first")
         return {"challenge": self.ask(tenant, user_id, purpose), "rpId": _place()[1], "timeout": ASK_LASTS * 1000, "userVerification": "required",
                 "allowCredentials": [{"type": "public-key", "id": k} for k in keys]}
 

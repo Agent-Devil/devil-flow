@@ -114,7 +114,7 @@ BAD = {
     "placeholder": (lambda r: _params(r, "tell_done", lambda p: p.update(text="TODO")), "placeholder"),
     "two steps, one id": (lambda r: r["flow"]["steps"].append(dict(_step(r, "check"))), "two steps have the id"),
     "broken JSON": (lambda r: _step(r, "check").update(params_json="{"), "not valid JSON"),
-    "computed approval policy": (lambda r: _params(r, "gate", lambda p: p.update(policy="=trigger.policy")), "malformed"),
+    "computed approval policy": (lambda r: _params(r, "gate", lambda p: p.update(policy="=trigger.policy")), "written out"),
     "loop": (lambda r: r["flow"]["edges"].append({"from": "tell_done", "to": "check", "when": None}), "cycle"),
     "made-up quote": (lambda r: r["brief"]["volume"].update(quote="9,000 posts a day"), "not in what the person said"),
     "money without approval": (lambda r: (r["flow"]["steps"].append(
@@ -187,7 +187,7 @@ def test_a_real_timer_gives_scheduled_work_every_field_it_reads(company, engine,
     timers.start_due()
     case = engine.for_tenant("acme").cases()[0]
     given = engine.case(case["case_id"])["trigger"]
-    assert set(d["trigger_example"]) == set(given)
+    assert set(d["trigger_example"]) <= set(given)
     assert case["case_key"] == given["window"]
     for name in given:  # the skill tells the Architect these names
         assert name in agents.skill("building-flows")["text"]

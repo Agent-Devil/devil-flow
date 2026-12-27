@@ -20,8 +20,10 @@ function talkPart(x) {
     el('p', '', q.state === 'answered' ? el('b', '', (isMe(q.to) ? 'You' : who(q.to)) + ': ') : null, q.state === 'answered' ? q.answer || 'The answer was taken back.' : said[q.state])]));
 }
 async function askAbout(x) {
+  const asked = key;
   try {
     const {people: list} = await call('GET', '/cases/' + x.case_id + '/people'), pick = choices({colleagues: list});
+    if (asked !== key) return;
     if (!list.length) return say('Nobody else can see this one.');
     askFor({title: 'Ask a question', about: el('p', '', titleOf(x)), fields: [{name: 'to', label: 'Ask', kind: 'choice', options: pick.labels, value: pick.labels.length === 1 ? pick.labels[0] : null, required: true}, {name: 'words', label: 'Your question', kind: 'long', max: 1000, required: true}],
       action: 'Ask', send: v => call('POST', '/cases/' + x.case_id + '/questions', {to: pick.id(v.to), words: v.words}), done: 'Asked. The answer comes back here.'});
@@ -140,7 +142,7 @@ function lockNeeded() {
 }
 function lockPart(o) {
   const {locks, from_amount: from} = o.locks, boss = o.me.role === 'owner';
-  return el('section', '', el('h2', '', 'Your phone\'s lock'), el('p', 'mute', from ? 'A yes to ' + rupees(from) + ' or more asks for your fingerprint, face or PIN.' : 'Asks for your fingerprint, face or PIN when a yes needs it.'),
+  return el('section', '', el('h2', '', 'Your phone\'s lock'), el('p', 'mute', from === 0 ? 'Every yes to money asks for your fingerprint, face or PIN.' : from ? 'A yes to ' + rupees(from) + ' or more asks for your fingerprint, face or PIN.' : 'Asks for your fingerprint, face or PIN when a yes needs it.'),
     el('ul', 'rows', ...locks.map(k => row(words(k.name || 'a phone'), k.counts ? 'Set up' : 'Counts ' + lockWait('from ' + dayOf(k.counts_from)),
       button('btn', () => askFor({title: 'Remove this lock?', about: el('p', '', 'You need another one before you can say yes to money again.'), fields: [], action: 'Remove', send: () => call('POST', '/locks/' + k.id + '/remove'), after: async () => { await load(); hush(true); say('Removed.'); }}), 'Remove')))),
     button('btn', makeLock, locks.length ? 'Set up another lock' : 'Set up this phone\'s lock'),

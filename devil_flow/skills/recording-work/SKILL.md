@@ -20,3 +20,5 @@ description: What each field of an interview record means.
     Copying by hand is not a connection.
   - cost: what the company pays for it and for which period. Leave it null if they did not know or gave one total for
     several tools; write that total in cost_note.
+- The same information kept in two places: which copy counts goes in decision_rules of the step that uses it. If they did
+  not know, ask it in gaps.

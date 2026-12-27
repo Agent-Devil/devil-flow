@@ -13,6 +13,7 @@ UNTESTED against a live Tally: run it first against a copy of the client's compa
 """
 from __future__ import annotations
 
+import http.client
 import json
 import sqlite3
 import time
@@ -47,12 +48,12 @@ class Bridge:
                 res = parse_tally_response(resp.read().decode("utf-8", "replace"))
             res["ok"] = not (res["errors"] or res["exceptions"])
             return res
-        except (urllib.error.URLError, TimeoutError, ConnectionError) as e:
+        except (OSError, http.client.HTTPException) as e:
             return {"ok": False, "retry": True, "error": f"Tally not reachable: {e}"}
 
     def once(self) -> int:
         jobs = self._api("GET", "/bridge/jobs")["jobs"]
-        handled = 0
+        handled, refused = 0, []
         for job in jobs:
             row = self.db.execute("SELECT result FROM done WHERE msg_id = ?", (job["msg_id"],)).fetchone()
             if row:
@@ -63,10 +64,17 @@ class Bridge:
                     continue  # Tally closed or PC busy: try on the next round, nothing was posted
                 self.db.execute("INSERT INTO done (msg_id, result, reported) VALUES (?, ?, 0)", (job["msg_id"], json.dumps(result)))
                 self.db.commit()
-            self._api("POST", f"/bridge/jobs/{job['msg_id']}", result)
+            try:
+                self._api("POST", f"/bridge/jobs/{job['msg_id']}", result)
+            except urllib.error.HTTPError as e:  # about this one job: the others must not wait behind it
+                e.close()
+                refused.append(f"{job['msg_id']} (HTTP {e.code})")
+                continue
             self.db.execute("UPDATE done SET reported = 1 WHERE msg_id = ?", (job["msg_id"],))
             self.db.commit()
             handled += 1
+        if refused:
+            print(f"bridge: the server did not take the report on {', '.join(refused)}; it is sent again on the next round")
         return handled
 
     def forever(self, every_s: float = 15):  # pragma: no cover

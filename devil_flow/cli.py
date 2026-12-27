@@ -10,13 +10,17 @@ import glob
 import json
 import os
 import sys
+import threading
+import time
 
-from . import audit, insights, schedule
+from . import audit, backup, delivery, insights, ready, schedule
 from .channels import Dispatcher
 from .discovery import booking, handover
 from .engine import Engine
 from .errors import ApprovalError, FlowInvalid
+from .flow import advice, parse_flow
 from .security import new_master_key
+from .storage import MB
 from .store import open_store
 
 
@@ -60,12 +64,15 @@ def cmd_validate(args):
 
 
 def cmd_publish(args):
+    eng, doc = _engine(args), _load(args.flow)
     try:
-        fid, ver = insights.release(_engine(args), _load(args.flow), by=args.by)
+        fid, ver = insights.release(eng, doc, by=args.by)
     except FlowInvalid as e:
         print(e)
         sys.exit(1)
     print(f"published {fid} version {ver}")
+    for a in advice(parse_flow(doc), eng.registry):
+        print(f"worth a look: {a}")
 
 
 def _triggers_from(args):
@@ -112,15 +119,11 @@ def cmd_work(args):
     eng = _engine(args)
     disp = Dispatcher(eng)
     if args.forever:  # pragma: no cover
-        import time
         _start_handover(args.db)
-        while True:
-            n = eng.run_until_idle(500)
-            eng.tick()
-            booking.tick(eng)
-            disp.deliver()
-            if not n:
-                time.sleep(args.poll)
+        worker = Worker(args.db, args.poll, name=getattr(args, "worker", None))
+        _on_stop(worker.stop)
+        worker.loop()
+        return
     n = eng.run_until_idle()
     timed = eng.tick()
     booking.tick(eng)
@@ -189,6 +192,17 @@ def cmd_resolve(args):
     print("ok")
 
 
+def cmd_stopped(args):
+    from . import together
+    eng = _engine(args).for_tenant(args.tenant)
+    if args.retry:
+        r = together.retry(eng, args.retry, args.actor, args.note)
+        print(f"sent off again: {r['sent']}" + (f". Left: {r['left']}, run it once more" if r["left"] else ""))
+        return
+    for g in together.groups(eng):
+        print(f"{g['group']}  {g['count']:>5}  {g['flow']}/{g['step']}: {g['error'][:120]}")
+
+
 def cmd_cancel(args):
     _engine(args).cancel(args.case, args.actor, args.reason)
     print("cancelled")
@@ -204,7 +218,7 @@ def cmd_secret(args):
         value = args.value
         if value is None:
             import getpass
-            value = getpass.getpass(f"value for {args.name}: ") if sys.stdin.isatty() else sys.stdin.readline().rstrip("\n")
+            value = getpass.getpass(f"value for {args.name}: ") if sys.stdin.isatty() else sys.stdin.read().rstrip("\r\n")  # a recipe (renewed.py) can have several lines
         eng.secrets.put(args.tenant, args.name, value)
         print(f"stored {args.name} for {args.tenant}")
 
@@ -252,6 +266,8 @@ def cmd_door(args):
         with open(args.file, encoding="utf-8") as fh:
             key = doors.add(args.tenant, args.door, json.load(fh))
         print(f"door {args.door} is open for {args.tenant}")
+        for a in doors.advice(args.tenant, args.door):
+            print(f"worth a look: {a}")
     elif args.action == "new-key":
         key = doors.new_key(args.tenant, args.door)
     else:
@@ -283,14 +299,18 @@ def cmd_client(args):
         sys.exit(str(e.args[0] if e.args else e))
 
 
+def cmd_storage(args):
+    r = _engine(args).storage.report()
+    print(f"database {r['total'] / MB:.1f} MB" + (f" of {r['limit'] / MB:.0f}" if r["limit"] else ", no limit set"))
+    print(f"photos and files {r['files'] / MB:.1f} MB" + (f" of {r['files_limit'] / MB:.0f}" if r["limit"] else ""))
+
+
 def cmd_rotate(args):
     print(f"encrypted {_engine(args).secrets.rotate()} secret(s) again with the current master key")
 
 
 def _start_handover(db: str):  # pragma: no cover
     """In its own thread: one call to Claude can take minutes, and other work must not wait for it."""
-    import threading
-    import time
     claude = handover.claude()
     if not claude:
         return
@@ -306,21 +326,79 @@ def _start_handover(db: str):  # pragma: no cover
     threading.Thread(target=loop, daemon=True, name="handover").start()
 
 
-def _worker_loop(db: str, poll: float):  # pragma: no cover
-    import time
-    eng = Engine(open_store(db), worker_id="web-worker")
-    disp = Dispatcher(eng)
-    while True:
+LAST_MINUTE = 25  # seconds for what is running when we are told to stop. Render ends the process after 30
+
+
+def _on_stop(leave):  # pragma: no cover - tests/test_soft_stop.py runs it in a process of its own
+    """Call leave() once when the host says stop (SIGTERM, at every deploy) or somebody presses Ctrl-C. A second time ends
+    the process at once. Without this Python is cut off in the middle of a step; as the first process of a container it
+    does not even notice, goes on taking steps and is then killed.
+    A thread listens for it, because Python runs its own handlers in the main thread only, and that one may be waiting for
+    another system: the signal would then be heard when the answer is there."""
+    import signal
+    heard, told = os.pipe()
+    os.set_blocking(told, False)
+
+    def listen():
+        os.read(heard, 1)
+        print("stopping: finishing what is running", flush=True)
+        leave()
+        os.read(heard, 1)
+        os._exit(1)
+    threading.Thread(target=listen, name="stop", daemon=True).start()
+    signal.set_wakeup_fd(told, warn_on_full_buffer=False)  # one byte for each signal, at once and from any thread
+    for s in (signal.SIGTERM, signal.SIGINT):
+        signal.signal(s, lambda *_: None)
+
+
+class Worker:
+    """The worker that runs inside the web service. /health asks it whether it still goes round: a step that never
+    returns would otherwise stop all work while the page looks fine. The host then starts the service again."""
+
+    def __init__(self, db: str, poll: float, name: str | None = "web-worker"):
+        self.db, self.poll, self.name = db, poll, name
+        self.engine = None
+        self.leaving, self.gone = threading.Event(), threading.Event()
+        self.began = time.monotonic()
+
+    def alive(self) -> bool:
+        limit = 600 + (self.engine.step_limit + self.engine.lease_s if self.engine else 0)
+        return time.monotonic() - (self.engine.seen_at if self.engine else self.began) < limit
+
+    def stop(self) -> None:
+        """Take no new step. `gone` is set when the last one is finished."""
+        self.leaving.set()
+
+    def loop(self):
         try:
-            n = eng.run_until_idle(500)
-            eng.tick()
-            booking.tick(eng)
-            disp.deliver()
+            while not self.leaving.is_set():
+                self._round()
+        finally:
+            self.gone.set()
+
+    def _round(self):
+        n = 0
+        try:
+            if self.engine is None:  # the database may not be up yet
+                self.engine = Engine(open_store(self.db), worker_id=self.name)
+                self.engine.leaving = self.leaving
+            n = self.engine.run_until_idle(500)
+            if self.leaving.is_set():
+                return
+            self.engine.tick()
+            booking.tick(self.engine)
+            Dispatcher(self.engine).deliver()
         except Exception as e:  # keep the web service up; the step's own error handling has already run
             print(f"worker loop error: {e!r}", flush=True)
-            n = 0
         if not n:
-            time.sleep(poll)
+            self.leaving.wait(self.poll)
+
+
+def cmd_admin_key(args):
+    from .admin_keys import VARIABLE, make
+    key, entry = make(args.name, args.days)
+    print(f"The key, shown only now:\n  {key}\nAdd this to {VARIABLE} (several are separated by commas), then restart:\n  {entry}\n"
+          "Once that is set, DEVIL_FLOW_API_TOKEN no longer opens anything.")
 
 
 def cmd_serve(args):  # pragma: no cover
@@ -329,14 +407,29 @@ def cmd_serve(args):  # pragma: no cover
     if eng.store.kind == "sqlite" and eng.store.one("SELECT COUNT(DISTINCT tenant) AS n FROM cases")["n"] > 1:
         print("note: several clients share this SQLite file. SQLite cannot enforce their separation; "
               "use Postgres for real client data (see SECURITY.md)", flush=True)
+    worker = None
     if args.with_worker:
-        import threading
-        threading.Thread(target=_worker_loop, args=(args.db, args.poll), daemon=True, name="worker").start()
+        worker = Worker(args.db, args.poll)
+        threading.Thread(target=worker.loop, daemon=True, name="worker").start()
         _start_handover(args.db)
+        from .stories import Wire
+        wire = Wire.from_env(eng)
+        if wire:
+            wire.start()
         print("worker running in the same process", flush=True)
     from .demo_login import DemoLogin
     token = os.environ.get("DEVIL_FLOW_API_TOKEN")
-    Api(eng, token, insecure=args.insecure_dev, demo=DemoLogin.from_env(token)).serve(args.host, args.port)
+    srv = Api(eng, token, insecure=args.insecure_dev, demo=DemoLogin.from_env(token), worker=worker).server(args.host, args.port)
+
+    def leave():
+        end = time.monotonic() + LAST_MINUTE
+        if worker:
+            worker.stop()
+            worker.gone.wait(LAST_MINUTE)  # callers are still answered meanwhile
+        srv.finish(end - time.monotonic())
+    # in a thread of its own: this one is the server's, and has to go on serving
+    _on_stop(lambda: threading.Thread(target=leave, name="leave").start())
+    srv.serve_forever()
 
 
 def cmd_practice(args):  # pragma: no cover
@@ -370,6 +463,9 @@ def main(argv=None):
         return sp
 
     add("keygen", cmd_keygen, "print a new master key for DEVIL_FLOW_MASTER_KEY")
+    sp = add("admin-key", cmd_admin_key, "make an admin key with a name and a last day")
+    sp.add_argument("name")
+    sp.add_argument("--days", type=int, default=90)
     add("init", cmd_init, "create the database tables")
     add("types", cmd_types, "list step types")
     sp = add("validate", cmd_validate, "check a flow file without publishing")
@@ -418,6 +514,11 @@ def main(argv=None):
     sp.add_argument("--actor", required=True)
     sp.add_argument("--note", required=True)
     sp.add_argument("--output", help="JSON result for 'output' or 'confirm_effect'")
+    sp = add("stopped", cmd_stopped, "steps that stopped for the same reason; --retry sends a group off again")
+    sp.add_argument("--tenant", required=True)
+    sp.add_argument("--retry", metavar="GROUP")
+    sp.add_argument("--actor", default="ops")
+    sp.add_argument("--note")
     sp = add("cancel", cmd_cancel, "cancel a case")
     sp.add_argument("case")
     sp.add_argument("--actor", required=True)
@@ -445,6 +546,7 @@ def main(argv=None):
     sp.add_argument("door", nargs="?")
     sp.add_argument("--file", help="JSON settings of the door, for add")
     add("rotate-secrets", cmd_rotate, "after changing the master key, encrypt every secret with the new one")
+    add("storage", cmd_storage, "how full the database is, for all clients together (storage.py)")
     sp = add("serve", cmd_serve, "run the HTTP API")
     sp.add_argument("--host", default=os.environ.get("HOST", "127.0.0.1"))
     sp.add_argument("--port", type=int, default=int(os.environ.get("PORT", "8080")))
@@ -467,6 +569,9 @@ def main(argv=None):
     sp.add_argument("--once", action="store_true")
     insights.add_commands(add, _engine)
     schedule.add_commands(add, _engine)
+    delivery.add_commands(add, _engine)
+    backup.add_commands(add, _engine)
+    ready.add_commands(add, _engine)
     args = p.parse_args(argv)
     args.fn(args)
 
