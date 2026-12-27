@@ -13,6 +13,7 @@ import datetime as dt
 import io
 import json
 import re
+import unicodedata
 import urllib.error
 
 from .. import outgoing
@@ -83,7 +84,7 @@ def call_claude(ctx, model: str, system: str, user: str, schema: dict, max_token
         out["effort"] = "low"
     body = {"model": model, "max_tokens": max_tokens, "system": system, "output_config": out,
             "messages": [{"role": "user", "content": user}]}
-    headers = {"x-api-key": ctx.secret("anthropic_api_key"), "anthropic-version": "2023-06-01", "content-type": "application/json"}
+    headers = {"x-api-key": ctx.secret("anthropic_api_key", base), "anthropic-version": "2023-06-01", "content-type": "application/json"}
     try:
         _, raw = outgoing.call("POST", base + "/v1/messages", headers, json.dumps(body).encode(), 120)
         return json.loads(raw.decode())
@@ -227,7 +228,15 @@ def _field(rec, path: str):
 
 
 def _norm(v) -> str:
-    return re.sub(r"[^a-z0-9]", "", str(v or "").lower())
+    """Letters and digits of every script, without spaces, dots, capitals and accents on Latin letters."""
+    out = []
+    for c in unicodedata.normalize("NFKD", str(v or "").casefold()):
+        kind = unicodedata.category(c)
+        if kind == "Nd":
+            out.append(str(unicodedata.digit(c)))
+        elif kind[0] == "L" or kind[0] == "M" and not "\u0300" <= c <= "\u036f":  # vowel signs in Telugu or Hindi are marks
+            out.append(c)
+    return "".join(out)
 
 
 def _to_date(v):
@@ -249,7 +258,7 @@ def _rule_ok(rule, a, b) -> bool:
     if how == "exact":
         return a == b or str(a) == str(b)
     if how == "text":
-        return _norm(a) == _norm(b)
+        return bool(_norm(a)) and _norm(a) == _norm(b)
     if how == "contains":
         na, nb = _norm(a), _norm(b)
         return bool(na and nb) and (na in nb or nb in na)

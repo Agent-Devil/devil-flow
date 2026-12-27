@@ -39,6 +39,7 @@ from .contacts import not_a_person
 from .find import Find
 from .flow import advice, parse_flow
 from .errors import AccessDenied
+from .key_places import KeyPlaces
 from .leaving import Leaving
 from .lessons import Lessons
 from .looks import Looks
@@ -522,6 +523,15 @@ class Session:
         """Names only. No session can read a stored value back."""
         self._need("secrets")
         return self._engine.secrets.names(self.user.tenant)
+
+    def key_places(self) -> list[dict]:
+        """Addresses that flows wanted to send a stored key to, and what the owner said."""
+        self._need("secrets")
+        return KeyPlaces(self._engine, self.user.tenant).list()
+
+    def answer_key_place(self, name, place, allow) -> None:
+        self._need("people")  # only the owner: whoever builds the flows must not say yes to them
+        KeyPlaces(self._all, self.user.tenant).answer(name, place, allow, self.user.user_id)
 
     @property
     def morning(self) -> Morning:

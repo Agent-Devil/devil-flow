@@ -9,8 +9,9 @@
 * it calls the address where cloud servers hand out their own keys (169.254.169.254 and the like). The check is made on
   the open connection, before anything is sent, so a name that leads there is caught too.
 
-A flow may call an address inside a private network, because a client's own systems can be there. But a site on the
-internet may not send us on to one. On a server that has no such systems, DEVIL_FLOW_ONLY_PUBLIC=on refuses them all.
+* it calls addresses inside our own network. Here only those of the networks named in DEVIL_FLOW_PRIVATE_OK are called, for
+  a client's system that really is there: "10.0.5.0/24, 127.0.0.1". Without it, none is. A site on the internet may never
+  send us on to one, and DEVIL_FLOW_ONLY_PUBLIC=on refuses them all whatever is named.
 """
 from __future__ import annotations
 
@@ -19,6 +20,7 @@ import http.client
 import ipaddress
 import os
 import re
+import socket
 import time
 import urllib.error
 import urllib.request
@@ -44,20 +46,41 @@ def _origin(url: str) -> tuple:
     return p.scheme, p.hostname, p.port or {"http": 80, "https": 443}.get(p.scheme)
 
 
+STAND_INS: set[tuple[str, int]] = set()  # (address, port) of practice worlds in this very program (practice.py): nothing real is there
+
+
+def _named(ip, port: int) -> bool:
+    """Is it in a network that this server's settings let flows call? A spelling mistake there stops the call."""
+    if (str(ip), port) in STAND_INS:
+        return True
+    if os.environ.get("DEVIL_FLOW_ONLY_PUBLIC") == "on":
+        return False
+    for part in os.environ.get("DEVIL_FLOW_PRIVATE_OK", "").split(","):
+        if part.strip():
+            try:
+                net = ipaddress.ip_network(part.strip())
+            except ValueError:
+                raise NotAllowed("DEVIL_FLOW_PRIVATE_OK has something in it that is not a network") from None
+            if ip.version == net.version and ip in net:
+                return True
+    return False
+
+
 class _Trail:
     """The connections of one call: the first, and one more for each redirect."""
 
     def __init__(self, public: bool = False):
-        self.began_outside = public or os.environ.get("DEVIL_FLOW_ONLY_PUBLIC") == "on"
+        self.began_outside = public
 
     def check(self, sock, proxy: bool = False) -> None:
         """`proxy`: then the open connection leads only to the proxy, and it decides where it may go from there."""
         try:
-            ip = ipaddress.ip_address(str(sock.getpeername()[0]).split("%")[0])
+            host, port = sock.getpeername()[:2]
+            ip = ipaddress.ip_address(str(host).split("%")[0])
         except (OSError, ValueError, IndexError):
             return  # not an internet connection
         ip = getattr(ip, "ipv4_mapped", None) or ip
-        if ip.is_link_local or ip in CLOUD_KEYS or (self.began_outside and not ip.is_global and not proxy):
+        if ip.is_link_local or ip in CLOUD_KEYS or (not ip.is_global and not proxy and (self.began_outside or not _named(ip, port))):
             sock.close()
             raise NotAllowed(f"it leads to {ip}, an address inside a private network")
         self.began_outside = self.began_outside or ip.is_global and not proxy
@@ -198,6 +221,22 @@ def usable(url: str) -> None:
         return  # a name
     if ip.is_link_local or ip in CLOUD_KEYS:
         raise NotAllowed(f"{ip} is the inside of the server's own network")
+
+
+def look_up(url: str) -> None:
+    """For a library that makes its own connections: raises NotAllowed when the name leads inside now. Weaker than the check on
+    the open connection, because the name could lead somewhere else a moment later."""
+    usable(url)
+    p = urlsplit(url)
+    try:
+        found = socket.getaddrinfo(p.hostname, p.port or 443, type=socket.SOCK_STREAM)
+    except OSError:
+        return  # the library will say so
+    for f in found:
+        ip = ipaddress.ip_address(f[4][0].split("%")[0])
+        ip = getattr(ip, "ipv4_mapped", None) or ip
+        if ip.is_link_local or ip in CLOUD_KEYS or not ip.is_global and not _named(ip, f[4][1]):
+            raise NotAllowed(f"it leads to {ip}, an address inside a private network")
 
 
 def written(url: str) -> str:

@@ -245,7 +245,7 @@ def test_an_ai_step_can_open_its_key_during_release_tests(eng):
     seen = []
 
     def judge(ctx, p):
-        seen.append(ctx.secret("ai_key"))
+        seen.append(ctx.secret("ai_key", "https://ai.example"))
         return {"a": "yes"}
 
     eng.registry.add(FunctionStep("t.ai", judge))

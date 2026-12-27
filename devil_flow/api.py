@@ -1,7 +1,7 @@
 """HTTP API (standard library only). Run with: python -m devil_flow serve
 
-Admin routes need "Authorization: Bearer <key>", with a named key from `python -m devil_flow admin-key` (admin_keys.py) or,
-while there are none, $DEVIL_FLOW_API_TOKEN.
+Admin routes need "Authorization: Bearer <key>", with a named key from `python -m devil_flow ours add NAME` (our_people.py) or,
+unless DEVIL_FLOW_MASTER_LOGIN=off, $DEVIL_FLOW_API_TOKEN.
 
   POST /flows                              publish a flow document            -> {flow, version}
                                            (refused if it gets a past correction wrong)
@@ -27,6 +27,7 @@ These need a person's token:
   POST /cases/{id}/steps/{step}/finish     {output}  finish a task for a person
   GET  /secrets                            names of stored passwords and keys (never the values)
   POST /secrets                            {name, value}
+  GET  /key-places  POST /key-places       where flows may send a stored key: the owner says yes or no {name, place, allow} (key_places.py)
   GET  /people   POST /people              {name, role, title?} -> {user_id}, or {user_id, role} -> {token}
   POST /people/{id}/name|role|sign-out     {name, title?} | {role} | a lost phone: all their devices
   POST /people/{id}/known                  the owner knows this person, whom a manager let in
@@ -103,7 +104,7 @@ Public routes, each with its own check:
   POST /place/open                         {code, device?} -> {token}  the phone belongs to the counter now (counter.py)
   POST /place/look                         {token} -> {place, people: [{id, name, pin: set|missing|resting, rests_until}], quiet_seconds}
   POST /place/enter, /place/pin            {token, user_id, pin}, or with the owner's {code} -> {token} for this person's turn
-  GET  /approve?id=&d=&sig=                a confirm page for a link sent to an approver (signature checked)
+  GET  /approve                            only says that answers are given in the app
   POST /approve                            the confirm page's form
   GET  /webhooks/whatsapp                  Meta's subscription check (hub.verify_token)
   POST /webhooks/whatsapp                  button replies, booking chats and reports of messages that did not arrive (X-Hub-Signature-256 checked with the app secret)
@@ -115,7 +116,6 @@ Public routes, each with its own check:
 """
 from __future__ import annotations
 
-import html
 import io
 import json
 import os
@@ -134,12 +134,12 @@ from .counter import Counter, Turn
 from .counter import door_route as counter_door, person_route as counter_route
 from .discovery import booking, call_page
 from .discovery.sarvam import default_voice
-from .admin_keys import AdminKeys
 from .crowd import Crowd, address
 from .errors import AccessDenied, ApprovalError, FlowInvalid, TenantBreach
 from .points import NotReady
 from .flow import advice, parse_flow
-from .security import same, verify
+from .our_people import MASTER, OurPeople, WrongKeys
+from .security import same
 from .sight import with_names
 from .signin import SignIn
 from .store import loads
@@ -153,13 +153,12 @@ MOST_AT_ONCE = 256  # callers inside at the same moment; each has a thread
 BIG_FROM_ANYONE = ("/interview/", "/webhooks/", "/bridge/", "/personal/")  # these check the caller themselves
 SAFE = {"X-Content-Type-Options": "nosniff", "Referrer-Policy": "no-referrer", "Cache-Control": "no-store", "X-Frame-Options": "DENY",
         "Strict-Transport-Security": "max-age=31536000"}
-APPROVE_PAGE = {"Content-Security-Policy": "default-src 'none'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'"}
 
 
 def _for_the_log(line: str) -> str:
     """One line, without the parts of an address that let somebody in."""
     line = re.sub(r"/(interview|personal)/\S+", r"/\1/***", line)
-    line = re.sub(r"(?i)([?&](?:sig|token|key|code|hub\.verify_token)=)[^&\s]*", r"\1***", line)
+    line = re.sub(r"\?\S*", "?***", line)
     return "".join(c if c.isprintable() else "\\x%02x" % ord(c) for c in line)
 
 
@@ -471,6 +470,11 @@ def _person_route(s: Session, method: str, path: str, q: dict, body: dict) -> tu
     if route == ("POST", "/secrets"):
         s.set_secret(body["name"], body["value"])
         return 200, {"ok": True}
+    if route == ("GET", "/key-places"):
+        return 200, {"places": s.key_places()}
+    if route == ("POST", "/key-places"):
+        s.answer_key_place(body.get("name"), body.get("place"), body.get("allow"))
+        return 200, {"ok": True}
     if route == ("GET", "/people"):
         return 200, {"people": s.people()}
     if route == ("POST", "/people"):
@@ -548,10 +552,11 @@ class Api:
         self.demo = demo  # demo_login.DemoLogin, or None: no made-up company on this server
         self.token = token
         self.insecure = insecure
-        self.keys = AdminKeys.from_env()
         self.crowd = Crowd()
-        if not token and not self.keys and not insecure:
-            raise RuntimeError("set DEVIL_FLOW_ADMIN_KEYS or DEVIL_FLOW_API_TOKEN (or pass --insecure-dev for local testing)")
+        self.master_works = os.environ.get("DEVIL_FLOW_MASTER_LOGIN") != "off"  # once each of us has a key with a name
+        self.ours, self.wrong = OurPeople(engine), WrongKeys(engine)
+        if not token and not insecure:
+            raise RuntimeError("set DEVIL_FLOW_API_TOKEN (or pass --insecure-dev for local testing)")
 
     def handler(self):
         api = self
@@ -596,6 +601,9 @@ class Api:
                 super().end_headers()
 
             def _send(self, code, obj=None, ctype="application/json", raw: bytes | None = None, headers: dict | None = None):
+                if code == 401:
+                    who = address(self.client_address[0], self.headers)  # as crowd.py counts them, when it can tell
+                    api.wrong.one_more(who or self.client_address[0], None if who else self.headers.get("X-Forwarded-For"))
                 data = raw if raw is not None else (json.dumps(obj, default=str, ensure_ascii=False).encode() if ctype == "application/json" else str(obj).encode())
                 self.send_response(code)
                 self.send_header("Content-Type", ctype + ("; charset=utf-8" if "json" in ctype or "text" in ctype else ""))
@@ -638,14 +646,13 @@ class Api:
                     raise ValueError("the body must be a JSON object")
                 return body
 
-            def _admin(self) -> bool:
-                if api.insecure:
-                    return True
-                got = self._key()
-                if api.keys is not None:
-                    self.admin = api.keys.who(got)
-                    return self.admin is not None
-                return bool(api.token) and same(got, api.token)
+            def _admin(self) -> str | None:
+                """Who of us this is: a name (our_people.py), or "master" for the one key without a name."""
+                got, self.admin = self._key(), None
+                if api.insecure or api.token and api.master_works and same(got, api.token):
+                    return MASTER
+                self.admin = api.ours.who(got)
+                return self.admin
 
             def _key(self) -> str:
                 return (self.headers.get("Authorization") or "").removeprefix("Bearer ").strip()
@@ -655,7 +662,7 @@ class Api:
                 return Users(api.engine).login(got) or Counter(api.engine).turn(got) or (api.demo.login(got) or api.demo.turn(got) if api.demo else None)
 
             def _with_key(self, case_id: str, did: str) -> None:
-                """In the case's own record: which admin key did this. The name in the body is only what the caller says."""
+                """In the case's own record: which of our own people did this. The name in the body is only what the caller says."""
                 if self.admin:
                     with api.engine.store.tx():
                         api.engine._append(case_id, "admin_key_used", None, {"key": self.admin, "did": did})
@@ -721,7 +728,8 @@ class Api:
                         key = (self.headers.get("Authorization") or "").removeprefix("Bearer ").strip()
                         return self._send(*personal.handle(eng, api.demo, method, path, key, self._json(raw), _code), headers={"Cache-Control": "no-store"})
                     if path == "/approve":
-                        return self._approve_page(method, q, raw)
+                        return self._send(410, "<!doctype html><title>Approval</title><p>Links like this one don't work any more. Open the app to answer.</p>",
+                                          "text/html", headers={"Cache-Control": "no-store", "Content-Security-Policy": "default-src 'none'"})
                     if path == "/webhooks/whatsapp":
                         if method == "GET":
                             wanted = os.environ.get("DEVIL_FLOW_WA_VERIFY_TOKEN")
@@ -758,7 +766,8 @@ class Api:
                         if opened is not None:
                             return self._send(200, opened)
                     # ---------------- admin routes
-                    if not self._admin():
+                    ours_is = self._admin()
+                    if not ours_is:
                         session = self._person()
                         if session:
                             body = self._json(raw) if method == "POST" else {}
@@ -770,6 +779,13 @@ class Api:
                             return self._send(code, res, *ctype or ["text/markdown" if isinstance(res, str) else "application/json"])
                         return self._send(401, {"error": "missing or wrong API token"})
                     body = self._json(raw) if method == "POST" else {}
+                    api.ours.note(ours_is, method, u.path, body.get("tenant"))
+                    if ours_is != MASTER:  # the name comes from the key, not from what was typed
+                        body = {**body, **{k: f"devil.ai:{ours_is}" for k in ("actor", "by", "_published_by") if k in body or path in ("/flows", "/cases")}}
+                    if path == "/our/people" and method == "GET":
+                        return self._send(200, {"people": api.ours.list(), "log": api.ours.log()})
+                    if path == "/wrong-keys" and method == "GET":
+                        return self._send(200, {"hours": api.wrong.report()})
                     ours = insights.route(eng, method, path, q, body)
                     if ours:
                         return self._send(*ours)
@@ -792,10 +808,9 @@ class Api:
                         return self._send(200, {"approvals": eng.approvals(q.get("case"), q.get("status"))})
                     m = re.fullmatch(r"/approvals/(apr_[0-9a-f]+)/decide", path)
                     if m and method == "POST":
-                        settled = eng.decide(m.group(1), body["approver"], body["decision"], body["sig"], body.get("note"))
-                        if self.admin:
-                            self._with_key(eng.store.one("SELECT case_id FROM approvals WHERE approval_id = ?", (m.group(1),))["case_id"], body["decision"])
-                        return self._send(200, settled)
+                        if ours_is != MASTER:
+                            raise AccessDenied("our own people never answer for a client")
+                        return self._send(200, eng.decide(m.group(1), body["approver"], body["decision"], body["sig"], body.get("note")))
                     m = re.fullmatch(r"/cases/(case_[0-9a-f]+)(/[a-z_/]+)?", path)
                     if m:
                         cid, rest = m.group(1), m.group(2) or ""
@@ -843,34 +858,6 @@ class Api:
                 except intake.TooMany as e:
                     return self._send(429, {"error": str(e)})
                 return self._send(200, {"received": True})
-
-            def _approve_page(self, method, q, raw):
-                if method == "POST":
-                    q = {k: v[0] for k, v in urllib.parse.parse_qs(raw.decode()).items()}
-                aid, d, sig = q.get("id", ""), q.get("d", ""), q.get("sig", "")
-                if d not in ("approve", "reject") or not verify(sig, aid, d):
-                    return self._send(403, "<p>This link is not valid.</p>", "text/html")
-                row = api.engine.store.one("SELECT * FROM approvals WHERE approval_id = ?", (aid,))
-                if row is None:
-                    return self._send(404, "<p>Unknown request.</p>", "text/html")
-                req = loads(row["request"])
-                if method == "GET":
-                    facts = "".join(f"<tr><th>{html.escape(str(k))}</th><td>{html.escape(str(v))}</td></tr>" for k, v in (req.get("facts") or {}).items())
-                    more = f"<p><b>{html.escape(str(req['line']))}</b></p>" if req.get("line") else ""
-                    if req.get("failed"):
-                        more += f"<p><b>Failed: {html.escape('; '.join(req['failed']))}.</b> A yes needs a reason in the note.</p>"
-                    page = (f"<!doctype html><meta name=viewport content='width=device-width'><title>Approval</title>"
-                            f"<h2>{html.escape(req.get('message', ''))}</h2>{more}<table>{facts}</table>"
-                            f"<form method=post><input type=hidden name=id value='{html.escape(aid)}'>"
-                            f"<input type=hidden name=d value='{d}'><input type=hidden name=sig value='{html.escape(sig)}'>"
-                            f"<label>Note <input name=note></label> <button>Confirm: {d}</button></form>")
-                    return self._send(200, page, "text/html", headers=APPROVE_PAGE)
-                note = {k: v[0] for k, v in urllib.parse.parse_qs(raw.decode()).items()}.get("note")
-                try:
-                    res = api.engine.decide(aid, row["approver"], d, sig, note)
-                except ApprovalError as e:
-                    return self._send(409, f"<p>{html.escape(str(e))}</p>", "text/html")
-                return self._send(200, f"<p>Recorded: {d}. {'' if res.get('pending') else 'The request is settled.'}</p>", "text/html")
 
         return H
 
