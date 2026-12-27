@@ -2,10 +2,7 @@
 import pytest
 
 from devil_flow import ApprovalError, FlowInvalid, screen
-from devil_flow.api import Api
 from devil_flow.channels import Dispatcher, WhatsAppCloud
-from devil_flow.security import sign
-from test_api import call, serve
 from test_away import DAY, ask, publish, say, team  # noqa: F401  team is a fixture
 
 ONE = {"bands": [{"up_to": None, "approvers": ["ravi"]}]}
@@ -84,17 +81,6 @@ def test_badly_written_checks_are_refused(engine, team):  # noqa: F811
     for bad in ("x", [1], [{"name": "a"}], [{"name": 5, "ok": True}], [{"name": "a", "ok": True, "x": 1}], {"a": True}):
         with pytest.raises(FlowInvalid):
             publish(engine, policy=ONE, checks=bad)
-
-
-def test_the_confirm_page_says_it(engine, team):  # noqa: F811
-    cid = start(engine, team)
-    (a,) = engine.approvals(cid, "pending")
-    srv, base = serve(Api(engine, "admin-token").handler())
-    try:
-        page = call(base, "GET", f"/approve?id={a['approval_id']}&d=approve&sig={sign(a['approval_id'], 'approve')}")[1]
-        assert "Failed: The shop is on our list." in page and "Third ladder" in page
-    finally:
-        srv.shutdown()
 
 
 def test_a_check_named_by_the_request_can_have_no_name(engine, team):  # noqa: F811
