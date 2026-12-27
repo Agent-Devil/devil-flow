@@ -1,0 +1,24 @@
+# The exact versions that go into the server's image. Made by:
+#   uv pip compile pyproject.toml --extra postgres --extra ai --python-version 3.12 --python-platform x86_64-manylinux_2_28 --no-annotate --no-header
+# Make it again to take in updates, or when a package is added.
+annotated-types==0.8.0
+anthropic==2.25.0
+anyio==4.16.0
+cffi==2.1.1
+cryptography==51.0.1
+docstring-parser==0.18.0
+h11==0.16.0
+httpcore2==2.18.2
+httpx2==2.18.2
+idna==3.22
+jiter==0.21.0
+opentelemetry-api==1.46.2
+psycopg==3.3.11
+psycopg-binary==3.3.11
+pycparser==3.12
+pydantic==2.14.4
+pydantic-core==2.50.5
+sniffio==1.3.1
+truststore==0.10.5
+typing-extensions==4.16.0
+typing-inspection==0.4.5

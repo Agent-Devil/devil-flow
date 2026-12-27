@@ -480,7 +480,9 @@ def test_every_prepared_fact_fits_the_record_shape():
 def test_demo_command_writes_the_files(tmp_path, capsys):
     main(["demo", "--out", str(tmp_path)])
     assert "16 of 16" in capsys.readouterr().out
-    assert "Suggested start" in (tmp_path / "owner-problems.md").read_text()
+    owner_list = (tmp_path / "owner-problems.md").read_text(encoding="utf-8")
+    assert "Suggested start" in owner_list
+    assert "not what automating it would save" in owner_list  # today's cost must not be read as a saving
     assert len(list((tmp_path / "team-only").glob("interview-*.md"))) == 9
     owner = (tmp_path / "owner-map.md").read_text()
     assert not any(n in owner for n in NAMES)

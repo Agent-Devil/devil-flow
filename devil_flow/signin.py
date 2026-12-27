@@ -38,6 +38,7 @@ from .store import loads
 ALPHABET = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ"  # without 0, O, 1 and I, which people mix up
 CODE_LASTS = 600
 DEVICE_LASTS = 30 * 86400  # since it was last used
+DEVICE_ENDS = 90 * 86400  # since it was signed in, however much it is used
 SHARED_LASTS = 8 * 3600  # one shift, however much it is used
 SEEN_EVERY = 3600
 JOIN_LASTS = 1800
@@ -184,9 +185,9 @@ class SignIn:
     def device(self, token: str) -> dict | None:
         """The device with this token, and its person's role now. Using it keeps it signed in, unless it is shared."""
         now = self._now()
-        d = self.store.one("SELECT d.device_id, d.tenant, d.user_id, d.name, d.let_in_by, d.shared, d.seen_at, d.expires_at, u.role FROM devices d "
+        d = self.store.one("SELECT d.device_id, d.tenant, d.user_id, d.name, d.let_in_by, d.shared, d.created_at, d.seen_at, d.expires_at, u.role FROM devices d "
                            "JOIN users u ON u.tenant = d.tenant AND u.user_id = d.user_id WHERE d.token_hash = ?", (hashed(token),))
-        if d is None or d["expires_at"] <= now:
+        if d is None or d["expires_at"] <= now or d["created_at"] + DEVICE_ENDS <= now:
             return None
         if now - d["seen_at"] >= SEEN_EVERY:
             self.store.run("UPDATE devices SET seen_at = ?, expires_at = ? WHERE device_id = ?",
@@ -195,7 +196,8 @@ class SignIn:
 
     def devices(self, tenant: str, user_id: str) -> list[dict]:
         rows = self.store.all("SELECT device_id AS id, name, shared, let_in_by, created_at, seen_at FROM devices "
-                              "WHERE tenant = ? AND user_id = ? AND expires_at > ? ORDER BY seen_at DESC, device_id", (tenant, user_id, self._now()))
+                              "WHERE tenant = ? AND user_id = ? AND expires_at > ? AND created_at > ? ORDER BY seen_at DESC, device_id",
+                              (tenant, user_id, self._now(), self._now() - DEVICE_ENDS))
         return [{**r, "shared": bool(r["shared"])} for r in rows]
 
     def sign_out(self, tenant: str, user_id: str, device_id: str | None = None) -> int:
