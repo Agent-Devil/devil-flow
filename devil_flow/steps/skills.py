@@ -65,7 +65,7 @@ def call_claude(ctx, model: str, system: str, user: str, schema: dict, max_token
         out["effort"] = "low"
     body = {"model": model, "max_tokens": max_tokens, "system": system, "output_config": out,
             "messages": [{"role": "user", "content": user}]}
-    headers = {"x-api-key": ctx.secret("anthropic_api_key"), "anthropic-version": "2023-06-01", "content-type": "application/json"}
+    headers = {"x-api-key": ctx.secret("anthropic_api_key", base), "anthropic-version": "2023-06-01", "content-type": "application/json"}
     try:
         _, raw = outgoing.call("POST", base + "/v1/messages", headers, json.dumps(body).encode(), 120)
         return json.loads(raw.decode())

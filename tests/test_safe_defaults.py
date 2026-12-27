@@ -1,17 +1,15 @@
 """What holds on a server where nobody has set anything special."""
-import datetime as dt
 import re
 import socket
 
 import pytest
 
 from devil_flow import api as api_module
-from devil_flow import cli
-from devil_flow.admin_keys import AdminKeys, make
 from devil_flow.api import Api, _for_the_log
 from devil_flow.crowd import Crowd, address
 from devil_flow.errors import ApprovalError
 from devil_flow.lock import money_lock
+from devil_flow.our_people import OurPeople, WrongKeys
 from devil_flow.signin import DEVICE_ENDS, DEVICE_LASTS
 from devil_flow.access import Users
 from tests.test_api import call, serve
@@ -34,47 +32,37 @@ def at(engine):
         srv.shutdown()
 
 
-def test_named_keys_replace_the_shared_one(at, engine, monkeypatch):
-    key, entry = make("asha", 30)
-    old, gone = make("old", 1, dt.date(2020, 1, 1))
-    monkeypatch.setenv("DEVIL_FLOW_ADMIN_KEYS", f"{entry}, {gone},")
+def test_named_keys_can_replace_the_shared_one(at, engine, monkeypatch):
+    ours = OurPeople(engine)
+    key, late = ours.add("asha", 30), ours.add("old", 1)
+    engine.clock.advance(2 * 86400)
     _, base = at()
-    for bad in ("t0ken", old, key + "x", "", entry.rpartition(":")[2]):
+    for bad in (late, key + "x", ""):
         assert call(base, "GET", "/cases", headers={"Authorization": f"Bearer {bad}"})[0] == 401
+    assert call(base, "GET", "/cases", headers={"Authorization": f"Bearer {key}"})[0] == 200
+    assert call(base, "GET", "/cases", headers={"Authorization": "Bearer t0ken"})[0] == 200
+    monkeypatch.setenv("DEVIL_FLOW_MASTER_LOGIN", "off")
+    _, base = at()
+    assert call(base, "GET", "/cases", headers={"Authorization": "Bearer t0ken"})[0] == 401
     assert call(base, "GET", "/cases", headers={"Authorization": f"Bearer {key}"})[0] == 200
 
 
-def test_keys_that_can_not_be_read_open_nothing(at, monkeypatch, capsys):
-    monkeypatch.setenv("DEVIL_FLOW_ADMIN_KEYS", "asha:2099-01-01:abc, b:2099-02-31:" + "0" * 64)
-    _, base = at()
-    assert call(base, "GET", "/cases", headers={"Authorization": "Bearer t0ken"})[0] == 401
-    assert capsys.readouterr().out.count("opens nothing") == 2
-
-
-def test_the_last_day_counts():
-    key, entry = make("asha", 2, dt.date(2026, 12, 27))
-    keys = AdminKeys(entry)
-    assert [keys.who(key, dt.date(2026, 12, d)) for d in (27, 29, 30)] == ["asha", "asha", None]
-    for name, days in (("Asha", 5), ("a:b", 5), ("a", 0), ("a", 5000)):
-        with pytest.raises(ValueError):
-            make(name, days)
-
-
-def test_a_case_says_which_key_was_used(at, engine, team, monkeypatch, capsys):  # noqa: F811
+def test_a_case_says_which_key_was_used(at, engine, team, capsys):  # noqa: F811
     one(engine)
-    key, entry = make("asha", 30)
-    monkeypatch.setenv("DEVIL_FLOW_ADMIN_KEYS", entry)
+    key = OurPeople(engine).add("asha", 30)
     _, base = at()
     cid = ask(engine, team)
     code, _ = call(base, "POST", f"/cases/{cid}/cancel", {"actor": "somebody else", "reason": "test"}, {"Authorization": f"Bearer {key}"})
-    assert code == 200 and "cancel: done with the admin key asha" in api_module.audit.report(engine, cid) and engine.verify_chain(cid)[0]
+    assert code == 200 and "cancel: done with the key of our own asha" in api_module.audit.report(engine, cid) and engine.verify_chain(cid)[0]
     assert "key=asha" in capsys.readouterr().out
 
 
-def test_the_command_that_makes_a_key(capsys):
-    cli.main(["admin-key", "asha", "--days", "5"])
-    out = capsys.readouterr().out
-    assert AdminKeys(re.search(r"asha:\S+", out)[0]).who(re.search(r"dfa_\S+", out)[0]) == "asha"
+def test_wrong_keys_are_counted_for_the_caller_the_proxy_names(at, engine, monkeypatch):
+    monkeypatch.setenv("DEVIL_FLOW_CLIENT_HEADER", "X-From")
+    _, base = at()
+    head = {"X-From": "203.0.113.9", "X-Forwarded-For": "198.51.100.1", "Authorization": "Bearer wrong"}
+    assert call(base, "GET", "/cases", headers=head)[0] == 401
+    assert [r["address"] for r in WrongKeys(engine).report()] == ["203.0.113.9"]
 
 
 def test_money_needs_the_lock_until_the_owner_says_otherwise(engine, team, monkeypatch):  # noqa: F811
@@ -158,8 +146,8 @@ def test_a_stranger_can_not_make_us_take_a_large_body(at):
 
 def test_the_log_keeps_no_way_in():
     line = _for_the_log('"GET /approve?id=apr_1&d=approve&sig=abc123 HTTP/1.1" 200 -')
-    assert "abc123" not in line and "id=apr_1" in line and line.endswith('HTTP/1.1" 200 -')
-    assert _for_the_log("/personal/x /webhooks/whatsapp?hub.verify_token=s3cret") == "/personal/*** /webhooks/whatsapp?hub.verify_token=***"
+    assert "abc123" not in line and "/approve?*** " in line and line.endswith('HTTP/1.1" 200 -')
+    assert _for_the_log("/personal/x /webhooks/whatsapp?hub.verify_token=s3cret") == "/personal/*** /webhooks/whatsapp?***"
     assert _for_the_log("a\r\nb\x1b[2Jc") == "a\\x0d\\x0ab\\x1b[2Jc"
 
 
