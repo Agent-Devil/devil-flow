@@ -19,6 +19,7 @@ def problem_list(found: dict) -> str:
     out = ["# What costs the most", "",
            "Time and cost come from a fixed formula on what staff said, so they are estimates. Where staff disagreed, both "
            "ends are shown and the lower one sets the rank.", "",
+           "This is what the work costs today, not what automating it would save: checking and upkeep still take time.", "",
            "| # | Work | Department | Hours a month | Cost a month | Fit for automation | Risk |", "|---|---|---|---|---|---|---|"]
     for p in found["problems"]:
         out.append(f"| {p['rank']} | {_cell(p['name'])} | {', '.join(p['departments'])} | {_num(p['hours_per_month'])} | "
