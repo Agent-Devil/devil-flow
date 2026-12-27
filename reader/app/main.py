@@ -5,19 +5,21 @@ GET  /health   is it up, which engines are available
 GET  /         tiny upload page for trying it by hand
 
 Settings (environment variables):
-  READER_TOKEN       if set, every /read call must send header  Authorization: Bearer <token>
+  READER_TOKEN       every /read call must send header  Authorization: Bearer <token>. Without it /read is closed
+  READER_OPEN        set to 1 to open /read without a token, on your own computer only
   ANTHROPIC_API_KEY  enables engine=claude
   READER_MODEL       Claude model for engine=claude (default claude-opus-5-5)
   MAX_UPLOAD_MB      upload size limit (default 20)
 """
+import hmac
 import os
 import sys
 import tempfile
 import time
 
 from fastapi.concurrency import run_in_threadpool
-from fastapi import FastAPI, File, Header, HTTPException, Query, UploadFile
-from fastapi.responses import HTMLResponse
+from fastapi import FastAPI, File, HTTPException, Query, UploadFile
+from fastapi.responses import HTMLResponse, JSONResponse
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 from devil_reader.reader import Reader, load_config  # noqa: E402
@@ -32,13 +34,51 @@ STARTED = time.time()
 import asyncio  # noqa: E402
 SLOTS = asyncio.Semaphore(int(os.environ.get("READER_SLOTS", str(max(1, os.cpu_count() or 1)))))
 
-app = FastAPI(title="Devil.ai Reader", version="0.1")
+FORM_ROOM = 64 * 1024  # what the form around the file may add
+SAFE = {b"x-content-type-options": b"nosniff", b"referrer-policy": b"no-referrer", b"cache-control": b"no-store",
+        b"x-frame-options": b"DENY", b"strict-transport-security": b"max-age=31536000"}
 
 
-def _auth(authorization):
+def _may_read(authorization: str) -> bool:
     tok = os.environ.get("READER_TOKEN")
-    if tok and authorization != f"Bearer {tok}":
-        raise HTTPException(401, "missing or wrong token")
+    if not tok:
+        return os.environ.get("READER_OPEN") == "1"
+    return hmac.compare_digest(authorization.encode(), f"Bearer {tok}".encode())
+
+
+class Door:
+    """Looks at the token and the size before any of the file is taken in, and adds the safe headers to every answer."""
+
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http":
+            return await self.app(scope, receive, send)
+
+        async def safe_send(message):
+            if message["type"] == "http.response.start":
+                there = {k.lower() for k, _ in message["headers"]}
+                message = {**message, "headers": [*message["headers"], *((k, v) for k, v in SAFE.items() if k not in there)]}
+            await send(message)
+
+        if scope["method"] == "POST":
+            heads = {k.decode("latin-1").lower(): v.decode("latin-1") for k, v in scope["headers"]}
+            length = heads.get("content-length", "")
+            no = None
+            if not _may_read(heads.get("authorization", "")):
+                no = (401, "missing or wrong token")
+            elif not (length.isascii() and length.isdigit()):
+                no = (411, "send the length of the body (Content-Length)")
+            elif int(length) > MAX_MB * 1024 * 1024 + FORM_ROOM:
+                no = (413, f"the limit is {MAX_MB:g} MB")
+            if no:
+                return await JSONResponse({"detail": no[1]}, status_code=no[0])(scope, receive, safe_send)
+        await self.app(scope, receive, safe_send)
+
+
+app = FastAPI(title="Devil.ai Reader", version="0.1", docs_url=None, redoc_url=None, openapi_url=None)
+app.add_middleware(Door)
 
 
 @app.get("/health")
@@ -48,9 +88,7 @@ def health():
 
 
 @app.post("/read")
-async def read(file: UploadFile = File(...), engine: str = Query("rules", pattern="^(rules|claude)$"),
-               authorization: str | None = Header(None)):
-    _auth(authorization)
+async def read(file: UploadFile = File(...), engine: str = Query("rules", pattern="^(rules|claude)$")):
     if engine == "claude" and not os.environ.get("ANTHROPIC_API_KEY"):
         raise HTTPException(503, "claude engine needs ANTHROPIC_API_KEY on the server")
     ext = os.path.splitext(file.filename or "")[1].lower()

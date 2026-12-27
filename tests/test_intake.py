@@ -92,7 +92,7 @@ def test_bad_entries_are_refused_with_the_reason(site, body, wrong):
 def test_a_huge_entry_is_refused(site):
     engine, base, key, _ = site
     code, _ = call(base, "POST", "/intake", raw=b" " * (MAX_BYTES + 1), headers=key)
-    assert code == 400 and engine.cases() == []
+    assert code == 413 and engine.cases() == []
 
 
 def test_the_doors_key_opens_nothing_else(site):

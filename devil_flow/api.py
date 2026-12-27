@@ -1,6 +1,7 @@
 """HTTP API (standard library only). Run with: python -m devil_flow serve
 
-Admin routes need "Authorization: Bearer $DEVIL_FLOW_API_TOKEN".
+Admin routes need "Authorization: Bearer <key>", with a named key from `python -m devil_flow admin-key` (admin_keys.py) or,
+while there are none, $DEVIL_FLOW_API_TOKEN.
 
   POST /flows                              publish a flow document            -> {flow, version}
                                            (refused if it gets a past correction wrong)
@@ -133,6 +134,8 @@ from .counter import Counter, Turn
 from .counter import door_route as counter_door, person_route as counter_route
 from .discovery import booking, call_page
 from .discovery.sarvam import default_voice
+from .admin_keys import AdminKeys
+from .crowd import Crowd, address
 from .errors import AccessDenied, ApprovalError, FlowInvalid, TenantBreach
 from .points import NotReady
 from .flow import advice, parse_flow
@@ -145,6 +148,19 @@ SILENCE = 30  # seconds a caller may send nothing
 LONGEST_HEAD = 60  # seconds for the first line and all headers
 LONGEST_BODY = 300  # seconds for a whole body to come in: 5 MB over a slow mobile line takes two minutes
 LONGEST_SEND = 300  # seconds for our answer to go out, to a slow phone too
+STRANGERS_BODY = 65_536  # bytes we take from a caller before we know who it is
+MOST_AT_ONCE = 256  # callers inside at the same moment; each has a thread
+BIG_FROM_ANYONE = ("/interview/", "/webhooks/", "/bridge/", "/personal/")  # these check the caller themselves
+SAFE = {"X-Content-Type-Options": "nosniff", "Referrer-Policy": "no-referrer", "Cache-Control": "no-store", "X-Frame-Options": "DENY",
+        "Strict-Transport-Security": "max-age=31536000"}
+APPROVE_PAGE = {"Content-Security-Policy": "default-src 'none'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'"}
+
+
+def _for_the_log(line: str) -> str:
+    """One line, without the parts of an address that let somebody in."""
+    line = re.sub(r"/(interview|personal)/\S+", r"/\1/***", line)
+    line = re.sub(r"(?i)([?&](?:sig|token|key|code|hub\.verify_token)=)[^&\s]*", r"\1***", line)
+    return "".join(c if c.isprintable() else "\\x%02x" % ord(c) for c in line)
 
 
 class _Incoming(io.RawIOBase):
@@ -180,7 +196,15 @@ class Server(ThreadingHTTPServer):
 
     def process_request(self, request, client_address):
         with self._free:
-            self._busy += 1
+            full = self._busy >= MOST_AT_ONCE
+            self._busy += not full
+        if full:
+            try:
+                request.settimeout(1)
+                request.sendall(b"HTTP/1.0 503 Service Unavailable\r\nRetry-After: 5\r\nContent-Length: 0\r\n\r\n")
+            except OSError:
+                pass
+            return self.shutdown_request(request)
         super().process_request(request, client_address)
 
     def process_request_thread(self, request, client_address):
@@ -524,8 +548,10 @@ class Api:
         self.demo = demo  # demo_login.DemoLogin, or None: no made-up company on this server
         self.token = token
         self.insecure = insecure
-        if not token and not insecure:
-            raise RuntimeError("set DEVIL_FLOW_API_TOKEN (or pass --insecure-dev for local testing)")
+        self.keys = AdminKeys.from_env()
+        self.crowd = Crowd()
+        if not token and not self.keys and not insecure:
+            raise RuntimeError("set DEVIL_FLOW_ADMIN_KEYS or DEVIL_FLOW_API_TOKEN (or pass --insecure-dev for local testing)")
 
     def handler(self):
         api = self
@@ -547,11 +573,25 @@ class Api:
                     self._incoming.end = None  # the body has its own limit
                     self.connection.settimeout(SILENCE)
             answered = False
+            _sent = frozenset()
+            admin = None  # the name of the admin key, once it was checked
 
             def log_message(self, fmt, *args):  # quieter logs, no bodies
-                print("%s %s" % (self.address_string(), re.sub(r"/(interview|personal)/\S+", r"/\1/***", fmt % args)))
+                by = getattr(self, "admin", None)
+                print("%s %s%s" % (self.address_string(), _for_the_log(fmt % args), f" key={by}" if by else ""))
+
+            def send_response(self, *a, **k):
+                self._sent = frozenset()
+                super().send_response(*a, **k)
+
+            def send_header(self, name, value):
+                self._sent = self._sent | {name.lower()}
+                super().send_header(name, value)
 
             def end_headers(self):
+                for k, v in SAFE.items():  # unless the page has its own
+                    if k.lower() not in self._sent:
+                        self.send_header(k, v)
                 self.answered = True
                 super().end_headers()
 
@@ -571,7 +611,7 @@ class Api:
                     raise _BadRequest(411, "send the length of the body (Content-Length)")
                 n = int(self.headers.get("Content-Length") or 0)
                 if not 0 <= n <= limit:
-                    raise ValueError("body too large")
+                    raise _BadRequest(413, "body too large")
                 raw, end = bytearray(), time.monotonic() + LONGEST_BODY
                 self.connection.settimeout(SILENCE)
                 try:
@@ -588,6 +628,10 @@ class Api:
                     self.connection.settimeout(LONGEST_SEND)
                 return bytes(raw)
 
+            def _size(self) -> int:
+                said = self.headers.get("Content-Length") or "0"
+                return int(said) if said.isascii() and said.isdigit() else 0
+
             def _json(self, raw: bytes, anything: bool = False):
                 body = json.loads(raw or b"{}", parse_constant=_no_number)
                 if not anything and not isinstance(body, dict):
@@ -597,8 +641,24 @@ class Api:
             def _admin(self) -> bool:
                 if api.insecure:
                     return True
-                got = (self.headers.get("Authorization") or "").removeprefix("Bearer ").strip()
+                got = self._key()
+                if api.keys is not None:
+                    self.admin = api.keys.who(got)
+                    return self.admin is not None
                 return bool(api.token) and same(got, api.token)
+
+            def _key(self) -> str:
+                return (self.headers.get("Authorization") or "").removeprefix("Bearer ").strip()
+
+            def _person(self):
+                got = self._key()
+                return Users(api.engine).login(got) or Counter(api.engine).turn(got) or (api.demo.login(got) or api.demo.turn(got) if api.demo else None)
+
+            def _with_key(self, case_id: str, did: str) -> None:
+                """In the case's own record: which admin key did this. The name in the body is only what the caller says."""
+                if self.admin:
+                    with api.engine.store.tx():
+                        api.engine._append(case_id, "admin_key_used", None, {"key": self.admin, "did": did})
 
             def _bridge_tenant(self) -> str | None:
                 tenant = self.headers.get("X-Bridge-Tenant") or ""
@@ -640,8 +700,12 @@ class Api:
                 path = u.path.rstrip("/") or "/"
                 eng = api.engine
                 try:
+                    if path != "/health" and not api.crowd.lets_in(address(self.client_address[0], self.headers)):
+                        return self._send(429, {"error": "too many requests; wait a moment"}, headers={"Retry-After": "5"})
                     if path == "/intake" and method == "POST":
                         return self._intake()
+                    if method == "POST" and not path.startswith(BIG_FROM_ANYONE) and self._size() > STRANGERS_BODY and not (self._admin() or self._person()):
+                        return self._send(401, {"error": "missing or wrong API token"})
                     raw = self._body() if method == "POST" else b""
                     if path == "/health":
                         ok = api.worker is None or api.worker.alive()
@@ -660,7 +724,8 @@ class Api:
                         return self._approve_page(method, q, raw)
                     if path == "/webhooks/whatsapp":
                         if method == "GET":
-                            if q.get("hub.mode") == "subscribe" and q.get("hub.verify_token") == os.environ.get("DEVIL_FLOW_WA_VERIFY_TOKEN"):
+                            wanted = os.environ.get("DEVIL_FLOW_WA_VERIFY_TOKEN")
+                            if wanted and q.get("hub.mode") == "subscribe" and same(q.get("hub.verify_token"), wanted):
                                 return self._send(200, q.get("hub.challenge", ""), "text/plain")
                             return self._send(403, {"error": "bad verify token"})
                         secret = os.environ.get("DEVIL_FLOW_WA_APP_SECRET", "")
@@ -694,8 +759,7 @@ class Api:
                             return self._send(200, opened)
                     # ---------------- admin routes
                     if not self._admin():
-                        got = (self.headers.get("Authorization") or "").removeprefix("Bearer ").strip()
-                        session = Users(eng).login(got) or Counter(eng).turn(got) or (api.demo.login(got) or api.demo.turn(got) if api.demo else None)
+                        session = self._person()
                         if session:
                             body = self._json(raw) if method == "POST" else {}
                             code, res, *ctype = person_route(session, method, path, q, body)
@@ -719,6 +783,8 @@ class Api:
                     if path == "/cases" and method == "POST":
                         cid, created = eng.start_case(body["flow"], body.get("trigger") or {}, tenant=body.get("tenant", "default"),
                                                       config=body.get("config"), actor=body.get("actor"))
+                        if created:
+                            self._with_key(cid, "start")
                         return self._send(201 if created else 200, {"case_id": cid, "created": created})
                     if path == "/cases" and method == "GET":
                         return self._send(200, {"cases": eng.cases(q.get("status"), q.get("flow"))})
@@ -726,7 +792,10 @@ class Api:
                         return self._send(200, {"approvals": eng.approvals(q.get("case"), q.get("status"))})
                     m = re.fullmatch(r"/approvals/(apr_[0-9a-f]+)/decide", path)
                     if m and method == "POST":
-                        return self._send(200, eng.decide(m.group(1), body["approver"], body["decision"], body["sig"], body.get("note")))
+                        settled = eng.decide(m.group(1), body["approver"], body["decision"], body["sig"], body.get("note"))
+                        if self.admin:
+                            self._with_key(eng.store.one("SELECT case_id FROM approvals WHERE approval_id = ?", (m.group(1),))["case_id"], body["decision"])
+                        return self._send(200, settled)
                     m = re.fullmatch(r"/cases/(case_[0-9a-f]+)(/[a-z_/]+)?", path)
                     if m:
                         cid, rest = m.group(1), m.group(2) or ""
@@ -738,10 +807,12 @@ class Api:
                             return self._send(200, audit.report(eng, cid), "text/markdown")
                         if rest == "/cancel" and method == "POST":
                             eng.cancel(cid, body["actor"], body["reason"])
+                            self._with_key(cid, "cancel")
                             return self._send(200, {"ok": True})
                         m2 = re.fullmatch(r"/steps/([a-z][a-z0-9_]*)/resolve", rest)
                         if m2 and method == "POST":
                             eng.resolve(cid, m2.group(1), body["action"], body["actor"], body.get("output"), body.get("note"))
+                            self._with_key(cid, f"resolve {m2.group(1)}")
                             return self._send(200, {"ok": True})
                     return self._send(404, {"error": "not found"})
                 except FlowInvalid as e:
@@ -793,7 +864,7 @@ class Api:
                             f"<form method=post><input type=hidden name=id value='{html.escape(aid)}'>"
                             f"<input type=hidden name=d value='{d}'><input type=hidden name=sig value='{html.escape(sig)}'>"
                             f"<label>Note <input name=note></label> <button>Confirm: {d}</button></form>")
-                    return self._send(200, page, "text/html")
+                    return self._send(200, page, "text/html", headers=APPROVE_PAGE)
                 note = {k: v[0] for k, v in urllib.parse.parse_qs(raw.decode()).items()}.get("note")
                 try:
                     res = api.engine.decide(aid, row["approver"], d, sig, note)
