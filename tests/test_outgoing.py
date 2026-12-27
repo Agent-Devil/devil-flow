@@ -64,7 +64,8 @@ def test_only_web_addresses(engine, url):
 
 @pytest.mark.parametrize("ip,bad", [("169.254.169.254", True), ("::ffff:169.254.169.254", True), ("fd00:ec2::254", True), ("fe80::1%eth0", True),
                                     ("10.0.0.5", False), ("127.0.0.1", False), ("93.184.216.34", False)])
-def test_the_address_of_the_servers_own_keys(ip, bad):
+def test_the_address_of_the_servers_own_keys(ip, bad, monkeypatch):
+    monkeypatch.setenv("DEVIL_FLOW_PRIVATE_OK", "10.0.0.0/8, 127.0.0.1")
     class Sock:
         closed = False
 
@@ -95,6 +96,10 @@ class At:
 
 @pytest.mark.parametrize("ip", ["127.0.0.1", "10.0.0.5", "192.168.1.1", "::1", "fd12::1", "0.0.0.0"])
 def test_a_site_outside_can_not_send_us_inside(ip, monkeypatch):
+    monkeypatch.delenv("DEVIL_FLOW_PRIVATE_OK")
+    with pytest.raises(outgoing.NotAllowed):
+        outgoing._Trail().check(At(ip))
+    monkeypatch.setenv("DEVIL_FLOW_PRIVATE_OK", ip)
     trail = outgoing._Trail()
     trail.check(At(ip))  # a client's own system, called on purpose
     trail.check(At("93.184.216.34"))
