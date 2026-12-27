@@ -104,6 +104,7 @@ class AgentWorkStep(StepType):
         from ..agent_run import Limits, Look, Run
         from ..agents import instructions
         from ..discovery.llm import DEFAULT_MODEL, STAND_INS
+        from ..key_places import HOME
         from ..privacy import Masker
 
         if ((ctx.config.get("ai") or {}).get("agents")) is not True:
@@ -126,7 +127,7 @@ class AgentWorkStep(StepType):
         job = Job(ctx, run, looks, changes, schema, limits, int(lim.get("proposals", 3)))
         about = "" if p.get("about") is None else "\n\n" + json.dumps(masker.mask(p["about"]), ensure_ascii=False, default=str)
         end = job.go(p.get("model") or DEFAULT_MODEL, masker.text(instructions(p.get("agent") or "worker")) + STAND_INS,
-                     masker.text(p["job"]) + about, ctx.secret("anthropic_api_key", address), address)
+                     masker.text(p["job"]) + about, ctx.secret("anthropic_api_key", address or HOME["anthropic_api_key"]), address)
         if "waits" in end:
             raise Suspend(f"waiting until people have decided what the agent proposed in {end['waits']['case']}", **end["waits"])
         ctx.note("the AI agent is done", masked=dict(masker.counts))
