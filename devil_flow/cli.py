@@ -414,6 +414,13 @@ class Worker:
             self.leaving.wait(self.poll)
 
 
+def cmd_admin_key(args):
+    from .admin_keys import VARIABLE, make
+    key, entry = make(args.name, args.days)
+    print(f"The key, shown only now:\n  {key}\nAdd this to {VARIABLE} (several are separated by commas), then restart:\n  {entry}\n"
+          "Once that is set, DEVIL_FLOW_API_TOKEN no longer opens anything.")
+
+
 def cmd_serve(args):  # pragma: no cover
     from .api import Api
     eng = _engine(args)
@@ -476,6 +483,9 @@ def main(argv=None):
         return sp
 
     add("keygen", cmd_keygen, "print a new master key for DEVIL_FLOW_MASTER_KEY")
+    sp = add("admin-key", cmd_admin_key, "make an admin key with a name and a last day")
+    sp.add_argument("name")
+    sp.add_argument("--days", type=int, default=90)
     add("init", cmd_init, "create the database tables")
     add("types", cmd_types, "list step types")
     sp = add("validate", cmd_validate, "check a flow file without publishing")

@@ -492,7 +492,7 @@ function company(co) {
   part(box, 'What you picked', co.picked.map(p => pickedCard(p, co)));
   if (co.problems.length) {
     if (!co.up_to_date) box.append(el('p', 'We are updating this list with new interviews. You can pick again when it is ready.'));
-    part(box, 'What costs the most', [el('p', 'These are estimates from what your staff told us. Pick the one to fix first.', 'soft'), ...co.problems.map(p => problemCard(p, co))]);
+    part(box, 'What costs the most', [el('p', 'These are estimates of what the work costs today, from what your staff told us. They are not savings. Pick the one to fix first.', 'soft'), ...co.problems.map(p => problemCard(p, co))]);
   } else box.append(el('p', (co.people.agreed ? co.people.finished + ' of ' + co.people.agreed + ' interviews finished. ' : '') + 'The list of problems shows up here once our team has checked it.', 'soft'));
 }
 function fill(id, items, make, empty) {

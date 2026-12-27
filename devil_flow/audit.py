@@ -25,6 +25,7 @@ SUMMARY = {
     "step_skipped": lambda d: f"Skipped: {d.get('reason')}",
     "step_waiting": lambda d: f"Waiting: {d.get('reason')}",
     "step_retry_scheduled": lambda d: f"{d.get('error')}; retry in {d.get('delay_s')} s",
+    "admin_key_used": lambda d: f"{d.get('did')}: done with the admin key {d.get('key')}",
     "step_failed": lambda d: f"Failed ({d.get('kind')}): {d.get('error')}",
     "step_resolved": lambda d: f"Resolved by hand ({d.get('action')}): {d.get('note')}",
     "system_away": lambda d: f"{d.get('system')} is away. Steps waiting for it: {d.get('waiting')}",
