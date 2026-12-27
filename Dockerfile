@@ -2,9 +2,9 @@
 # Laptop:  docker build -t devil-flow . && docker run -p 8080:8080 -e DEVIL_FLOW_MASTER_KEY=... -e DEVIL_FLOW_API_TOKEN=... devil-flow
 FROM python:3.12-slim
 WORKDIR /srv
-COPY pyproject.toml README.md ./
+COPY pyproject.toml README.md constraints.txt ./
 COPY devil_flow devil_flow
-RUN pip install --no-cache-dir ".[postgres,ai]"
+RUN pip install --no-cache-dir -c constraints.txt ".[postgres,ai]"
 COPY flows flows
 RUN useradd --create-home app && mkdir -p /data && chown app /data
 USER app
