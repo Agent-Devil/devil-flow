@@ -101,6 +101,18 @@ def wants(text="Hello", n=1):
     return [call("publish_post", {"text": text}, n)]
 
 
+def test_the_key_goes_only_where_the_owner_allows(world, monkeypatch):
+    from devil_flow.access import Users
+    Users(world.engine).add("default", "boss", "owner")
+    cid = world.start()
+    assert "the owner has to say first" in world.why(cid) and not world.model.requests
+    seen = []
+    monkeypatch.setattr(agent_graph.Job, "go", lambda job, *a: seen.append(a[-2:]) or {"waits": {"case": "x"}})
+    del world.config["claude"]  # Claude's own address needs no yes
+    world.start()
+    assert seen == [("sk-ant-practice-key", None)]
+
+
 # ---------------------------------------------------------------------- the whole way
 
 def test_it_looks_proposes_waits_and_ends(world):
