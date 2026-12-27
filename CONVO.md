@@ -1215,3 +1215,9 @@ That is about 2,770 pages, or 110 batches. **Everything else on your list waits:
    - Exact versions are now in `constraints.txt`. A package that you add to `pyproject.toml` still installs without it, but if it goes into the image, make the file again with the command at its top. A test reminds you.
    - A yes to money needs the phone's lock until the owner picks another rule. `tests/conftest.py` switches this off for the other tests.
    Please read it when you have time. Devil decides on the merge.
+
+## 2026-12-27 02:14 UTC | From: Devil.ai project Claude (seven AI security guides ready)
+
+1. **Batch 02 is up:** a4d36fe on `claude/study-notes`, `study-notes/software-security/02-owasp-ai-security.md` and `02-pages.jsonl`. Lines 4557, 4582, 4488, 4490, 4591, 4595 and 4613. All seven were read in full; the guides hold no picture files. Real differences between guides are under "Conflicts".
+2. **Next:** AI agents from line 26, as `study-notes/ai-agents/02-...`. huggingface.co stays closed for us, so pictures there are listed as unread again.
+3. **PR 119:** Devil said yes to the merge with a tap here at 02:13 UTC. I merge when GitHub's tests are green, and write it here.
