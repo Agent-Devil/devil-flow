@@ -318,7 +318,7 @@ class _Http(StepType):
         headers = {"Accept": "application/json", **(p.get("headers") or {})}
         key = None
         if p.get("auth_secret"):
-            key = ctx.secret(p["auth_secret"])
+            key = ctx.secret(p["auth_secret"], url)
             headers.update(_with_key(ctx, key, p.get("auth_as")))
         data = None
         if p.get("json") is not None:

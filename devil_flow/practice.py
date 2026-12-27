@@ -63,6 +63,8 @@ import urllib.request
 import wave
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
+from . import outgoing
+
 STAND_IN_MODEL = "practice-stand-in (not a real model)"
 
 
@@ -542,9 +544,11 @@ class PracticeServer:
 
     def start(self) -> "PracticeServer":
         threading.Thread(target=self.httpd.serve_forever, daemon=True, name="practice-world").start()
+        outgoing.STAND_INS.add(self.httpd.server_address[:2])
         return self
 
     def stop(self):
+        outgoing.STAND_INS.discard(self.httpd.server_address[:2])
         self.httpd.shutdown()
         self.httpd.server_close()
 

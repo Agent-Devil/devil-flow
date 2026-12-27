@@ -19,7 +19,7 @@ from .discovery import booking, handover
 from .engine import Engine
 from .errors import AccessDenied, ApprovalError, FlowInvalid, StepError
 from .flow import advice, parse_flow
-from .security import new_master_key
+from .security import new_master_key, sign
 from .storage import MB
 from .store import open_store
 
@@ -181,7 +181,8 @@ def cmd_decide(args):
     if row is None:
         sys.exit("no such approval")
     try:
-        _print(eng.decide(args.approval, args.approver or row["approver"], args.decision, args.sig, args.note))
+        _print(eng.decide(args.approval, args.approver or row["approver"], args.decision, args.sig or sign(args.approval, args.decision), args.note,
+                          via="the command line on our server"))
     except ApprovalError as e:
         sys.exit(f"refused: {e}")
 
@@ -414,13 +415,6 @@ class Worker:
             self.leaving.wait(self.poll)
 
 
-def cmd_admin_key(args):
-    from .admin_keys import VARIABLE, make
-    key, entry = make(args.name, args.days)
-    print(f"The key, shown only now:\n  {key}\nAdd this to {VARIABLE} (several are separated by commas), then restart:\n  {entry}\n"
-          "Once that is set, DEVIL_FLOW_API_TOKEN no longer opens anything.")
-
-
 def cmd_serve(args):  # pragma: no cover
     from .api import Api
     eng = _engine(args)
@@ -452,12 +446,26 @@ def cmd_serve(args):  # pragma: no cover
     srv.serve_forever()
 
 
+def cmd_ours(args):
+    from .our_people import OurPeople
+    ours = OurPeople(_engine(args))
+    if args.action == "list":
+        for p in ours.list():
+            print(f"{p['name']:<20} until {dt.datetime.fromtimestamp(p['expires_at'], dt.timezone.utc):%Y-%m-%d}")
+    elif not args.name:
+        raise SystemExit("say who")
+    elif args.action == "add":
+        print(f"Key of {args.name} (shown once, valid {args.days:g} days):\n{ours.add(args.name, args.days)}")
+    else:
+        print("removed" if ours.remove(args.name) else "there is no such person")
+
+
 def cmd_practice(args):  # pragma: no cover
     from .practice import PracticeServer
     secret = os.environ.get("DEVIL_FLOW_WA_APP_SECRET")
     srv = PracticeServer(args.host, args.port, seed=args.seed, webhook_url=args.webhook_url, app_secret=secret)
     print(f"Practice world on {srv.url} (stand-ins for Instagram, WhatsApp, a CRM, a shop, storage, a database, Claude)")
-    print("Tenant config that points flows at it:")
+    print("The program that runs the flows needs DEVIL_FLOW_PRIVATE_OK=127.0.0.1 to reach it. Tenant config that points flows at it:")
     _print(srv.config())
     srv.httpd.serve_forever()
 
@@ -483,9 +491,6 @@ def main(argv=None):
         return sp
 
     add("keygen", cmd_keygen, "print a new master key for DEVIL_FLOW_MASTER_KEY")
-    sp = add("admin-key", cmd_admin_key, "make an admin key with a name and a last day")
-    sp.add_argument("name")
-    sp.add_argument("--days", type=int, default=90)
     add("init", cmd_init, "create the database tables")
     add("types", cmd_types, "list step types")
     sp = add("validate", cmd_validate, "check a flow file without publishing")
@@ -521,10 +526,10 @@ def main(argv=None):
     sp.add_argument("--out")
     sp = add("approvals", cmd_approvals, "list approvals")
     sp.add_argument("--status", default="pending")
-    sp = add("decide", cmd_decide, "approve or reject (with the signature from the request)")
+    sp = add("decide", cmd_decide, "approve or reject on the server, in the approver's name")
     sp.add_argument("approval")
     sp.add_argument("decision", choices=["approve", "reject"])
-    sp.add_argument("sig")
+    sp.add_argument("sig", nargs="?", help="not needed on the server itself")
     sp.add_argument("--approver")
     sp.add_argument("--note")
     sp = add("resolve", cmd_resolve, "unstick a step that needs a person")
@@ -568,6 +573,10 @@ def main(argv=None):
     sp.add_argument("tenant")
     sp.add_argument("door", nargs="?")
     sp.add_argument("--file", help="JSON settings of the door, for add")
+    sp = add("ours", cmd_ours, "give one of Devil.ai's own people a key with their name on it, take it away, or list them (our_people.py)")
+    sp.add_argument("action", choices=["add", "remove", "list"])
+    sp.add_argument("name", nargs="?")
+    sp.add_argument("--days", type=float, default=30)
     add("rotate-secrets", cmd_rotate, "after changing the master key, encrypt every secret with the new one")
     add("storage", cmd_storage, "how full the database is, for all clients together (storage.py)")
     sp = add("serve", cmd_serve, "run the HTTP API")

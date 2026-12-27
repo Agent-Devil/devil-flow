@@ -168,7 +168,7 @@ def test_a_private_task_goes_out_without_its_words_and_keeps_them_in_the_app(eng
 def test_the_facts_do_not_go_out_by_whatsapp(engine, team):
     start(engine, team, {"g": gate("Leave for Imran?")})
     (m,) = [m for m in engine.outbox() if m["channel"] == "whatsapp"]
-    assert SECRET not in json.dumps(m, default=str) and m["body"]["approve"]["sig"]
+    assert SECRET not in json.dumps(m, default=str) and '"sig"' not in json.dumps(m, default=str)
 
 
 def test_an_answer_by_whatsapp_carries_no_technical_note(engine, team):

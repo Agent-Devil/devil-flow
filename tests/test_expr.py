@@ -74,3 +74,6 @@ def test_phone_numbers_get_one_spelling(typed, want):
 
 def test_phone_takes_another_country():
     assert expr.evaluate("phone('55 1234 5678', '52')", {}) == "+525512345678"
+    for free, want in (("1800 123 4567", "+9118001234567"), ("1860-500-1234", "+9118605001234"), ("+1 800 123 4567", "+18001234567"),
+                       ("001 800 123 4567", "+18001234567"), ("1 415 555 0100", "+14155550100")):
+        assert expr.evaluate(f"phone('{free}')", {}) == want  # India's free lines, not numbers in America

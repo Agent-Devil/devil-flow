@@ -358,7 +358,7 @@ def _phone(x, country="91") -> str:
     if not text.startswith("+"):
         international = digits.startswith("00")
         digits = digits.lstrip("0")
-        if len(digits) == 10 and not international:
+        if (len(digits) == 10 or str(country) == "91" and re.fullmatch(r"18[06]0\d{7}", digits)) and not international:  # 1800 and 1860: India's free lines
             digits = str(country) + digits
     return "+" + digits if 11 <= len(digits) <= 15 else text
 

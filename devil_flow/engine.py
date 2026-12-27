@@ -39,6 +39,7 @@ from .contacts import ops
 from .errors import (AccessDenied, ApprovalError, DataError, FlowInvalid, PermanentError, StepError, Suspend,
                      TenantBreach, TransientError)
 from .flow import Flow, canonical, parse_flow, validate
+from .key_places import KeyPlaces
 from .lock import needs_lock
 from .limits import may_decide
 from .security import SecretStore, mask, scrub, sign, verify
@@ -130,12 +131,14 @@ class Ctx:
         the same idempotency key, so after an unclear failure the call may simply be sent again."""
         return self.engine._effect(self, name, fn, resend_safe)
 
-    def secret(self, name: str) -> str:
-        """The key to send. One that runs out is fetched anew first (renewed.py)."""
+    def secret(self, name: str, place: str) -> str:
+        """The key to send to `place`, an address. One that runs out is fetched anew first (renewed.py). The client's owner has
+        to have said yes to the address (key_places.py)."""
         found = renewed.current(self.engine.secrets, self.tenant, name)
         if found is None:
             raise PermanentError(f"secret '{name}' is not set for tenant '{self.tenant}'")
         self.hide(*found[1])
+        KeyPlaces(self.engine, self.tenant).check(name, found[0], place, self.case_id)
         return found[0]
 
     def hide(self, *values: str) -> None:
@@ -1114,15 +1117,16 @@ class Engine:
 
     def _ask_approver(self, case_id: str, aid: str, a: dict, request: dict) -> None:
         to = a.get("channel", request["channel"])
-        # The facts stay inside, except on our own console. Whoever wants them opens the app.
+        # The facts stay inside, and so do the codes that make an answer count: this text is stored and can end up in a log.
+        # The sender makes the codes when a message with buttons goes out (channels.py).
         other = request.get("for")
         gone = other and self.store.one("SELECT 1 AS x FROM former_users WHERE tenant = (SELECT tenant FROM cases WHERE case_id = ?) AND user_id = ?",
                                         (case_id, other))
         text = request["message"] + (f" (for {other}, who {'has left' if gone else 'is away'})" if other else "")
-        body = {"kind": "approval_request", "approval_id": aid, "text": text, **({"facts": request["facts"]} if to == "console" else {}),
+        body = {"kind": "approval_request", "approval_id": aid, "text": text,
                 **({"picture": request["picture"]} if request.get("picture") else {}),
-                "approve": {"decision": "approve", "sig": sign(aid, "approve")},
-                "reject": {"decision": "reject", "sig": sign(aid, "reject")}}
+                "approve": {"decision": "approve"},
+                "reject": {"decision": "reject"}}
         locked = needs_lock(self.store, self.case(case_id)["tenant"], request)
         by_ai = proposals.of(self, case_id) is not None  # a message doesn't show what it wrote
         if request.get("failed") or locked or by_ai:  # not a thing to say yes to from a message
