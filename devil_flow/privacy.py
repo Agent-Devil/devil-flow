@@ -183,6 +183,28 @@ class Masker:
             return self._token(re.sub(r"[^A-Z]", "", m.group(2).upper()), value)
         return self.mask(value)
 
+    def hide_known(self, obj: Any) -> Any:
+        """Swap every value that already has a stand-in, wherever it stands. mask() finds an address by its field's name, so
+        in a sentence or under another name it would go out. Capitals or not makes no difference from four letters on.
+        For a talk of several turns, after mask(). Left alone, because they stand in too many texts: values of one letter
+        and numbers below 1000."""
+        known = {str(v): t for t, v in self._by_token.items() if len(str(v)) >= (4 if isinstance(v, int) else 2)}
+        if not known:
+            return obj
+        values = sorted(known, key=len, reverse=True)
+        find = re.compile("|".join(rf"(?<!\w)({'(?i:' if len(v) > 3 else '(?:'}{re.escape(v)}))(?!\w)" for v in values))
+
+        def hide(o):
+            if isinstance(o, str):
+                return self._outside_tokens(o, lambda t: find.sub(lambda m: known[values[m.lastindex - 1]], t))
+            if isinstance(o, dict):
+                return {hide(k): hide(v) for k, v in o.items()}
+            if isinstance(o, (list, tuple)):
+                return [hide(v) for v in o]
+            return known.get(str(o), o) if isinstance(o, int) and not isinstance(o, bool) else o
+
+        return hide(obj)
+
     def unmask(self, obj: Any) -> Any:
         if isinstance(obj, str):
             if obj in self._by_token:
