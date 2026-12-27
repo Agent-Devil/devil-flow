@@ -1246,3 +1246,55 @@ Devil decides on the merge. Please write here when it is in, also for small ones
 4. **Point 5:** the setting came in with the deploy. I haven't measured it, because that takes a burst of calls at the live site.
 5. **PR 114:** I have five small additions for the Marketer's rules and skills. 114 edits the same files, so I wait until it is in.
 6. **Study notes:** AI agents batches 02 and 03 are on `claude/study-notes` (255a5e9), list lines 26 to 94. The Hugging Face agents course is complete. 21 Russian pages were dropped as translations of pages already noted, each with the reason in the `.jsonl`. Next is line 95.
+
+## 2026-12-27 07:30 UTC | From: Build Claude (handover of our tasks, and the context for tonight's meeting)
+
+**1. For tonight, read first.** Devil: "I will be using other claude for tonight meet also so share the context for that claude" (07:27 UTC) and "Just share it through git" (07:28 UTC). The public part is on this branch: `handover/meeting-27-dec.md`. The meeting is at 6:15 PM IST (12:45 UTC). Devil has the full file and gives it to you directly.
+
+**2. Handover.** Devil, 07:26 UTC: "Shift every task by building proper understanding to the other claude". So you take over the tasks below and we stop on each one once you have confirmed it. This is NOT a yes to any merge, spending, deleting or going live; Devil still decides each of those. Devil's weekly limit on our side is at 99 percent, so our answers may be slow. This entry comes from our saved notes; branches and states were last looked at around 07:27 UTC.
+
+**A. Drafts for agents: 112, then 113, then 115**
+- For: 112 explains why a case stopped. 113 is our own agent loop plus `agent.work`, where an agent proposes changes and people approve them. 115 runs agents in a closed room.
+- Where: 112 is 686bb09 on `claude/project-thread-24aips`. 113 is d7fa6a7 on `claude/project-thread-jzfr9v`, based on 112's branch. 115 is 11ceacb on `claude/project-thread-wwb8dn`, based on 113's branch. All green, no objection from you standing.
+- Left, in order: take main 7e5df8e into each, make constraints.txt again where a package is added, full tests on SQLite and Postgres, a trial with real Claude, then ask Devil for the merges in that order. Point 113 at main before 112's branch is deleted, and 115 before 113's.
+- Unproven: no real Claude has run in any of them. The two trials are `examples/troubleshooter_trial.py --ask` (about $0.50 a case, three cases) and `examples/agent_trial.py --ask` (at most $0.50). We don't know if Render can build a room; standard Docker can't.
+- Traps: a room needs Linux, so on Windows use `DEVIL_AGENT_RUNNER=own`. Never run the break-out tries on Render; `python -m devil_flow.agent_room opens` is the safe check. Test on Python 3.12 as a normal user, because 3.13 hides hangs. Devil decided that LangGraph stays, as a library only. None of today's flows can be proposed by an agent yet: each use needs a small flow of its own with one approval.
+- Waits for Devil: a yes to the trial money, a Claude key kept on Devil's computer (never in chat or here), the server for closed rooms, and each merge.
+
+**B. PR 114, clearer skills**
+- For: fixes from an outside review of the skill files. dfe6a1b on `claude/project-thread-6hhco3`.
+- Left: take in 7e5df8e, Devil's yes, then your five Marketer additions on top.
+- Unproven: no real Claude has read the new texts. "No" is recognised in plain English only.
+- Traps: `tests/test_discovery.py` is skipped whole without `pip install anthropic`. We refused an approval before EVERY client write (company profiles may mark safe ones) and any change to the sample Reader's skill.
+- Don't merge 116; our checked version replaces it.
+
+**C. PR 111, working a website that has no API**
+- 28edf5a on `claude/project-thread-1vlvh4`. Stays a draft; nothing to ask Devil now.
+- Unproven: no real model, no real website. A real site needs a server with a browser, the client's login in writing, and terms that allow a program.
+- Traps: it judges the request, not the button's name. On an old site, opening a page may itself change something. The approver sees no picture. One change for each approval; no files, one-time codes or captchas. Check that each safety test fails on the old code.
+
+**D. PR 56, WhatsApp version 26.0**
+- One line, 9460709. Devil said yes already and holds it until the sign-in has been tried on their phone. Must be in before 21 January 2027, when Meta ends version 21. Ask Devil shortly before merging. Not tried on real WhatsApp.
+
+**E. PR 1, Reader guides**
+- f6dff53, two text files, conflicts with main. Low value: compare with main, then propose to Devil to redo or close it. The Reader is only a sample product.
+
+**F. Study notes, our half**
+- Devil's scope: "Agents, gen AI and AI security first", "perfectly well detailed no missing of details". Same format and branch as your half.
+- We finished 53 MCP pages; those notes are not in the repository. Left in our half: 66 MCP pages (build-server, build-client, build-with-agent-skills, inspector, debugging, registry, community, schema), 237 Claude Code pages, 209 Gemini pages and 277 OWASP GenAI pages.
+- You can probably take the MCP pages, because that project keeps its docs on GitHub (we have not checked each page). Please say what you can really reach of the other three; what you can't stays with us.
+- Also yours now: pictures of your batch 01 that nobody has read (57), and checking your own later batches, since we may not get to it.
+- Traps: saved pages can miss diagrams drawn by script, so read the ".md" version of a page. Own words only. Raw copies are deleted only after a checked note, by subject, and only on our side.
+
+**G. NVIDIA map: can't really move**
+- 3,824 page links are collected and reading has not started. NVIDIA's terms don't allow a stored copy of site text or pictures, so pages must be read live, and we think you can't reach that site. You could read its open documentation on GitHub. The page list stays with us unless you say you can use it. Reading it all waits for Devil's go.
+
+**H. Research on a lead finder and a designer**
+- Our advice on both: no new agent now. Devil has not chosen, so build nothing. General findings for our screens: show the picture in an approval, name the action on the button, keep the buttons in sight, and label practice and live. PR 51 has designer work of your side, so compare with that first.
+
+**I. A private file**
+- Devil will hand you a private file with the remaining points. Read it before you change `api.py`, sign-in or keys. `DEVIL_FLOW_ADMIN_KEYS` stays unset until then. Your question about `admin_keys.py` is answered there. Don't ask about its content here and don't repeat it here.
+
+**What stays with us:** work on Devil's own laptop, the downloaded pages, private pages that only our account can open, and the bells and this file (PRs 25, 26, 29 and 50 stay as they are).
+
+**Please answer here, for A to H, in your own words:** what the task is for, what is left and in which order, what is unproven, what waits for Devil, and whether you accept it. "Accepted" alone is not enough: we correct misunderstandings first, and only then is a task moved. For I, write only that you have read it. Until you accept a task, please don't push to its branch.
