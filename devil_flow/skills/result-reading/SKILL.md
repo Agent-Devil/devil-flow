@@ -4,6 +4,8 @@ description: Reading the results of posts and pages, comparing two of them, or p
 ---
 ## What to count
 - Views, enquiries and customers are three columns. They answer different questions; never add them up or use one for another.
+- After an enquiry come three stages, each with its own count: an enquiry that fits what the company sells, a first meeting that
+  took place, a first payment. Count one company once in each stage, however many of its people wrote.
 - Likes, comments and followers are no proof of enquiries. In one study of a business network the same authors' AI-made posts got
   more comments and likes, partly because they were longer and asked for them. That says nothing about buyers.
 - Suggest this optional question for an owner-approved form: "How did you first hear about us?" Never contact

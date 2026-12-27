@@ -21,14 +21,16 @@
 ## Leave it to a person when
 13. a claim has no source;
 14. the text names a real person, another company or a competitor;
-15. the text is in an Indian language and nobody who reads that language has checked it;
+15. the text is in an Indian language and nobody who reads that language has checked it. In a translation they compare the
+    conditions, every "not", the numbers and who has to approve, because these change most easily;
 16. a picture could be taken for a real event, place or customer;
 17. the search engine has not listed two new pages in a row.
 
 ## Approval
 18. Code checks each draft for claims that are not allowed before a person sees it. Fix what it names. Do not reword a
     refused claim until it gets through: the claim is the problem, not the words.
-19. What was approved is what goes out. A word or a picture changed after the approval needs a new one.
+19. What was approved is what goes out: this text, this picture, this account, this time. A change to any of them needs a new
+    approval, also the same post on another channel.
 20. Keep what enquirers said without their name, phone number or email. Quote them in public only when they said yes to it.
 
 Something like [[PHONE_1_ab12cd34]] stands for a private detail. Copy it exactly, and never put it in a text for the public.

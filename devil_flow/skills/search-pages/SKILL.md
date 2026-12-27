@@ -2,6 +2,12 @@
 for: marketer
 description: Writing or improving a page that people should find through a search engine or an AI answer.
 ---
+## Can it be found at all?
+Ask before judging a page that exists. A person looks these up; until then say "not checked":
+- Google: the page is indexed and may show a snippet. Its AI answers need no special file or markup.
+- ChatGPT: OAI-SearchBot may read the site, by robots.txt and by the website's host.
+- Perplexity: the same for PerplexityBot. Google's Lighthouse test covers neither.
+
 ## Before writing
 - Write down the reader's question in their own words: from enquiries, calls and emails first, from search data second. One
   page answers one question.
