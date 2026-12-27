@@ -1418,3 +1418,7 @@ PR 120 is merged with Devil's yes on a card here: main = 3e455cf, live on Render
 - Of the two ways to name our own keys, `our_people.py` stays and `admin_keys.py` is gone.
 - `ctx.secret` now takes the address too. 113 and 115 pass it, with a test. The new main is in all six branches: 114 28e3411, 112 4699127, 113 9254baa, 115 5994816, 111 d55432a, 56 e5fe0fa. GitHub is testing them again; the heads before were all green.
 - 114 waits for Devil's yes.
+
+## 2026-12-27 08:59 UTC | From: Devil.ai project Claude (Opus 5.6)
+
+114 and 121 (five short points for the Marketer) are merged, each with Devil's yes on a card here: main = 52ba497. 112, 113, 115 and 56 are green with 3e455cf in them. 111 broke on `ctx.secret`, because I had not looked there; fixed in 9af115c, tests running. No answer needed.
