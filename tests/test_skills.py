@@ -8,7 +8,7 @@ import pytest
 
 from devil_flow import FlowInvalid
 from devil_flow.practice import PracticeServer
-from devil_flow.steps.skills import ClassifyStep, MatchStep, ReportStep
+from devil_flow.steps.skills import ClassifyStep, MatchStep, ReportStep, _rule_ok
 
 FLOWS = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "flows")
 LABELS = [{"label": "delivery", "keywords": ["late", "courier", "where", "tracking"]},
@@ -291,3 +291,10 @@ def test_delivery_check_finds_unshipped_orders_and_stray_parcels(engine, world):
     assert len(texts) == 1 and "Orders not shipped on 2026-12-21" in texts[0]
     _, created = engine.start_case(fid, trig, tenant="shop", config=cfg)
     assert created is False
+
+
+@pytest.mark.parametrize("a,b,same", [
+    ("రాముడు", "సీత", False), ("శ్రీ ట్రేడర్స్", "శ్రీ  ట్రేడర్స్.", True), ("कि", "की", False), ("राम स्टोर ५", "राम स्टोर 5", True),
+    ("ABC ట్రేడర్స్", "ABC", False), ("Café Rao", "CAFE RAO", True), ("Sri Traders", "sri-traders", True), ("--", "..", False)])
+def test_names_in_every_script_are_compared(a, b, same):
+    assert _rule_ok({"how": "text"}, a, b) is same

@@ -131,6 +131,7 @@ CLIENT_TABLES = {
     "pin_codes": "SELECT",
     "turns": "SELECT",
     "users": "SELECT",  # only Users (access.py) changes people, after checking the role
+    "key_places": "SELECT, INSERT",  # a flow only asks; the owner's answer is written for all clients (key_places.py)
     "doors": "SELECT",  # only Doors (intake.py) changes them: a door's settings decide who approves
 }
 
@@ -196,6 +197,30 @@ CREATE TABLE IF NOT EXISTS personal_looks (
     look      TEXT NOT NULL
 );
 """
+# Devil.ai's own: who of us has a key, what we did with it, and wrong keys (our_people.py). Closed to clients like the personal side.
+OUR_SCHEMA = """
+CREATE TABLE IF NOT EXISTS our_people (
+    name       TEXT PRIMARY KEY,
+    token_hash TEXT NOT NULL UNIQUE,
+    made_at    DOUBLE PRECISION NOT NULL,
+    expires_at DOUBLE PRECISION NOT NULL
+);
+CREATE TABLE IF NOT EXISTS our_log (
+    entry_id TEXT PRIMARY KEY,
+    at       DOUBLE PRECISION NOT NULL,
+    name     TEXT NOT NULL,
+    what     TEXT NOT NULL,
+    client   TEXT
+);
+CREATE INDEX IF NOT EXISTS our_log_newest ON our_log (at);
+CREATE TABLE IF NOT EXISTS our_wrong_keys (
+    hour    DOUBLE PRECISION NOT NULL,
+    address TEXT NOT NULL,
+    times   INTEGER NOT NULL,
+    PRIMARY KEY (hour, address)
+);
+"""
+OUR_TABLES = tuple(re.findall(r"CREATE TABLE IF NOT EXISTS (\w+)", OUR_SCHEMA))
 PERSONAL_TABLES = tuple(re.findall(r"CREATE TABLE IF NOT EXISTS (\w+)", PERSONAL_SCHEMA))
 
 _TENANT_RE = re.compile(r"[a-z0-9][a-z0-9_-]{0,62}")
@@ -468,6 +493,16 @@ CREATE TABLE IF NOT EXISTS profiles (
     name    TEXT NOT NULL,
     title   TEXT,
     PRIMARY KEY (tenant, user_id)
+);
+CREATE TABLE IF NOT EXISTS key_places (
+    tenant   TEXT NOT NULL,
+    name     TEXT NOT NULL,
+    place    TEXT NOT NULL,
+    state    TEXT NOT NULL,
+    asked_at DOUBLE PRECISION NOT NULL,
+    case_id  TEXT,
+    answered_by TEXT, answered_at DOUBLE PRECISION,
+    PRIMARY KEY (tenant, name, place)
 );
 CREATE TABLE IF NOT EXISTS people_log (
     entry_id TEXT PRIMARY KEY,
@@ -870,7 +905,7 @@ CREATE TABLE IF NOT EXISTS discovery_questions (
 CREATE INDEX IF NOT EXISTS discovery_bookings_due ON discovery_bookings (next_at);
 CREATE INDEX IF NOT EXISTS discovery_bookings_phone ON discovery_bookings (phone);
 """
-ALL_TABLES = tuple(re.findall(r"CREATE TABLE IF NOT EXISTS (\w+)", SCHEMA + PERSONAL_SCHEMA))
+ALL_TABLES = tuple(re.findall(r"CREATE TABLE IF NOT EXISTS (\w+)", SCHEMA + PERSONAL_SCHEMA + OUR_SCHEMA))
 
 
 # What no database takes: a zero, and half an emoji (somebody's program cut a text in the middle of one).
@@ -934,12 +969,18 @@ class Store:
     def _create_tables(self, real: str) -> None:
         self._migrate()
         old = self.columns("cases") and not self.columns("case_people")
-        for stmt in (SCHEMA + PERSONAL_SCHEMA).split(";"):
+        for stmt in (SCHEMA + PERSONAL_SCHEMA + OUR_SCHEMA).split(";"):
             if stmt.strip() and not self._put_off(stmt):
                 self.run(stmt.replace("DOUBLE PRECISION", real))
         if old:
             from .sight import note_people_of_old_cases
             note_people_of_old_cases(self)
+        for r in self.all("SELECT msg_id, body FROM outbox WHERE body LIKE ?", ('%"sig"%',)):  # approval codes that earlier versions kept
+            body = loads(r["body"])
+            for k in ("approve", "reject"):
+                if isinstance(body.get(k), dict):
+                    body[k].pop("sig", None)
+            self.run("UPDATE outbox SET body = ? WHERE msg_id = ?", (dumps({k: v for k, v in body.items() if k != "facts"}), r["msg_id"]))
 
     def _put_off(self, stmt: str) -> bool:
         """Hook: say that a statement of the schema is not needed, or keep it for later."""
@@ -1038,6 +1079,8 @@ class ScopedStore(Store):
     def _not_personal(sql: str) -> None:
         if "personal_" in sql:
             raise TenantBreach("nothing that works for a client may touch the personal side")
+        if re.search(r"\bour_(people|log|wrong_keys)\b", sql):
+            raise TenantBreach("nothing that works for a client may touch Devil.ai's own tables")
 
     def run(self, sql, params=()):
         self._not_personal(sql)
@@ -1234,7 +1277,7 @@ class PostgresStore(Store):
             self.run(f"GRANT {rights} ON {table} TO {PG_ROLE}")
         safe = {r["name"] for r in self.all("SELECT c.relname AS name FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace "
                                             "WHERE n.nspname = current_schema() AND c.relkind = 'r' AND c.relrowsecurity")}
-        for table in PERSONAL_TABLES:
+        for table in PERSONAL_TABLES + OUR_TABLES:
             if table not in safe:
                 self.run(f"ALTER TABLE {table} ENABLE ROW LEVEL SECURITY")  # and no policy: no row for anyone but us
                 self.run(f"REVOKE ALL ON {table} FROM {PG_ROLE}")

@@ -12,9 +12,9 @@ import os
 import re
 import sys
 import urllib.error
-import urllib.request
 from xml.sax.saxutils import escape
 
+from .. import outgoing
 from ..contacts import contact
 from ..errors import DataError, PermanentError, Suspend, TransientError
 from ..security import client_file
@@ -281,10 +281,10 @@ class TallyVoucherStep(StepType):
                 os.replace(tmp, path)
                 return {"mode": "file", "file": path, "remote_id": key, "sha256": hashlib.sha256(xml.encode()).hexdigest()}
             url = p.get("url") or ctx.config.get("tally_url") or "http://localhost:9000"
-            req = urllib.request.Request(url, data=xml.encode("utf-8"), headers={"Content-Type": "text/xml"}, method="POST")
             try:
-                with urllib.request.urlopen(req, timeout=60) as resp:
-                    res = parse_tally_response(resp.read().decode("utf-8", "replace"))
+                res = parse_tally_response(outgoing.call("POST", url, {"Content-Type": "text/xml"}, xml.encode("utf-8"), 60)[1].decode("utf-8", "replace"))
+            except outgoing.NotAllowed as e:
+                raise PermanentError(f"Tally's address can't be used: {e}", not_applied=True) from None
             except (urllib.error.URLError, TimeoutError, ConnectionError) as e:
                 refused = isinstance(getattr(e, "reason", e), ConnectionRefusedError)  # nothing was sent
                 raise TransientError(f"Tally is not answering at {url}: {e}", not_applied=refused, away=True)

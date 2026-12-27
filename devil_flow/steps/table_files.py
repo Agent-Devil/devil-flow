@@ -18,6 +18,7 @@ import re
 import threading
 import time
 
+from .. import outgoing
 from ..errors import DataError, PermanentError, TransientError
 from ..security import client_file
 from .base import StepType
@@ -226,7 +227,12 @@ class TableFilesStep(StepType):
             return client_file(ctx.tenant, url, required=True), None
         if not (p.get("access_key_secret") and p.get("secret_key_secret") and p.get("region")):  # never the server's own login
             raise PermanentError("an S3 bucket needs access_key_secret, secret_key_secret and region", not_applied=True)
-        options = {"AWS_ACCESS_KEY_ID": ctx.secret(p["access_key_secret"]), "AWS_SECRET_ACCESS_KEY": ctx.secret(p["secret_key_secret"]),
+        place = p.get("endpoint_url") or f"https://s3.{p['region']}.amazonaws.com"
+        try:
+            outgoing.look_up(place)  # deltalake makes its own connections
+        except outgoing.NotAllowed as e:
+            raise PermanentError(f"the storage's address can't be used: {e}", not_applied=True) from None
+        options = {"AWS_ACCESS_KEY_ID": ctx.secret(p["access_key_secret"], place), "AWS_SECRET_ACCESS_KEY": ctx.secret(p["secret_key_secret"], place),
                    "AWS_REGION": p["region"], "max_retries": "2", "retry_timeout": "20s", "connect_timeout": "5s", "timeout": "60s"}
         if p.get("endpoint_url"):
             options.update(AWS_ENDPOINT_URL=p["endpoint_url"], AWS_ALLOW_HTTP=str(p["endpoint_url"].startswith("http://")).lower())
