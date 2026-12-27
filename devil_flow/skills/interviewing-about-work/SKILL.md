@@ -16,3 +16,5 @@ Leave unknown time open. Do not press someone who skips a question.
 
 For each system, sheet or database they name, get what they use it for as it comes up. Whatever is still open about tools,
 data, connections and cost is asked at the end.
+
+If the same information is kept in more than one place, ask which copy counts when they differ.
