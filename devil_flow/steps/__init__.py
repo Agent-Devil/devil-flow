@@ -1,3 +1,4 @@
+from .agent import AgentWorkStep
 from .base import FunctionStep, Registry, StepType
 from .core import (ApprovalGateStep, ClaimKeyStep, FailStep, HttpGetStep, HttpPostStep, HumanTaskStep,
                    SetStep)
@@ -18,7 +19,7 @@ def default_registry() -> Registry:
     for cls in (SetStep, FailStep, ClaimKeyStep, HumanTaskStep, ApprovalGateStep, HttpGetStep, HttpPostStep,
                 ClassifyStep, MatchStep, ReportStep, RecallStep, RememberStep,
                 TableFilesStep, PostCheckStep, TextCheckStep, SourceCheckStep, ResultsCountStep, MarketerPostStep,
-                ReaderStep, GstChecksStep, PayablesPlanStep, TallyVoucherStep, PayoutStep, NotifyStep):
+                ReaderStep, GstChecksStep, PayablesPlanStep, TallyVoucherStep, PayoutStep, NotifyStep, AgentWorkStep):
         r.add(cls())
     return r
 

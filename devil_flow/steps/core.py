@@ -371,6 +371,7 @@ class _Http(StepType):
 class HttpGetStep(_Http):
     name = "http.get"
     side_effect = "read"
+    agent_fills = ("query",)
     method = "GET"
     params = {**_Http.params, "query_names": {"type": "object"}, "query_always": {"type": "object"}, "pages": {"type": "object"}}
     description = ("Read from an HTTP API. Put values that come from outside in query, not in the url: {email: \"=trigger.from\"}. "
