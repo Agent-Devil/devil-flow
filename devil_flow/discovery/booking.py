@@ -26,6 +26,7 @@ from ..engine import Engine
 from ..security import sign, verify
 from ..store import dumps, loads
 from .guard import remove_secrets
+from .replies import wants_stop
 from .service import Discovery, NotAllowed, Viewer
 from .wingman import Wingman
 from .when import IST, Hours, Wish, clock_text, read, when_text
@@ -210,10 +211,11 @@ class Booking:
 
     def _typed(self, b: dict, text: str | None, asked_when: bool) -> None:
         said = text or ""
+        stop = bool(_STOP.fullmatch(said)) or wants_stop(said)
         if b["status"] == "done":
-            return self.wingman.typed(b, text, stop=bool(_STOP.fullmatch(said)), later=bool(_LATER.search(said)),
+            return self.wingman.typed(b, text, stop=stop, later=bool(_LATER.search(said)),
                                       thanks=bool(text and _THANKS.fullmatch(text)))
-        if _STOP.fullmatch(said) or _DECLINE.search(said):
+        if stop or _DECLINE.search(said):
             return self._decline(b)
         if b["state"].get("session"):  # the interview has started: only the link helps now
             return None if text and _THANKS.fullmatch(text) else self._send_link(b)

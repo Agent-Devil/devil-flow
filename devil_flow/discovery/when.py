@@ -10,7 +10,10 @@ from __future__ import annotations
 
 import datetime as dt
 import re
+import unicodedata
 from dataclasses import dataclass
+
+from .replies import negative_word
 
 IST = dt.timezone(dt.timedelta(hours=5, minutes=30))
 
@@ -56,7 +59,16 @@ _IN = re.compile(r"\b(?:in|after)\s+(\d{1,3}|an?|half an?)\s*(min(?:ute)?s?|h(?:
 
 
 def read(text: str, now: dt.datetime, hours: Hours = Hours()) -> Wish:
-    t = " " + text.lower().replace("’", "'") + " "
+    t = " " + "".join(str(unicodedata.decimal(c)) if c.isdecimal() else c for c in text.lower().replace("’", "'")) + " "
+    # A recognisable hour in an unreadable sentence is not agreement to a date.
+    # Translate only explicit day tokens for this parser, never a customer's stored message.
+    if negative_word(t):
+        return Wish()
+    t = re.sub(r"(?<!\S)(?:आज|ఈరోజు|నేడు|இன்று|ಇಂದು|ഇന്ന്|আজ|આજે|ਅੱਜ)(?=\s|[,!?.।])", "today", t)
+    t = re.sub(r"(?<!\S)(?:రేపు|repu|நாளை|ನಾಳೆ|നാളെ|उद्या|আগামীকাল|આવતીકાલે)(?=\s|[,!?.।])", "tomorrow", t)
+    t = t.replace("।", " ")
+    if re.search(r"[\u0900-\u0dff]", t):
+        return Wish()
     today = now.date()
     refuses = bool(_REFUSES.search(t))
 

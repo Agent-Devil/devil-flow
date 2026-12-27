@@ -55,7 +55,8 @@ def instructions(agent: str, guide: str | None = None) -> str:
     _, rules = _read(HERE / agent / "RULES.md")
     if guide is not None and guide not in guides(agent):
         raise KeyError(f"'{guide}' is not a skill for the agent '{agent}'")
-    parts = [f"<agent>\n{who}\n</agent>", f"<rules>\n{rules}\n</rules>"]
+    common = _read(HERE / "MEANING.md")[1]
+    parts = [f"<agent>\n{who}\n</agent>", f"<rules>\n{common}\n\n{rules}\n</rules>"]
     parts += [f'<skill name="{s}">\n{skill(s)["text"]}\n</skill>' for s in (*own_skills(agent), *([guide] if guide else []))]
     return "\n\n".join(parts)
 

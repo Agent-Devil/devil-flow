@@ -21,6 +21,8 @@ In this order: a real photo of the thing, a real screenshot, a card with words, 
 Code can't see a spelling mistake, and neither can a model reliably. A card in an Indian language, also in Latin letters, is read
 word by word by a person who reads that language, on the finished picture: letters can also break when they are drawn. Until then
 it is not ready. A changed word needs a new reading.
+- Review the final size and crop, not just the text file. If a letter breaks or the reader finds a typo, hold
+  the card. Correct the text, render it again and request a fresh reading and owner approval for that version.
 
 ## Places and people in made pictures
 Models draw a generic India, or a Western scene with a few Indian things in it. Name the place, the work and the objects, and let

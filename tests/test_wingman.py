@@ -495,6 +495,22 @@ def chat_person(chat):
     return "anita" if chat.phone == ANITA else "farhan"
 
 
+@pytest.mark.parametrize("words,expected", [("వద్దు", "team"), ("नहीं", "team"), ("What is this?", "waiting"),
+                                             ("अभी नहीं", "waiting"), ("అడగండి", "asked"), ("हाँ", "asked")])
+def test_followup_needs_a_clear_yes(engine, world, mapped, words, expected):
+    op, w = operation(mapped, "messages")["id"], mapped.wingman
+    w.ask("Which sheet holds orders?", op, "check-in")
+    who = w.questions("check-in")[0]["person_id"]
+    chat = chat_with(engine, world, ANITA if who == "anita" else FARHAN)
+    chat.run()
+    sent = chat.say(words)
+    assert w.questions("check-in")[0]["status"] == expected
+    assert ("Which sheet holds orders?" in str(sent)) == (expected == "asked")
+    if expected == "asked":
+        chat.say("నాకు తెలియదు")
+        assert w.questions("check-in")[0]["status"] == "team"
+
+
 def test_at_most_three_questions_in_a_row(engine, world, mapped):
     op = operation(mapped, "messages")["id"]
     for i in range(5):

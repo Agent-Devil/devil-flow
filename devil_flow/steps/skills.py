@@ -13,6 +13,7 @@ import datetime as dt
 import io
 import json
 import re
+import unicodedata
 import urllib.error
 
 from .. import outgoing
@@ -23,9 +24,18 @@ from .base import StepType
 
 _STOP = {"a", "an", "the", "or", "and", "of", "to", "for", "is", "in", "on", "about", "with", "it", "my", "our", "i"}
 
+# A narrow English safety check, not a language model. Never infer a different label from a refusal.
+_NEGATIVE_REQUEST = re.compile(
+    r"\b(?:no|(?:do\s+not|don['’]t)(?:\s+(?:want|need|request|issue))?)\s+"
+    r"(?:(?:a|an|the|my)\s+)?", re.I)
+
 
 def _words(s: str) -> set[str]:
-    return {w for w in re.findall(r"[a-z0-9]+", (s or "").lower()) if w not in _STOP and len(w) > 1}
+    # Keep dependent vowel signs and conjuncts together. Normalise only the comparison copy.
+    text = unicodedata.normalize("NFC", (s or "").casefold())
+    tokens = "".join(c if c.isalnum() or unicodedata.category(c).startswith("M") else " "
+                     for c in text if c not in "\u200d\u200c")
+    return {w for w in tokens.split() if w not in _STOP and len(w) > 1}
 
 
 def _as_text(item) -> str:
@@ -135,15 +145,27 @@ class ClassifyStep(StepType):
 
     @staticmethod
     def _rules(labels, text):
+        from ..discovery.replies import negative_word
+
         words = _words(text)
         scores = {}
+        lowered = unicodedata.normalize("NFC", text.casefold()).replace("\u200d", "").replace("\u200c", "")
+        blocked = negative_word(text)
         for lab in labels:
-            kws = [k.lower() for k in lab["keywords"]] or sorted(_words(lab["description"]) | _words(lab["label"]))
-            scores[lab["label"]] = sum(1 for k in kws if (" " in k and k in text.lower()) or k in words)
+            kws = [unicodedata.normalize("NFC", k.casefold()).replace("\u200d", "").replace("\u200c", "").strip()
+                   for k in lab["keywords"] if k.strip()] or sorted(_words(lab["description"]) | _words(lab["label"]))
+            hits = [k for k in kws if (" " in k and k in lowered) or k in words]
+            scores[lab["label"]] = len(hits)
+            if not blocked and hits and any(re.compile(re.escape(k) + r"(?!\w)").match(lowered, m.end())
+                                            for m in _NEGATIVE_REQUEST.finditer(lowered) for k in hits):
+                blocked = True
         total = sum(scores.values())
         best = max(scores, key=scores.get)
         if not total:
             return {"label": None, "confidence": 0.0, "engine": "rules", "scores": scores, "reason": "no keyword found"}
+        if blocked or list(scores.values()).count(scores[best]) > 1:
+            return {"label": None, "confidence": 0.0, "engine": "rules", "scores": scores,
+                    "reason": "Check the negative wording." if blocked else "Several labels fit equally well."}
         return {"label": best, "confidence": round(scores[best] / total, 2), "engine": "rules", "scores": scores,
                 "reason": f"{scores[best]} of {total} keyword hits"}
 
