@@ -1,7 +1,7 @@
 """Delivering outbox messages, and reading replies.
 
 Channels
-  console      prints the message (and, for approvals, the command that approves or rejects)
+  console      prints the message (and, for approvals, the command that answers it on the server, without a code: this goes to a log)
   file         appends one JSON line per message to a file (config: DEVIL_FLOW_OUTBOX_FILE)
   whatsapp     WhatsApp Business Platform (Cloud API). Approval requests carry two buttons whose payloads
                hold the approval id, the decision and its signature. The tenant's access token is a secret
@@ -23,11 +23,13 @@ import json
 import os
 import re
 import urllib.error
-import urllib.request
 
 from .answers import quiet
+from . import outgoing
 from .delivery import Deliveries, SendError, why_not
-from .security import scrub
+from .errors import PermanentError
+from .key_places import KeyPlaces
+from .security import scrub, sign
 from .store import dumps, loads
 
 GRAPH = os.environ.get("DEVIL_FLOW_GRAPH_URL", "https://graph.facebook.com/v26.0")
@@ -84,8 +86,8 @@ class WhatsAppCloud:
         if body.get("message"):  # already in WhatsApp's shape (the interview booking bot)
             msg.update(body["message"])
         elif body.get("kind") == "approval_request" and "approve" in body:  # without buttons it is a text: open the app
-            yes = approval_payload(body["approval_id"], "approve", body["approve"]["sig"])
-            no = approval_payload(body["approval_id"], "reject", body["reject"]["sig"])
+            yes = approval_payload(body["approval_id"], "approve", sign(body["approval_id"], "approve"))
+            no = approval_payload(body["approval_id"], "reject", sign(body["approval_id"], "reject"))
             if self.approval_template:  # one message is all we have, so the picture goes in as a link
                 shown = _pictures(body)
                 picture = f" Picture: {shown[0]}" + (f" (and {len(shown) - 1} more, see the app)" if shown[1:] else "") if shown else ""
@@ -155,11 +157,13 @@ class WhatsAppCloud:
     def _post(self, msg: dict, ref: str | None = None) -> dict:
         if ref:
             msg["biz_opaque_callback_data"] = ref
-        req = urllib.request.Request(f"{self.base_url}/{self.phone_number_id}/messages", data=json.dumps(msg).encode(), method="POST",
-                                     headers={"Authorization": f"Bearer {self.token}", "Content-Type": "application/json"})
         try:
-            with urllib.request.urlopen(req, timeout=30) as resp:
-                raw = resp.read()
+            _, raw = outgoing.call("POST", f"{self.base_url}/{self.phone_number_id}/messages",
+                                   {"Authorization": f"Bearer {self.token}", "Content-Type": "application/json"}, json.dumps(msg).encode(), 30)
+        except outgoing.NotAllowed as e:
+            raise SendError(f"WhatsApp's address can't be used: {e}", "account") from None
+        except outgoing.TooBig:
+            return {}  # it was taken
         except urllib.error.HTTPError as e:
             text = e.read(20_000).decode("utf-8", "replace")
             code, text = _meta_code(text), scrub(text, {self.token})  # Meta repeats a wrong key; this goes to the log and to ops
@@ -242,6 +246,11 @@ class Dispatcher:
         cfg = (engine.case(case_id)["config"] or {}) if case_id else {}
         wa = cfg.get("whatsapp") or via or {}  # a message without a case says which number it goes out from
         token = engine.secrets.get(tenant, "whatsapp_token")
+        if token:
+            try:
+                KeyPlaces(engine, tenant).check("whatsapp_token", token, wa.get("api_base") or GRAPH, case_id)
+            except PermanentError as e:
+                raise SendError(str(e), "account") from None
         if not token or not wa.get("phone_number_id"):
             raise SendError(f"WhatsApp is not set up for tenant {tenant} (secret whatsapp_token, config.whatsapp.phone_number_id)", "account")
         return WhatsAppCloud(token, wa["phone_number_id"], wa.get("approval_template"), wa.get("language", "en"),
@@ -290,11 +299,9 @@ class Dispatcher:
         b = m["body"]
         lines = [f"[{m['channel']} -> {m['recipient']}] {b.get('text', '')}"]
         if b.get("kind") == "approval_request":
-            for k, v in (b.get("facts") or {}).items():
-                lines.append(f"    {k}: {v}")
             lines += [f"    picture: {x}" for x in _pictures(b)]
         if b.get("kind") == "approval_request" and "approve" in b:
             aid = b["approval_id"]
-            lines.append(f"    approve: python -m devil_flow decide {aid} approve {b['approve']['sig']}")
-            lines.append(f"    reject:  python -m devil_flow decide {aid} reject {b['reject']['sig']}")
+            lines.append(f"    approve: python -m devil_flow decide {aid} approve")
+            lines.append(f"    reject:  python -m devil_flow decide {aid} reject")
         return "\n".join(lines)

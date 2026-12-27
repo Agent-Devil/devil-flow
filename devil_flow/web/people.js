@@ -8,12 +8,13 @@ async function organisation() {
   const me = await call('GET', '/me'), boss = me.role === 'owner';
   const staff = me.role !== 'viewer' && me.role !== 'engineer';
   if (me.place) return {me, joining: [], people: [], devices: [], colleagues: staff ? (await call('GET', '/colleagues')).colleagues : [], away: [], locks: {locks: [], from_amount: null}, staff, places: null};
-  const [door, list, mine, with_, gone, locks, shared, morning] = await Promise.all([leads(me) ? call('GET', '/joining') : {joining: []}, boss ? call('GET', '/people') : {people: []}, call('GET', '/devices'),
-    staff ? call('GET', '/colleagues') : {colleagues: []}, staff ? call('GET', '/away') : {away: []}, leads(me) ? call('GET', '/locks') : {locks: [], from_amount: null}, leads(me) ? call('GET', '/places').catch(() => null) : null, staff ? call('GET', '/morning').catch(() => null) : null]);
-  return {me, joining: door.joining, people: list.people, devices: mine.devices, colleagues: with_.colleagues, away: gone.away, locks, staff, places: shared && shared.places, morning};
+  const [door, list, mine, with_, gone, locks, shared, morning, keys] = await Promise.all([leads(me) ? call('GET', '/joining') : {joining: []}, boss ? call('GET', '/people') : {people: []}, call('GET', '/devices'),
+    staff ? call('GET', '/colleagues') : {colleagues: []}, staff ? call('GET', '/away') : {away: []}, leads(me) ? call('GET', '/locks') : {locks: [], from_amount: null}, leads(me) ? call('GET', '/places').catch(() => null) : null, staff ? call('GET', '/morning').catch(() => null) : null, boss ? call('GET', '/key-places') : {places: []}]);
+  return {me, joining: door.joining, people: list.people, devices: mine.devices, colleagues: with_.colleagues, away: gone.away, locks, staff, places: shared && shared.places, morning, keys: keys.places};
 }
 // How many things wait on the Organisation page, for the number on its button.
-const orgCount = o => !o ? 0 : o.joining.length + o.people.filter(p => p.let_in_by).length + o.me.new_devices.length + unheard(o).length;
+const keysAsked = o => (o.keys || []).filter(k => k.state === 'asked');
+const orgCount = o => !o ? 0 : keysAsked(o).length + o.joining.length + o.people.filter(p => p.let_in_by).length + o.me.new_devices.length + unheard(o).length;
 
 async function act(send, done) {
   try { const out = await send(); await load(); if (done) say(done); return out; } catch (err) { say(err.status ? sentence(err.message) : 'No connection. Try again.'); }
@@ -51,6 +52,15 @@ function doorSlip(o) {
 }
 const row = (title, text, ...buttons) => el('li', '', el('div', '', el('b', '', title), text && el('span', '', text)), ...buttons);
 
+// Where a stored key may be sent. Only the owner answers; they can change their mind.
+function keyPart(o) {
+  const say = (k, allow) => askFor({title: (allow ? 'Send' : 'Never send') + ' this key there?', about: el('div', '', el('p', '', 'Key: ' + k.name), el('p', '', 'To: ' + k.place),
+    allow && el('p', 'warn', icon('triangle-alert'), el('span', '', 'Whoever runs that address can use the key. Say yes only if you know it.'))), fields: [], action: allow ? 'Yes, send it' : 'No',
+    send: () => call('POST', '/key-places', {name: k.name, place: k.place, allow}), done: allow ? 'Allowed. Try the stopped work again.' : 'It won\'t be sent there.'});
+  return el('section', '', el('h2', '', 'Where may your keys go?'), el('p', 'mute', 'A flow can send a stored key only where you said yes.'),
+    el('ul', 'rows', ...o.keys.map(k => row(k.place, k.name + (k.state === 'yes' ? ', allowed' : k.state === 'no' ? ', refused' : ', waits for you'),
+      k.state !== 'yes' && button('btn', () => say(k, true), 'Allow'), k.state !== 'no' && button('btn', () => say(k, false), k.state === 'yes' ? 'Stop it' : 'No')))));
+}
 function personSheet(p, o) {
   const name = who(p.person), id = '/people/' + p.user_id;
   sheet(name, el('p', 'mute', [p.person.title, ROLE_WORDS[p.role] || words(p.role)].filter(Boolean).join(', ')),
@@ -73,6 +83,7 @@ function organisationView(o) {
   if (!o) return [el('p', 'mute', 'One moment.')];
   const out = [], boss = o.me.role === 'owner', name = p => who(p.person), unknown = o.people.filter(p => p.let_in_by);
   if (o.joining.length) out.push(doorSlip(o));
+  if (o.keys && o.keys.length) out.push(keyPart(o));
   for (const d of o.me.new_devices) out.push(el('div', 'notice', el('p', '', el('b', '', 'A new phone was signed in as you.')), el('p', '', d.name + ', let in by ' + who(d.let_in_by) + ', ' + since(d.created_at).replace('since ', '') + '.'),
     button('btn', () => act(() => call('POST', '/sign-out', {device: d.id}), 'That phone is signed out.'), 'That wasn\'t me, sign it out')));
   out.push(...unheard(o).map(k => lockNotice(k, o)));

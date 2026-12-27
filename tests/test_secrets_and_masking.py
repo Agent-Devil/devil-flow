@@ -77,7 +77,7 @@ def test_a_secret_echoed_by_an_outside_system_is_never_stored(engine, how):
     engine.secrets.put("kaveri", "crm", KEY)
 
     def leaky(ctx, p):
-        echo = f"you sent Authorization: Bearer {ctx.secret('crm')}"
+        echo = f"you sent Authorization: Bearer {ctx.secret('crm', 'https://crm.example')}"
         if how == "effect":
             return ctx.effect("post", lambda key: {"text": echo})
         if how == "error":
