@@ -48,8 +48,8 @@ class ResultsCountStep(StepType):
     side_effect = "pure"
     params = {"rows": {"type": "list", "required": True}, "rule": {"type": "object"}, "on": {"type": "string"}}
     description = ("Compare results without reading too much into them. rows: a list of {name, views, enquiries} and, where known, customers and "
-                   "author. rule, written before the start: {written, starts, ends (dates like 2026-03-01), least_views (for each row), "
-                   "least_enquiries (all rows together)}. on: the day the numbers were taken. Outputs lines (counts beside every rate), "
+                   "author (for posts, give it for all of them). rule, written before the start: {written, starts, ends (dates like 2026-03-01), "
+                   "least_views (for each row), least_enquiries (all rows together)}. on: the day the numbers were taken. Outputs lines (counts beside every rate), "
                    "decided, winner, verdict (no rule, not finished, too little data, not comparable, no difference shown, or better), why (a "
                    "sentence for a person) and problems (rows that can't be right).")
 
@@ -84,6 +84,8 @@ class ResultsCountStep(StepType):
         authors = {r["author"].casefold() for r in rows if r["author"]}
         if len(authors) > 1:
             return "not comparable", "The posts are by different people. Their followers differ, so this says nothing about the posts.", None
+        if authors and any(not r["author"] for r in rows):
+            return "not comparable", "It is not known who wrote some of the posts, so they may be by different people.", None
         written, starts, ends, now = (_day(x) for x in (rule.get("written"), rule.get("starts"), rule.get("ends"), on))
         views, asked = _count(rule.get("least_views")), _count(rule.get("least_enquiries"))
         if not (written and starts and ends and views and asked):

@@ -14,8 +14,11 @@ For the task "topics". <finds> are things people really said or wrote, each with
 - One topic has one reader, one problem and one next step. "Shop owners" is not a reader yet; "a person who runs two shops
   and counts the stock on paper" is.
 - Say in one sentence what the piece adds that a reader does not already find elsewhere. If you cannot, drop the topic.
-- Every topic belongs to one of the company's key messages. If it fits none, drop it or ask whether a message is missing.
-- Name the finds each topic rests on, and quote them. Code counts how many separate sources agree and sets the confidence.
+- Copy one approved key_message from the company's key_messages. If none fits, put the topic in "dropped" and say
+  whether a message seems to be missing.
+- Name the finds each topic rests on, and quote them. Code counts how many separate sources agree and sets the confidence. It
+  only sees their names, so one complaint that three sites repeat is one find: name the original. A find without a source
+  counts for nothing. A high count does not say how common the problem is.
 
 ## When there are no clients yet
 - Good topics are: how a job is done today, step by step; a test the company did itself, with its numbers; what it learned

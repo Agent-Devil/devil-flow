@@ -202,6 +202,12 @@ def test_more_posts_need_a_clearer_gap():
     assert not count(("A", 20, 1000), *((n, 8, 1000) for n in "BCDEFG"))["decided"]
 
 
+def test_a_post_by_nobody_known_cannot_win_or_lose():
+    result = count(("A", 60, 1000, 3, "Asha"), ("B", 20, 1000, 1, " "))
+    assert result["verdict"] == "not comparable" and result["winner"] is None and len(result["lines"]) == 2
+    assert count(("A", 60, 1000, 3, ""), ("B", 20, 1000, 1, ""))["winner"] == "A"  # pages have no author
+
+
 def test_rows_that_cannot_be_compared():
     assert "different people" in count(("A", 60, 1000, 3, "Asha"), ("B", 20, 1000, 1, "Ravi"))["why"]
     assert count(("A", 60, 1000, 3, "Asha"), ("B", 20, 1000, 1, "asha "))["lines"][1].endswith("(2.0%), 1 became a customer")

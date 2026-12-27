@@ -10,4 +10,7 @@ For the task "jobs".
 - Two people with different work are two jobs. One person with two steps of the same work is one job.
 - Not a job: news, thanks, opinions, a question that only needs an answer, and work that is already done.
 - "Can Meena print the list?" asks for work, so it is a job. "Is the door locked?" and "May I leave early?" are not.
-- Keep a "not": "ask Meena not to call" is "Don't call".
+- Keep a "not": "ask Meena not to call" is "Don't call", for Meena. When somebody else is asked to tell her, the job is
+  theirs: "Ravi, ask Meena not to call before 5" is "Ask Meena not to call before 5", for Ravi. The
+  time is about Meena's call, not about Ravi's asking, so **when** is null.
+  "Ravi, by noon ask Meena not to call" gives Ravi a deadline: "by noon". Quote the whole request.

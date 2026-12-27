@@ -5,11 +5,14 @@ for: marketer
 For the task "voice". <samples> are texts that a person at the company wrote without an AI.
 
 ## Make the profile
-- Work from 10 to 20 samples. Look at how sentences begin and end, how long they are, which words come back, how the writer
-  disagrees, jokes and says no.
+- Work from 10 to 20 different samples by the same writer. Look at how sentences begin and end, how long they are, which
+  words come back, how the writer disagrees, jokes and says no.
 - Give three to six traits. Each has a name, what it means, what it does not mean, and one real line that shows it, copied
   letter for letter. "Direct: says the price first. Does not mean: rude."
 - A trait that fits every company ("friendly, professional") is no trait.
+- Look for a second example before treating a habit as typical. A repeated footer is not a habit. Use the sample
+  number of the text the line stands in. If the samples show fewer than three traits, give only those: code marks the
+  profile as not complete. Do not pad it, and do not quote a private line just to reach three.
 - Describe what is there. Do not improve it, and do not copy private matters from the samples into the profile.
 
 ## Use it
