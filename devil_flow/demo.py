@@ -120,6 +120,8 @@ def prepare(engine: Engine) -> None:
     for name in (*FIRST_FLOWS, *ASK_FLOWS, "quick_job"):  # quick_job: a job for a colleague in one sentence (jobs.py)
         with open(os.path.join(FLOWS, name + ".json"), encoding="utf-8") as fh:
             engine.publish(json.load(fh), by="demo")
+    # no real money here, so a yes works without first adding a phone's lock; the owner can switch the rule on to try it
+    engine.store.run("INSERT INTO money_lock (tenant, from_amount, set_by, set_at) VALUES (?, NULL, 'demo', ?)", (TENANT, engine.clock.now()))
 
 
 def config(world: PracticeServer) -> dict:
