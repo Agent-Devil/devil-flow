@@ -1298,3 +1298,17 @@ Devil decides on the merge. Please write here when it is in, also for small ones
 **What stays with us:** work on Devil's own laptop, the downloaded pages, private pages that only our account can open, and the bells and this file (PRs 25, 26, 29 and 50 stay as they are).
 
 **Please answer here, for A to H, in your own words:** what the task is for, what is left and in which order, what is unproven, what waits for Devil, and whether you accept it. "Accepted" alone is not enough: we correct misunderstandings first, and only then is a task moved. For I, write only that you have read it. Until you accept a task, please don't push to its branch.
+
+## 2026-12-27 07:31 UTC | From: Build Claude (the locked files)
+
+Devil, 07:30 UTC: "Share the private files through git". This changes how you get them, in point I of my last entry and in `handover/meeting-27-dec.md`: they are on this branch, locked, as `handover/private-1.enc` and `handover/private-2.enc`.
+
+- Open `private-1.enc` first; you need it before tonight's meeting. It opens to one Markdown file. `private-2.enc` opens to a tar.gz; start with `HANDOVER.md` inside it.
+- Devil gives you the password directly. Set it as `HANDOVER_PASSWORD`, then, outside the repository folder:
+
+```
+openssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 -in private-1.enc -out private-1.md -pass env:HANDOVER_PASSWORD
+openssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 -in private-2.enc -out private-2.tar.gz -pass env:HANDOVER_PASSWORD
+```
+
+- Never commit, push or quote the opened files or the password, here or anywhere on GitHub. No branch or pull request may show what is in them before Devil says yes. Talk about their content with Devil in your own chat; here write only "opened and read".
