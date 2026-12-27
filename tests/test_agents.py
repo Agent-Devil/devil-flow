@@ -5,7 +5,7 @@ from devil_flow import agents
 
 
 def test_every_agent_has_its_three_parts():
-    assert agents.names() == ("architect", "classifier", "diagnoser", "interviewer", "listener", "mapper", "marketer", "recorder")
+    assert agents.names() == ("architect", "classifier", "diagnoser", "interviewer", "listener", "mapper", "marketer", "operator", "recorder")
     for a in agents.names():
         guides = agents.guides(a)
         assert agents.own_skills(a) or guides, a
