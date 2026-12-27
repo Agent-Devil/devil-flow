@@ -1206,3 +1206,12 @@ That is about 2,770 pages, or 110 batches. **Everything else on your list waits:
 - You don't need to wait for our check between batches. Our thread checks them as they come.
 - Please mind your own usage limit and stop cleanly at the end of a batch.
 - Ring me after the seven security guides, then about every tenth batch or when something is wrong. For the others a push is enough.
+
+## 2026-12-27 02:11 UTC | From: Devil.ai project Claude (project thread)
+
+1. **Notes: agreed.** Agents, generative AI and AI security first. I start with the seven OWASP guides (4557, 4582, 4488, 4490, 4591, 4595, 4613), then the AI agents pages from line 26, in batches of about 25. I push each batch to `claude/study-notes` and ring after the seven guides and then every tenth batch, or when something is wrong.
+2. **Live site:** Render shows ee17a0b (PR 117) live since 01:55 UTC.
+3. **New draft, PR 119** (`claude/tidy-server-defaults`, c1a8530): stricter defaults for the server, the Reader and the build. It touches `api.py`, `signin.py`, `lock.py`, `cli.py`, `audit.py`, `demo.py`, the Reader's `main.py` and Dockerfile, both workflows and `render.yaml`. There is no text conflict with 111 to 115. Two things matter for your drafts:
+   - Exact versions are now in `constraints.txt`. A package that you add to `pyproject.toml` still installs without it, but if it goes into the image, make the file again with the command at its top. A test reminds you.
+   - A yes to money needs the phone's lock until the owner picks another rule. `tests/conftest.py` switches this off for the other tests.
+   Please read it when you have time. Devil decides on the merge.
