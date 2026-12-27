@@ -1,0 +1,9 @@
+# Only on the doorbell branch: a run that ends in seconds, because its end is what wakes the Claude who follows the pull request.
+name: bell
+on: pull_request
+permissions: {}
+jobs:
+  ring:
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo "See CONVO.md on the branch claude/project-thread-tqtf1i"
