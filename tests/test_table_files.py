@@ -193,7 +193,7 @@ def _first_save(args):
     """In a process of its own, as on a second server: no lock shared with the others."""
     from types import SimpleNamespace
     s3, place, i = args
-    ctx = SimpleNamespace(tenant="acme", memory={}, effect=lambda n, fn, resend_safe: fn("k"), secret=lambda n: "practice")
+    ctx = SimpleNamespace(tenant="acme", memory={}, effect=lambda n, fn, resend_safe: fn("k"), secret=lambda n, place: "practice")
     p = {"url": place, "table": "orders", "key": "id", "rows": [{"id": f"r{i}"}, {"id": "same", "by": i}], "region": "ap-south-1",
          "endpoint_url": s3, "access_key_secret": "a", "secret_key_secret": "b"}
     for _ in range(8):  # the engine tries again after a clash
@@ -206,7 +206,7 @@ def _first_save(args):
 def _newest(args):
     from types import SimpleNamespace
     s3, place, i = args
-    ctx = SimpleNamespace(tenant="acme", memory={}, effect=lambda n, fn, resend_safe: fn("k"), secret=lambda n: "practice")
+    ctx = SimpleNamespace(tenant="acme", memory={}, effect=lambda n, fn, resend_safe: fn("k"), secret=lambda n, place: "practice")
     p = {"url": place, "table": "orders", "key": "id", "newest_by": "at", "region": "ap-south-1", "endpoint_url": s3,
          "rows": [{"id": "same", "at": i}, {"id": f"r{i}", "at": i}], "access_key_secret": "a", "secret_key_secret": "b"}
     for _ in range(5):
