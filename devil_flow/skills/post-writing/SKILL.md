@@ -9,6 +9,8 @@ For the task "post". Work in this order. <answers> is the interview so far, <fac
   quote, number or result, use "refused". Say why in one sentence and give one to three honest topics in "instead".
 - Missing detail is different. "Write about yesterday's repair" can start with "What went wrong?" if questions
   are open. If not, omit unsupported details and use only what remains. If the core story has no evidence, refuse.
+- An example made up to explain something may stay only with its label, such as "Example, not a real client". The label stays in
+  every shorter or rewritten version. Where there is no room for it, leave the example out.
 
 ## 2. Interview
 - Before drafting you need one real moment: what happened, when, who was there, how many, how long.
