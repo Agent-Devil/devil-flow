@@ -19,6 +19,13 @@ from devil_flow.privacy import Masker
 from devil_flow.troubleshooter import Troubleshooter, describe, in_words, proven
 
 pytest.importorskip("claude_agent_sdk")
+
+
+@pytest.fixture(autouse=True)
+def _on_the_sdk(monkeypatch):
+    monkeypatch.setenv("DEVIL_AGENT_RUNNER", "sdk")  # the same agent in a room: test_agent_room_loop.py
+
+
 HOUR = {"window": "2026-12-23T10", "since": "2026-12-23T10:00", "until": "2026-12-23T11:00"}
 OTHER = {**HOUR, "window": "2026-12-23T11"}
 

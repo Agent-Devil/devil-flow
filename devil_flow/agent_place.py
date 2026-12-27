@@ -10,7 +10,7 @@ import json
 from .errors import DataError
 from .security import seal, unseal
 
-FORM = 1  # raise it when agent_graph.py asks, saves or goes on in another way. Jobs that wait then stop for a person
+FORM = 2  # raise it when agent_graph.py asks, saves or goes on in another way. Jobs that wait then stop for a person
 
 
 def _info(tenant: str, case_id: str, step_id: str) -> str:
