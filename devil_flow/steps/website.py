@@ -6,7 +6,7 @@
 from __future__ import annotations
 
 import json
-from urllib.parse import urlsplit
+from urllib.parse import urljoin, urlsplit
 
 from .. import website
 from ..agents import instructions
@@ -52,7 +52,8 @@ class _Website(StepType):
     @staticmethod
     def _enter(ctx, p, tab):
         if s := p.get("sign_in"):
-            tab.enter(s, ctx.secret(s["user_secret"]), ctx.secret(s["password_secret"]))
+            place = urljoin(p["site"], s["to"])  # where the form sends them
+            tab.enter(s, ctx.secret(s["user_secret"], place), ctx.secret(s["password_secret"], place))
 
 
 class LookStep(_Website):
