@@ -15,6 +15,7 @@ from devil_flow.api import Api
 from devil_flow.bridge import Bridge
 from devil_flow.channels import Dispatcher, WhatsAppCloud, approval_payload
 from devil_flow.security import sign
+from devil_flow.store import dumps
 
 PEOPLE = {"owner": {"address": "+91 90000 00001", "channel": "whatsapp"}}
 BILL = {"vendor": {"name": "Golconda Electricals", "gstin": "36AAJFG2290B1ZO"}, "invoice_number": "82",
@@ -65,13 +66,10 @@ def test_api_publish_start_decide_audit(api):
     cid = res["case_id"]
     eng.run_until_idle()
     a = call(base, "GET", f"/approvals?case={cid}&status=pending", headers=AUTH)[1]["approvals"][0]
-    # the approval link page
     code, page = call(base, "GET", f"/approve?id={a['approval_id']}&d=approve&sig={sign(a['approval_id'], 'approve')}")
-    assert code == 200 and "Confirm: approve" in page
-    assert call(base, "GET", f"/approve?id={a['approval_id']}&d=approve&sig=00")[0] == 403
-    form = f"id={a['approval_id']}&d=approve&sig={sign(a['approval_id'], 'approve')}&note=fine".encode()
-    code, page = call(base, "POST", "/approve", raw=form, headers={"Content-Type": "application/x-www-form-urlencoded"})
-    assert code == 200 and "settled" in page
+    assert code == 410 and "Open the app" in page  # nobody answers with a link alone
+    assert call(base, "POST", f"/approvals/{a['approval_id']}/decide", {"approver": a["approver"], "decision": "approve",
+                "sig": sign(a["approval_id"], "approve")}, AUTH)[0] == 200
     code, case = call(base, "GET", f"/cases/{cid}", headers=AUTH)
     assert case["case"]["status"] == "completed" and case["outputs"]["gate"]["approved"]
     code, md = call(base, "GET", f"/cases/{cid}/audit", headers=AUTH)
@@ -189,7 +187,10 @@ def test_console_dispatch_prints_approve_command(engine):
     engine.run_until_idle()
     printed = []
     assert Dispatcher(engine, printer=printed.append).deliver() == {"sent": 1, "failed": 0}
-    assert any("devil_flow decide apr_" in p for p in printed)
+    (a,) = engine.approvals(status="pending")
+    everything = printed[0] + dumps(engine.outbox("sent"))
+    assert f"devil_flow decide {a['approval_id']} approve" in printed[0]
+    assert "vendor" not in everything and not any(sign(a["approval_id"], d) in everything for d in ("approve", "reject"))
 
 
 def test_many_workers_never_run_a_step_twice(store, registry, clock):
